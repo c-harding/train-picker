@@ -67,7 +67,8 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
   // The ring tracks, each from where it joins the junction's timbers: the train's where it
   // nears its lead-in, the outer one where it nears the train's lead-in (before crossing it)
   const x0 = junctionStart(R); // the grid's anchor
-  const [firstSquare, lastSquare] = [Math.ceil, Math.floor].map((f) => (x: number) => x0 + f((x - x0) / SLEEPER_PITCH) * SLEEPER_PITCH);
+  // (x on the grid already, give or take rounding, stays put)
+  const [firstSquare, lastSquare] = ([[Math.ceil, -1e-6], [Math.floor, 1e-6]] as const).map(([f, e]) => (x: number) => x0 + f((x - x0) / SLEEPER_PITCH + e) * SLEEPER_PITCH);
   const xLast = lastSquare(JUNCTION_END);
   // The train's ring shares square timbers past the toe too with a link carrying the lead-in on
   // there (the mirrored slip), until they're a sleeper's length (and a gap) apart
@@ -75,6 +76,18 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
   let ringTo = JUNCTION_END;
   if (onward) while (ringTo < R && onward.z(ringTo) + Math.sqrt(R * R - ringTo * ringTo) > -L - SLEEPER_GAP) ringTo += 0.05;
   const rings = [{ r: R, from: junctionStart(R), to: lastSquare(ringTo) }, ...(outer ? [{ r: outer.R2, from: sharedTimbersFrom(outer.R2, R), to: xLast }] : [])];
+  // A link within a sleeper's length (and a gap) of a ring and of another track (a lead-in, or the
+  // other ring) shares their timbers: the rings there are on the square ones too (else each would
+  // stretch its own radial ones to it, across the others)
+  const reach = L + SLEEPER_GAP;
+  for (const l of links) {
+    for (let x = firstSquare(l.from); x < l.to; x += SLEEPER_PITCH) {
+      const z = l.z(x);
+      const near = rings.filter(({ r }) => Math.abs(Math.hypot(x, z) - r) < reach);
+      const nearLead = x < xLast + 1e-6 && [R, outer?.R2 ?? NaN].some((r) => Math.abs(z + r) < reach);
+      if (near.length > 1 || (near.length && nearLead)) for (const ring of near) [ring.from, ring.to] = [Math.min(ring.from, x), Math.max(ring.to, x)];
+    }
+  }
   /** Whether a link at (x, z) is on a ring's own (radial) sleepers there, outside its square ones. */
   const onRingSleepers = (x: number, z: number) => rings.some(({ r, from, to }) => (x < firstSquare(from) - 1e-6 || x > to + 1e-6) && Math.abs(Math.hypot(x, z) - r) < L + SLEEPER_GAP);
 
@@ -754,7 +767,7 @@ function distanceTo(line: CentreLine, x: number, z: number): number {
  * side round the tunnel's curve). It stops wherever it would come near another track's
  * centre line (`others`, its own other branch included): where the lines meet or cross.
  */
-export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide: 1 | -1, others: CentreLine[]): THREE.Group {
+export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide: 1 | -1, others: CentreLine[], homeX: number): THREE.Group {
   const g = new THREE.Group();
   const T = THIRD_RAIL;
   const steel = mat(0x8a9097, { metalness: 0.6, roughness: 0.45 });
@@ -817,21 +830,31 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
   };
   /** Shortest piece of rail worth laying between two gaps. */
   const MIN_RUN = 5;
+  // Each side's rail where it's clear; where the usual side's isn't, the other side's, if that is
+  // and no platform is beside the track there (stations keep theirs on the usual side)
+  const station = consist.length / 2 + RAMP_LEN + 1;
   // Round the ring
-  const rr = R + ringSide * T.off;
   const ownRing = (l: CentreLine) => 'ring' in l && l.ring === R;
-  for (const [a0, a1] of runs(-Math.PI / 2, (3 * Math.PI) / 2, 0.25 / rr, (a) => clear(rr * Math.cos(a), rr * Math.sin(a), ownRing))) {
-    if ((a1 - a0) * rr >= MIN_RUN) arc(0, rr, a0, a1, ringSide, false);
+  const ringClear = (s: number) => (a: number) => clear((R + s * T.off) * Math.cos(a), (R + s * T.off) * Math.sin(a), ownRing);
+  const atStation = (a: number) => stations.some((st) => Math.abs(mod(a - st.angle + Math.PI, TAU) - Math.PI) < station / R);
+  for (const s of [ringSide, -ringSide]) {
+    const rr = R + s * T.off;
+    const ok = s === ringSide ? ringClear(s) : (a: number) => !ringClear(ringSide)(a) && ringClear(s)(a) && !atStation(a);
+    for (const [a0, a1] of runs(-Math.PI / 2, (3 * Math.PI) / 2, 0.25 / rr, ok)) if ((a1 - a0) * rr >= MIN_RUN) arc(0, rr, a0, a1, s, false);
   }
   // The lead-in: straight, from the tunnel's curve up to the junction
-  const z = -R + leadSide * T.off;
   const ownLead = (l: CentreLine) => 'lead' in l && l.lead === -R;
-  for (const [xa, xb] of runs(x0, 0, 0.25, (x) => clear(x, z, ownLead))) {
-    const len = xb - xa;
-    if (len < MIN_RUN) continue;
-    g.add(box(len, T.h, T.w, steel, (xa + xb) / 2, T.bottom + T.h / 2, z));
-    g.add(box(len, 0.025, 0.26, coverMat, (xa + xb) / 2, coverY + 0.0125, z + leadSide * 0.07));
-    for (let x = xa + 2; x < xb; x += 4) postAt(x, z, 0, new THREE.Vector3(0, 0, leadSide));
+  const leadClear = (s: number) => (x: number) => clear(x, -R + s * T.off, ownLead);
+  for (const s of [leadSide, -leadSide]) {
+    const z = -R + s * T.off;
+    const ok = s === leadSide ? leadClear(s) : (x: number) => !leadClear(leadSide)(x) && leadClear(s)(x) && Math.abs(x - homeX) > station;
+    for (const [xa, xb] of runs(x0, 0, 0.25, ok)) {
+      const len = xb - xa;
+      if (len < MIN_RUN) continue;
+      g.add(box(len, T.h, T.w, steel, (xa + xb) / 2, T.bottom + T.h / 2, z));
+      g.add(box(len, 0.025, 0.26, coverMat, (xa + xb) / 2, coverY + 0.0125, z + s * 0.07));
+      for (let x = xa + 2; x < xb; x += 4) postAt(x, z, 0, new THREE.Vector3(0, 0, s));
+    }
   }
   // Round the tunnel's curve (its centre towards +z: +z of the lead-in is its inside)
   arc(x0, R - leadSide * T.off, -Math.PI, -Math.PI / 2, -leadSide as 1 | -1, true);

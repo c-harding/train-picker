@@ -217,9 +217,9 @@ export function buildWorld(): void {
     // Each track's rail on the side away from its platforms: with one track outside the ring
     // and inside the lead-in (the home platform beyond it); with two, both between the tracks
     if (two) {
-      world.add(buildThirdRail(R, leadStart, 1, -1, lines));
-      world.add(buildThirdRail(R2, leadStart, -1, 1, lines));
-    } else world.add(buildThirdRail(R, leadStart, 1, 1, lines));
+      world.add(buildThirdRail(R, leadStart, 1, -1, lines, homeX));
+      world.add(buildThirdRail(R2, leadStart, -1, 1, lines, homeX));
+    } else world.add(buildThirdRail(R, leadStart, 1, 1, lines, homeX));
   }
 
   // Fit the shadow camera to the layout (the lead-in sticks out to the left)
