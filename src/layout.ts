@@ -4,6 +4,7 @@ import { consist } from './trains/consist';
 import { CARRIAGE_GAP, TRAIN_WIDTH } from './trains/kit/parts';
 import { carriageAxles } from './trains/kit/carriage';
 import { bogieInset } from './trains/kit/units';
+import { FLANGEWAY, RAIL_W } from './railway';
 import { state, type Station, type TrainPos } from './state';
 
 /**
@@ -168,6 +169,29 @@ const MIN_RING_RADIUS = () => {
   return r;
 };
 
+/** (two tracks) How many metres more ring radius are worth one metre less between the tracks. */
+const SPACING_WORTH = 5;
+/**
+ * (two tracks, slips as the link) The ring for one that would otherwise be R: grown where that
+ * fits both slips with the tracks closer (they're widened for them, see slipSpacing), whichever
+ * costs least, each metre of spacing counting as SPACING_WORTH of radius. (The inner slip must be
+ * tighter than halfway between the rings, yet no tighter than the train can run: on a tight ring
+ * the tracks must be far apart for it.)
+ */
+function slipsRing(R: number): number {
+  if (TRACKS !== 2 || JUNCTION_LINK !== 'slip') return R;
+  return remember(`slips ring ${R}`, () => {
+    let best = { cost: Infinity, R };
+    // (no further than the widest spacing would cost)
+    for (let r = R; r <= R + SPACING_WORTH * SPACING_SPARE; r += 0.5) {
+      const { least, spacing } = clearanceFor(r);
+      const cost = r - R + SPACING_WORTH * (spacing - least);
+      if (slipsRank(slipsFor(r, spacing)) === 3 && cost < best.cost) best = { cost, R: r };
+    }
+    return best.R;
+  });
+}
+
 /** Room left between a vehicle's body and the edge of the bed. */
 const CLEARANCE_MARGIN = 0.15;
 
@@ -214,7 +238,8 @@ function clearanceFor(R: number) {
     taper = Math.max(taper, len);
   }
   const reach = { inner: inner + CLEARANCE_MARGIN, outer: outer + CLEARANCE_MARGIN, straight: straight + CLEARANCE_MARGIN };
-  return { reach, taper, spacing: TRACKS === 2 ? outer + inner + BODY_GAP : 0 };
+  const least = outer + inner + BODY_GAP;
+  return { reach, taper, least, spacing: TRACKS === 2 ? slipSpacing(R, least) : 0 };
 }
 export function setTrackClearance(R: number): void {
   const c = clearanceFor(R);
@@ -243,11 +268,13 @@ export function ringLayout(n: number): RingLayout {
   const slot = TAU / (n + 1); // angle between neighbouring stations (and either side of the points)
   let R = MIN_RING_RADIUS();
   for (let i = 0; i < 20; i++) {
-    R = Math.max(
-      MIN_RING_RADIUS(),
-      STATION_PITCH() / slot, // station to station
-      (JUNCTION_END + STATION_HALF() + JUNCTION_MARGIN) / slot, // first station, after the points
-      (junctionBack(R) + STATION_HALF() + JUNCTION_MARGIN) / slot, // last station, before the junction
+    R = slipsRing(
+      Math.max(
+        MIN_RING_RADIUS(),
+        STATION_PITCH() / slot, // station to station
+        (JUNCTION_END + STATION_HALF() + JUNCTION_MARGIN) / slot, // first station, after the points
+        (junctionBack(R) + STATION_HALF() + JUNCTION_MARGIN) / slot, // last station, before the junction
+      ),
     );
   }
   const stationS = Array.from({ length: n }, (_, i) => (i + 1) * slot * R);
@@ -279,10 +306,22 @@ function junctionZoneStart(R: number): number {
 export const JUNCTION_END = 0.82;
 
 /**
- * With two tracks, what lets a train cross between them at the junction, for now: a crossover
- * between the lead-in tracks short of the diamond (the slip, see slipAt, set aside meanwhile).
+ * With two tracks, what lets a train cross between them at the junction: a crossover between the
+ * lead-in tracks short of the diamond (see crossoverAt), or a slip from the train's lead-in onto the
+ * outer ring through the diamond (see slipAt), where it fits.
  */
-export const JUNCTION_LINK = 'crossover' as 'crossover' | 'slip';
+export const JUNCTION_LINK = 'slip' as 'crossover' | 'slip';
+
+const BLADE_LEN = 4.92;
+/**
+ * A turnout's blade length for a diverging curve of radius R: its heel, where it pivots, must be
+ * where the curve's outer rail has drawn a rail width and a flangeway clear of the straight's (so
+ * it's clear of the stock rail beside it), never shorter than BLADE_LEN.
+ */
+export const bladeLength = (R: number) => {
+  const r = R + consist.halfGauge;
+  return Math.max(BLADE_LEN, Math.sqrt(r * r - (r - RAIL_W - FLANGEWAY) ** 2));
+};
 
 /** Diverging radius of the crossover's turnouts: a standard 1:9 turnout's. */
 export const CROSSOVER_RADIUS = 190;
@@ -291,30 +330,209 @@ const crossoverLength = (s: number) => 2 * Math.sqrt(s * CROSSOVER_RADIUS - (s *
 /** With two tracks and a crossover: x of its toe on the train's track (from there it leaves outwards) and on the outer track. */
 export function crossoverAt(R: number): { from: number; to: number } | null {
   const s = clearanceFor(R).spacing;
-  if (!s || JUNCTION_LINK !== 'crossover') return null;
+  if (!s || (JUNCTION_LINK !== 'crossover' && slipsRank(slipsAt(R)))) return null; // (where no slip fits, a crossover)
   const to = junctionZoneStart(R) - SLEEPER_PITCH;
   return { from: to - crossoverLength(s), to };
 }
 
 /** With two tracks, the single slip at the diamond where the outer ring crosses the train's lead-in (see slipAt). */
 export interface Slip {
-  /** x where it leaves the train's lead-in (z = −R)... */
+  /** x where it leaves its first track (the outer slip: the train's lead-in; the inner: the outer ring)... */
   from: number;
-  /** ...and where it meets the outer ring, halfway between the two tracks. */
+  /** ...and where it meets the other (the outer ring; the train's lead-in). */
   to: number;
-  /** Its curve: centre (x, z) and radius. */
+  /** Its curve: centre (x, z), radius, and which half of the circle (true: the half towards +z). */
   centre: [number, number];
   radius: number;
+  up: boolean;
+  /** Its switches' blade lengths, at `from` and at `to`. */
+  blades: [number, number];
 }
-/**
- * The single slip: a curve leaving the train's lead-in outwards and reversing halfway between
- * the tracks into the outer ring. Tangent to both, that makes it the outer ring's mirror image,
- * of the same radius R + s; its turnouts' crossings fall among the diamond's.
- */
-export function slipAt(R: number): Slip | null {
-  const s = clearanceFor(R).spacing;
-  if (!s || JUNCTION_LINK !== 'slip') return null;
+/** z of a slip's centre line at x. */
+export const slipZ = (sl: Slip, x: number) => sl.centre[1] + (sl.up ? 1 : -1) * Math.sqrt(Math.max(0, sl.radius ** 2 - (x - sl.centre[0]) ** 2));
+
+/** How far a crossing must be from a switch's blades on the same rail (room for its guard rails). */
+const SLIP_CLEAR = 0.5;
+
+/** A rail near the junction, in plan: a straight at z = c, or half a circle; the x it runs over, and its blades' spans. */
+type PlanRail = ({ c: number } | { cx: number; cz: number; r: number; up: boolean }) & { x0: number; x1: number; blades: number[][] };
+
+/** x of each place two rails cross (where they only touch, as at a switch's toe, isn't a crossing). */
+function crossings(p: PlanRail, q: PlanRail): number[] {
+  const lo = Math.max(p.x0, q.x0);
+  const hi = Math.min(p.x1, q.x1);
+  /** Whether the point at height z is on rail a's half of its circle (any point is, on a straight). */
+  const onArc = (a: PlanRail, z: number) => {
+    if ('c' in a) return true;
+    return (z - a.cz) * (a.up ? 1 : -1) >= -1e-9;
+  };
+  const within = (x: number) => x > lo && x < hi;
+  if ('c' in p && 'c' in q) return [];
+  if ('c' in p || 'c' in q) {
+    const [l, a] = ('c' in p ? [p, q] : [q, p]) as [{ c: number }, { cx: number; cz: number; r: number; up: boolean }];
+    const h2 = a.r ** 2 - (l.c - a.cz) ** 2;
+    if (h2 < 1e-6) return [];
+    const h = Math.sqrt(h2);
+    return [a.cx - h, a.cx + h].filter((x) => within(x) && onArc(a as PlanRail, l.c));
+  }
+  const [a, b] = [p as { cx: number; cz: number; r: number }, q as { cx: number; cz: number; r: number }];
+  const d = Math.hypot(b.cx - a.cx, b.cz - a.cz);
+  if (d < 1e-9) return [];
+  const m = (a.r ** 2 - b.r ** 2 + d * d) / (2 * d);
+  const h2 = a.r ** 2 - m * m;
+  if (h2 < 1e-6) return [];
+  const h = Math.sqrt(h2);
+  const [ux, uz] = [(b.cx - a.cx) / d, (b.cz - a.cz) / d];
+  const pts = [1, -1].map((e) => [a.cx + m * ux - e * h * uz, a.cz + m * uz + e * h * ux]);
+  return pts.filter(([x, z]) => within(x) && onArc(p, z) && onArc(q, z)).map(([x]) => x);
+}
+
+/** Whether every crossing on a rail with blades falls clear of them. */
+function bladesClear(rails: PlanRail[]): boolean {
+  return rails.every((p) => !p.blades.length || rails.every((q) => q === p || crossings(p, q).every((x) => p.blades.every(([u, v]) => x < u - SLIP_CLEAR || x > v + SLIP_CLEAR))));
+}
+
+/** The rails near the junction for tracks s apart, with the slips given (the outer one first). */
+function junctionPlan(R: number, s: number, first: Slip | null, second: Slip | null): PlanRail[] {
+  const hg = consist.halfGauge;
   const R2 = R + s;
-  const from = -Math.sqrt(s * (R + 3 * R2)); // where its centre, R2 out from the lead-in, is R2 + R2 from the ring's
-  return { from, to: from / 2, centre: [from, -R - R2], radius: R2 };
+  const [b1, b2] = [bladeLength(R), bladeLength(R2)];
+  const far = -R2 - 2;
+  const span = (x: number, len: number, back: 1 | -1) => [Math.min(x, x + back * len), Math.max(x, x + back * len)];
+  // where a slip touching the outer ring at x meets its rails: inner (−hg) and outer (+hg)
+  const onRing = (x: number) => [(x * (R2 - hg)) / R2, (x * (R2 + hg)) / R2];
+  // each slip's rail that crosses the tracks it joins is on the side away from its curve's centre
+  // (ρ + hg); it meets the ring's outer rail, its other rail the ring's inner
+  const rails = (sl: Slip, ends: (rail: number) => [number, number], blades: number[][]): PlanRail[] => {
+    const [cx, cz] = sl.centre;
+    return [{ cx, cz, up: sl.up, r: sl.radius + hg, x0: ends(1)[0], x1: ends(1)[1], blades }, { cx, cz, up: sl.up, r: sl.radius - hg, x0: ends(0)[0], x1: ends(0)[1], blades: [] }];
+  };
+  const outer = first && { toe: onRing(first.to), sl: first };
+  const inner = second && { toe: onRing(second.from), sl: second };
+  return [
+    { c: -R + hg, x0: far, x1: 0, blades: [[-b1, 0], ...(second ? [span(second.to, second.blades[1], -1)] : [])] },
+    { c: -R - hg, x0: far, x1: 0, blades: first ? [span(first.from, first.blades[0], 1)] : [] },
+    { c: -R2 + hg, x0: far, x1: 0, blades: [[-b2, 0]] },
+    { c: -R2 - hg, x0: far, x1: 0, blades: [] },
+    { cx: 0, cz: 0, r: R + hg, up: false, x0: far, x1: 0.5, blades: [[-b1, 0]] },
+    { cx: 0, cz: 0, r: R - hg, up: false, x0: far, x1: 0.5, blades: [] },
+    { cx: 0, cz: 0, r: R2 + hg, up: false, x0: far, x1: 0.5, blades: [[-b2, 0], ...(outer ? [span(outer.toe[1], outer.sl.blades[1], -1)] : [])] },
+    { cx: 0, cz: 0, r: R2 - hg, up: false, x0: far, x1: 0.5, blades: inner ? [span(inner.toe[0], inner.sl.blades[0], 1)] : [] },
+    ...(outer ? rails(outer.sl, (i) => [outer.sl.from, outer.toe[i]], [span(outer.sl.from, outer.sl.blades[0], 1), span(outer.toe[1], outer.sl.blades[1], -1)]) : []),
+    ...(inner ? rails(inner.sl, (i) => [inner.toe[i], inner.sl.to], [span(inner.toe[1], inner.sl.blades[0], 1), span(inner.sl.to, inner.sl.blades[1], -1)]) : []),
+  ];
+}
+
+/**
+ * The slips, with two tracks and slips as the link (see JUNCTION_LINK). The outer one: a curve of
+ * radius ρ leaving the train's lead-in outwards and turning onto the outer ring where it touches it,
+ * from outside. The inner one, its counterpart through the same diamond: leaving the outer ring
+ * inwards short of the diamond (touching it from inside) and onto the train's lead-in past it, from
+ * above. Both where they fit, else the inner alone, else the outer alone (see slipSpacing). Their
+ * switches' blades can't run through a crossing, so every crossing on a rail with blades must fall
+ * clear of them.
+ */
+function slipsAt(R: number): Slips {
+  const s = clearanceFor(R).spacing;
+  return s && JUNCTION_LINK === 'slip' ? slipsFor(R, s) : { outer: null, inner: null };
+}
+export const slipAt = (R: number) => slipsAt(R).outer;
+export const slip2At = (R: number) => slipsAt(R).inner;
+interface Slips {
+  outer: Slip | null;
+  inner: Slip | null;
+}
+/** How good a set of slips is: both, the inner alone, the outer alone, none. */
+const slipsRank = ({ outer, inner }: Slips) => (outer && inner ? 3 : inner ? 2 : outer ? 1 : 0);
+
+/** How much wider than they need the tracks may be, for the slips. */
+const SPACING_SPARE = 2;
+/**
+ * The tracks' spacing: at least `least` (the trains clear of each other), and wide enough (within
+ * SPACING_SPARE more) for the best slips that fit: both, else the inner alone, else the outer.
+ * Closer, the far switches crowd the diamond and the outer track's points.
+ */
+function slipSpacing(R: number, least: number): number {
+  if (JUNCTION_LINK !== 'slip') return least;
+  return remember(`spacing ${R} ${least}`, () => {
+    for (const want of [3, 2, 1]) for (let s = least; s < least + SPACING_SPARE; s += 0.05) if (slipsRank(slipsFor(R, s)) >= want) return s;
+    return least;
+  });
+}
+
+/**
+ * Finding where the slips fit means trying many radii, and the layout asks again and again while
+ * it settles: each answer is kept, for this train (its gauge and tightest curve) and these sizes.
+ */
+const remembered = new Map<string, unknown>();
+function remember<T>(key: string, find: () => T): T {
+  const k = `${key} ${consist.halfGauge} ${MIN_RING_RADIUS()}`;
+  if (!remembered.has(k)) remembered.set(k, find());
+  return remembered.get(k) as T;
+}
+
+/** The slips for tracks s apart: both if they fit, else the inner alone, else the outer alone. */
+function slipsFor(R: number, s: number): Slips {
+  return remember(`slips ${R} ${s}`, () => {
+    const outer = outerSlip(R, s);
+    const inner = outer && innerSlip(R, s, outer);
+    if (outer && inner) return { outer, inner };
+    const alone = innerSlip(R, s, null);
+    return alone ? { outer: null, inner: alone } : { outer, inner: null };
+  });
+}
+
+/** The outer slip for tracks s apart, if it fits: ρ the smallest that does, no less than the outer ring's. */
+function outerSlip(R: number, s: number): Slip | null {
+  const R2 = R + s;
+  for (let rho = R2; rho < 6 * R2; rho += 1) {
+    // its centre, ρ out from the lead-in, is ρ + R2 from the ring's; they touch R2 along the way to it
+    const from = -Math.sqrt(s * (2 * rho + R + R2));
+    const to = (from * R2) / (rho + R2);
+    const sl: Slip = { from, to, centre: [from, -R - rho], radius: rho, up: true, blades: [bladeLength(rho), bladeLength((rho * R2) / (rho + R2))] };
+    if (bladesClear(junctionPlan(R, s, sl, null))) return sl;
+  }
+  return null;
+}
+
+/**
+ * The inner slip for tracks s apart, beside the outer one if given, if it fits: as tight as fits, so
+ * it stays by the diamond (the gentler, the further round the ring it starts), but no tighter than
+ * the train can run, nor than where its outer rail meets the outer slip's.
+ */
+function innerSlip(R: number, s: number, outer: Slip | null): Slip | null {
+  const R2 = R + s;
+  const hg = consist.halfGauge;
+  const half = (R + R2) / 2; // (under halfway between the rings: else it would meet the lead-in at the points)
+  const slipOf = (rho: number): Slip => {
+    // its centre, ρ above the lead-in, is R2 − ρ from the ring's; they touch R2 along the way from it
+    const to = -Math.sqrt(s * (R + R2 - 2 * rho));
+    // (onto the ring the two curve the same way, so its blades there are longer)
+    return { from: (to * R2) / (R2 - rho), to, centre: [to, -R + rho], radius: rho, up: false, blades: [bladeLength((rho * R2) / (R2 - rho)), bladeLength(rho)] };
+  };
+  // How far its outer rail stands clear of the outer slip's (the two curves run side by side, and
+  // tighter it would cut through the other): it widens the gentler it is, so the least radius is
+  // where they just meet
+  const gap = (rho: number) => {
+    if (!outer) return Infinity;
+    const { centre: [cx, cz] } = slipOf(rho);
+    return Math.hypot(cx - outer.centre[0], cz - outer.centre[1]) - (outer.radius + rho + 2 * hg);
+  };
+  let lo = MIN_RING_RADIUS();
+  if (gap(lo) < 0) {
+    let hi = half - 1e-6;
+    if (gap(hi) < 0) return null;
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      if (gap(mid) < 0) lo = mid;
+      else hi = mid;
+    }
+    lo = hi;
+  }
+  for (let rho = lo; rho < half; rho = Math.floor(rho) + 1) {
+    const sl = slipOf(rho);
+    if (sl.from < -0.9 * R2) break; // (any gentler starts further round the ring still)
+    if (bladesClear(junctionPlan(R, s, outer, sl))) return sl;
+  }
+  return null;
 }

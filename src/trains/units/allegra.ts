@@ -60,6 +60,7 @@ export const ALLEGRA: UnitType = {
   joint: () => [RAIL_TOP + 0.25, RAIL_TOP + 3.0], // from the skirt's bottom to just under the grey roof
   build: makeDesiroCar, form: allegraForm,
   pantos: (i, m) => [i === 0 ? 'raised' : null, i === m - 1 ? 'folded' : null],
+  pantoWidth: 1.45, // (the Swiss standard)
   doors: (c) => { const [pa, pb] = unitSaloon(c); return [(pa + pb) / 2]; },
 };
 

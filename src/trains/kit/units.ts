@@ -73,7 +73,7 @@ export const EMU_SPECS = {
   ubahn: { dim: { bodyBottom: RAIL_TOP + 0.9, eaves: RAIL_TOP + 3.24 /* the roof's curve coming right down to the doors' tops */, roofRise: 0.36, planRound: 0.6, nose: 1.78, jointGap: 0.6, width: 2.9 }, cabExtra: 0.75, endBogie: 19.55 - 3.4 - 12 },
   // U-Bahn A: the cab's face 0.225 m beyond the 18.0 m car, bogie centres 12 m apart; the front
   // upright, rounded only at its corners in plan
-  ubahna: { dim: { bodyBottom: RAIL_TOP + 0.9 /* as the C2's */, eaves: RAIL_TOP + 3.2, roofRise: 0.35, planRound: 0.45, nose: 0.02, jointGap: 0.6, width: 2.9 }, cabExtra: 0.225, endBogie: 18.225 - 3.4 - 12 },
+  ubahna: { dim: { bodyBottom: RAIL_TOP + 0.55, eaves: RAIL_TOP + 3.2, roofRise: 0.35, planRound: 0.45, nose: 0.02, jointGap: 0.6, width: 2.9 }, cabExtra: 0.225, endBogie: 18.225 - 3.4 - 12 },
   // 481: each car's end bogie 14.30 m from the shared one; the fronts nearly upright, rounded at the corners
   s481: { dim: { bodyBottom: RAIL_TOP + 0.85, eaves: RAIL_TOP + 3.48, roofRise: 0.1 /* a flat roof, only its edges rounded */, planRound: 0.35, nose: 0.45, jointGap: 0.6, width: 3.14 }, cabExtra: 0, endBogie: 18.05 - 14.3 },
   // ICE 2: a long nose sloping up from a low tip, rounded in plan
@@ -224,6 +224,9 @@ export function unitRunningGear(g: THREE.Group, c: UnitCar, dark: THREE.Material
     const z1 = T.off - 0.04;
     g.add(box(0.08, 0.06, z1 - z0, dark, cx, T.bottom + 0.03, (side * (z0 + z1)) / 2));
     g.add(box(0.32, 0.03, 0.12, mat(0x55595d, { metalness: 0.5, roughness: 0.5 }), cx, T.bottom - 0.015, side * T.off));
+    // hung from the bogie: up from the beam's inner end to the frame's underside
+    const frameBottom = RAIL_TOP + UNIT_WHEEL_R + 0.12 - 0.21;
+    if (frameBottom > T.bottom) g.add(box(0.08, frameBottom - T.bottom + 0.01, 0.06, dark, cx, (T.bottom + frameBottom) / 2, side * (z0 + 0.03)));
   };
   const bogie = (cx: number, wheelbase: number) => {
     xs.push(cx + wheelbase / 2, cx - wheelbase / 2);

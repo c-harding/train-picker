@@ -181,6 +181,8 @@ export interface UnitType extends TractionBase {
   spec: (typeof EMU_SPECS)[keyof typeof EMU_SPECS];
   /** Pantographs on car i of an m-car unit (front, rear). */
   pantos?: (i: number, m: number) => [Panto, Panto];
+  /** Its pantographs' heads' overall width, where not the usual (see STRIP). */
+  pantoWidth?: number;
   /** Length of body behind each nose that belongs to the cab (default: the cab's extra length less the nose). */
   cabBody?: () => number;
   /** The Desiro ML's car and nose code, with these measurements. */
@@ -246,6 +248,8 @@ interface TrainVehicles {
 export interface TrainType extends TrainVehicles {
   /** Default carriage (or car) length. */
   length: number;
+  /** Default number of carriages (or cars): a usual formation (1 if not given). */
+  carriages?: number;
   /** Platform height above the rails (rounded to 5 cm). */
   platform: number;
   /** The station boards' style (default DB's). */

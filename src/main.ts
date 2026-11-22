@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { t } from './i18n';
 import { parseLabel } from './sign';
 import './style.css';
-import { camera, controls, frameWanted, groundMat, moduleListeners, renderer, scene, STILL } from './scene';
+import { camera, controls, frameWanted, moduleListeners, renderer, scene, STILL } from './scene';
 import { updateRainfall, updateSnowfall } from './weather';
-import { cameraView, driverView, flight, flyCamera, insideSolid, moveByKeys, PLATFORM_VIEW, platformView, setDriverLean, setFlight, setSkipRequested, setUserMovedCamera, skipAnimation, treeGrid, updateFlight, updateFog, userMovedCamera } from './camera';
+import { cameraView, driverView, flyCamera, moveByKeys, PLATFORM_VIEW, platformView, setDriverLean, setFlight, setSkipRequested, setUserMovedCamera, skipAnimation, updateFlight, updateFog, userMovedCamera } from './camera';
 import { animateStations, refreshStations, stations } from './stations';
 import { updatePoints } from './track';
 import { buildWorld } from './world';
@@ -13,10 +13,8 @@ import { updateConfetti, updateSteam } from './effects';
 import { banner, removeInput, showBanner } from './hud';
 import { finishRun, startOpeningRun, travelProfile } from './trip';
 import { FLEET, fleetUI, startFleet } from './fleet';
-import { consist } from './trains/consist';
-import { bogieInset, unitDoors } from './trains/kit/units';
 import { state, type TrainPos } from './state';
-import { posToS, sToPos, tunnelMouthX } from './layout';
+import { posToS, sToPos } from './layout';
 import './ui';
 import { deriveStock, loadTrainType } from './trains/registry';
 import { stock } from './stock';
@@ -105,7 +103,11 @@ function start(): void {
   placeTrain(train);
 
   // Dev only: lets scripted screenshots aim the camera
-  if (import.meta.env.DEV) Object.assign(window, { __debug: { scene, camera, controls, renderer, state, joints: () => train.joints, cars: () => train.cars.map((c) => ({ x: c.obj.position.x, z: c.obj.position.z, offset: c.offset })), stockCars: () => (consist.unit ? [...consist.unitCars, ...consist.coaches] : []), desiroDoors: () => consist.unitCars.map((c) => unitDoors(c).length).join(","), lintInfo: () => consist.unitCars.map((c) => unitDoors(c).map((d) => d.toFixed(1)).join("/") + "@" + (c.cabFront ? bogieInset(c, true).toFixed(2) : "-")).join(" "), trainLength: () => consist.length, insideSolid: (p: THREE.Vector3) => insideSolid(p), aTree: () => [...treeGrid.values()][5][0], groundHoles: () => { const ray = new THREE.Raycaster(); const meshes: THREE.Object3D[] = []; scene.traverse((o) => { if ((o as THREE.Mesh).isMesh && (o as THREE.Mesh).material === groundMat) meshes.push(o); }); const R = state.radius; const out: string[] = []; const span = Math.max(656, R * 10) * 1.6; for (let i = 0; i < 200; i++) for (let j = 0; j < 200; j++) { const x = -span / 2 + (span * i) / 200 + 0.37; const z = -span / 2 + (span * j) / 200 + 0.21; ray.set(new THREE.Vector3(x, 500, z), new THREE.Vector3(0, -1, 0)); if (!ray.intersectObjects(meshes, false).length) out.push(`${x.toFixed(0)},${z.toFixed(0)}`); } return out.length + " " + out.slice(0, 12).join(" "); }, flying: () => !!flight, terrainX: () => tunnelMouthX, platformView: (i: number) => platformView(stations[i]) } });
+  // (dev only: for test scripts)
+  if (import.meta.env.DEV) {
+    const cars = () => train.cars.map((c) => ({ x: c.obj.position.x, z: c.obj.position.z, offset: c.offset }));
+    Object.assign(window, { __debug: { scene, camera, controls, renderer, state, cars } });
+  }
 
   let last = performance.now();
   renderer.setAnimationLoop((now: number) => {

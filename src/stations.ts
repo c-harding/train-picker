@@ -74,7 +74,8 @@ function fillBoard(b: THREE.Group, canvas: HTMLCanvasElement, tex: THREE.Texture
   const { h, post } = BOARD;
   const w = (h * canvas.width) / canvas.height;
   const y = consist.platformHeight + BOARD.bottom + h / 2;
-  const face = mat(0xffffff, { map: tex, roughness: 0.5 });
+  // (drawn over the board's edges at any distance: they're only 1 mm behind)
+  const face = mat(0xffffff, { map: tex, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   for (const side of [1, -1]) {
     const m = mesh(new THREE.PlaneGeometry(w, h), face, 0, y, side * 0.016);
     if (side < 0) m.rotation.y = Math.PI;

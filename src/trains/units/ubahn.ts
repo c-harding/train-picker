@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { letterFont } from '../../wallLetters';
+import { letterFont, letterGeometry } from '../../wallLetters';
 import { box, flatOn, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarEnds, Drawbar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
-import { curveRoofEnd, lampMaterial, lampOn, roundedRect } from '../kit/parts';
+import { cornerArcs, curveRoofEnd, lampMaterial, lampOn, roundedRect } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { bogieInset, EMU_SPECS, rankedUnits, UNIT_WHEEL_R, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, windowLayout } from '../kit/units';
-import { buildNose, headTailLamp, type NoseCtx, noseEmblem, type NoseFrame, noseRound, type NoseType, plainSkirt, roundedNosePanel } from '../kit/nose';
+import { buildNose, headTailLamp, type NoseCtx, noseEmblem, type NoseFrame, noseRound, type NoseType, plainSkirt, roundedNosePanel, uprightOn } from '../kit/nose';
 
 /** How the C2's sets rank, best first: 6 cars (as run), then 4, 5 (the shortest it's built to run), then shorter. */
 const UBAHN_UNIT_RANK: Record<number, number> = { 6: 0, 4: 1, 5: 2, 3: 3, 2: 4, 1: 5 };
@@ -51,8 +51,10 @@ const UBA = {
   door: { w: 1.3, bottom: 1.1 /* the floor */, top: 3.0 },
   /** The cab's door: its front edge behind where the nose's corner rounding starts, its width. */
   cabDoor: { front: 0.05, w: 0.6 },
-  /** The front: the windscreen's centre pane (half-width), its side panes (from, to), the destination display (half-width, bottom, top), the lamp housings (across, height). */
-  screenU: 0.55, sideU: [0.62, 0.9995] /* back to where the nose's curve starts */, display: [0.45, 3.08, 3.33], lampU: 0.72, lampY: 0,
+  /** The front: the windscreen's centre pane (half-width), its side panes (from, to), the destination display (half-width, bottom, top), the lamp housings (width, height). */
+  screenU: 0.55, sideU: [0.62, 0.9995] /* back to where the nose's curve starts */, display: [0.45, 3.08, 3.33], lampW: 0.36, lampY: 0,
+  /** How wide the roof is flat across the middle (it curves down only beside that). */
+  roofFlat: 1.7,
 };
 // The lamps and the logo between them: centred between the floor and the cream band.
 UBA.lampY = (UBA.door.bottom + UBA.band[0]) / 2;
@@ -78,9 +80,20 @@ const C2_NOSE: NoseType = {
   lamps: c2Lamps,
   skirt: c2Skirt,
 };
-export const A_NOSE: NoseType = {
+/** The A's front in plan: a quarter circle at each corner, as deep as the rounding, and flat between. */
+const aPlan = (u: number) => cornerArcs(noseRound() / (consist.dim.width / 2))(u);
+/** The A's roof in section (height over its rise, u across from −1 to 1): flat across the middle UBA.roofFlat, a quarter ellipse down each side. */
+const aRoof = (u: number) => {
+  const flat = UBA.roofFlat / consist.dim.width;
+  const a = Math.abs(u) - flat;
+  return a <= 0 ? 1 : Math.sqrt(Math.max(0, 1 - (a / (1 - flat)) ** 2));
+};
+const A_NOSE: NoseType = {
   body: () => UBA.blue,
   profile: aProfile,
+  plan: aPlan,
+  roof: aRoof,
+  couplerY: (c) => c.bb, // (centred on the body's bottom edge)
   flankStripes: (c) => c.flankStripe(RAIL_TOP + UBA.band[0], RAIL_TOP + UBA.band[1], UBA.cream),
   front: aFront,
   logo: (c) => noseEmblem(c, RAIL_TOP + UBA.lampY, 0.01, 0.45, 0xffffff),
@@ -156,8 +169,12 @@ export function makeACar(c: UnitCar, index: number): Car {
   const roof = new THREE.CylinderGeometry(W / 2, W / 2, bodyL, 48, 1, false, 0, Math.PI)
     .rotateZ(Math.PI / 2)
     .scale(1, D.roofRise / (W / 2), 1);
-  if (c.cabFront) curveRoofEnd(roof, bodyL / 2, -1, W / 2, noseRound());
-  if (c.cabRear) curveRoofEnd(roof, -bodyL / 2, 1, W / 2, noseRound());
+  // (to the A's section: each point of the arch raised or lowered to it at its place across)
+  const rp = roof.attributes.position;
+  for (let i = 0; i < rp.count; i++) if (rp.getY(i) > 1e-6) rp.setY(i, D.roofRise * aRoof(rp.getZ(i) / (W / 2)));
+  roof.computeVertexNormals();
+  if (c.cabFront) curveRoofEnd(roof, bodyL / 2, -1, W / 2, noseRound(), false, aPlan);
+  if (c.cabRear) curveRoofEnd(roof, -bodyL / 2, 1, W / 2, noseRound(), false, aPlan);
   g.add(mesh(roof, blue, mid, D.eaves, 0));
   // The coupled end: the body's section swept round a quarter circle of radius ER, the cream
   // band carried round it, then the flat end face with a window.
@@ -169,8 +186,8 @@ export function makeACar(c: UnitCar, index: number): Car {
     const sideLine = (d: number, yLo: number, yHi: number, sgn: number) => [new THREE.Vector2(sgn * (hw - d), yLo), new THREE.Vector2(sgn * (hw - d), yHi)];
     const archLine = (d: number) =>
       Array.from({ length: 25 }, (_, i) => {
-        const a = (i / 24) * Math.PI;
-        return new THREE.Vector2(Math.cos(a) * (hw - d), D.eaves + Math.sin(a) * Math.max(0.01, rise - d));
+        const u = Math.cos((i / 24) * Math.PI);
+        return new THREE.Vector2(u * (hw - d), D.eaves + aRoof(u) * Math.max(0.01, rise - d));
       });
     const loft = (line: (d: number) => THREE.Vector2[], m: THREE.Material) => {
       const N = 8;
@@ -547,17 +564,34 @@ function aFront(c: NoseCtx): void {
     const [du, d0, d1] = UBA.display;
     roundedPanel(-du, du, yy(d0), yy(d1), r, 0.01, mat(0x2a2e33, { roughness: 0.5 }));
     roundedPanel(-du + 0.03, du - 0.03, yy(d0) + 0.035, yy(d1) - 0.035, r - 0.03, 0.014, mat(0xe9ecee, { roughness: 0.4, emissive: 0xe9ecee, emissiveIntensity: 0.25 }));
+    // The carriage lettering on it, dark, shrunk to fit its width
+    const words = letterGeometry(letterFont(), stock.lettering, { capHeight: 0.6 * (d1 - d0 - 0.07), depth: 0.002, tracking: 0.08, maxWidth: Infinity });
+    if (words) {
+      words.computeBoundingBox();
+      const bx = words.boundingBox!;
+      const fit = Math.min(1, (2 * (du - 0.06) * consist.dim.width) / 2 / (bx.max.x - bx.min.x));
+      words.translate(-(bx.min.x + bx.max.x) / 2, -(bx.min.y + bx.max.y) / 2, 0).scale(fit, fit, 1);
+      const t = tAtY(0, yy((d0 + d1) / 2));
+      const n = c.normal(t, 0);
+      const m = mesh(words, mat(0x1c1f22, { roughness: 0.5 }));
+      m.position.copy(c.surf(t, 0)).addScaledVector(n, 0.02);
+      uprightOn(m, n);
+      m.castShadow = false;
+      c.g.add(m);
+    }
     patch((u) => tAtY(u, bb), (u) => tAtY(u, bb + 0.3), -0.28, 0.28, 0.008, mat(0x1c1f22, { roughness: 0.7 }));
 }
 function aLamps(c: NoseCtx): void {
   const { g, o, surf, normal, tAtY } = c;
   for (const e of [-1, 1]) {
-    // A rectangular housing each side, a white lamp outboard, a red one inboard.
-    const u = e * UBA.lampU;
+    // A rectangular housing each side, its outer edge where the corner's curve starts; a white
+    // lamp outboard, a red one inboard
+    const hw = consist.dim.width / 2;
+    const u = (e * (hw - noseRound() - UBA.lampW / 2)) / hw;
     const t = tAtY(u, RAIL_TOP + UBA.lampY);
     const p = surf(t, u);
     const n = normal(t, u);
-    const housing = box(0.36, 0.2, 0.05, mat(0xc9ccce, { metalness: 0.4, roughness: 0.4 }), 0, 0, 0);
+    const housing = box(UBA.lampW, 0.2, 0.05, mat(0xc9ccce, { metalness: 0.4, roughness: 0.4 }), 0, 0, 0);
     housing.position.copy(p).addScaledVector(n, 0.02);
     housing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
     g.add(housing);
@@ -568,6 +602,13 @@ function aLamps(c: NoseCtx): void {
       lampOn(g, p.clone().addScaledVector(out, off).addScaledVector(n, 0.02), n, 0.065, lampMaterial(kind, lit));
     }
   }
+  // A headlight on the middle, halfway between the destination display's top and the roof's
+  const top = consist.dim.eaves + consist.dim.roofRise;
+  const t = tAtY(0, (RAIL_TOP + UBA.display[2] + top) / 2);
+  const p = surf(t, 0);
+  const n = normal(t, 0);
+  lampOn(g, p.clone().addScaledVector(n, 0.006), n, 0.08, mat(0x1c1f22, { roughness: 0.5 }));
+  lampOn(g, p.clone().addScaledVector(n, 0.012), n, 0.06, lampMaterial('white', o.frontOfTrain));
 }
 
 /** A drawbar within each A-class unit, its two cars short-coupled with no way through: no bellows. */

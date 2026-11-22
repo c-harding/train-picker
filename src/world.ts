@@ -5,14 +5,14 @@ import { disposeTree, indexedGeo, mat, TAU } from './util';
 import { homeName } from './names';
 import { consist } from './trains/consist';
 import { state } from './state';
-import { CLEARANCE, CROSSOVER_RADIUS, crossoverAt, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, startS, STATION_HALF, TAPER, taperedClearance, tangentYaw } from './layout';
+import { bladeLength, CLEARANCE, CROSSOVER_RADIUS, crossoverAt, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, startS, STATION_HALF, TAPER, taperedClearance, tangentYaw } from './layout';
 import { camera, groundMat, scene, sun } from './scene';
 import { resetCamera, setFitPoints, setFogBase, setGroundHeight, setTreeGrid, updateFog } from './camera';
 import { showWeather } from './weather';
 import { DEBUG } from './debug';
 import { makeForest, setForestLeafTiles, WORLD_SCALE } from './forest';
 import { addOuterRingPlatform, addRingPlatform, addStraightPlatform, BOARD, buildingHalfAngle, FIGURE_FROM_BACK, figureDoor, HOME_COLOR, makeStation, refreshStations, setHomePlatform, setHomeStation, setSignScale, setStations, showHomeStation, signCentreY, signHeight, STATION_COLORS, stations } from './stations';
-import { bladeLength, buildCatenary, buildJunction, buildRedRails, buildSleepers, buildThirdRail, buildTunnelTrack, type CentreLine, crossoverZ, type Link } from './track';
+import { buildCatenary, buildJunction, buildRedRails, buildSleepers, buildThirdRail, buildTunnelTrack, type CentreLine, crossoverZ, type Link, type LinkEnd } from './track';
 
 let world: THREE.Group | null = null;
 
@@ -108,13 +108,35 @@ export function buildWorld(): void {
   leadBallast.receiveShadow = true;
   world.add(leadBallast);
 
-  // Two tracks: the outer ring crosses the train's lead-in, and a crossover links the lead-ins
+  // Two tracks: the outer ring crosses the train's lead-in, and a crossover links the lead-ins or
+  // a slip links the train's lead-in to the outer ring (see JUNCTION_LINK)
   const two = TRACKS === 2;
   const crossover = two ? crossoverAt(R) : null;
-  const link: Link | null = crossover && { ...crossover, z: (x) => crossoverZ(R, TRACK_SPACING, crossover.from, crossover.to, x), heels: [crossover.from + bladeLength(CROSSOVER_RADIUS), crossover.to - bladeLength(CROSSOVER_RADIUS)] };
-  world.add(buildSleepers(R, leadStart, two ? { R2, link } : null));
-  world.add(buildJunction(R, leadStart, two ? { R2, crossover } : null));
-  if (DEBUG.has('red-rail')) world.add(buildRedRails(R, leadStart, two ? { R2, link } : null));
+  const slip = two ? slipAt(R) : null;
+  const slip2 = two ? slip2At(R) : null;
+  // (where a slip meets the outer ring, its switch's blades on the ring's rails are a little along
+  // from its centre line's toe: half a gauge out along the line to the ring's centre)
+  const hg = consist.halfGauge;
+  const slipLink = (sl: Slip, ends: [LinkEnd, LinkEnd]): Link => {
+    const [b0, b1] = sl.blades;
+    const spans: Link['spans'] = ends[0] === 'ring2'
+      ? [[(sl.from * (R2 - hg)) / R2, (sl.from * (R2 - hg)) / R2 + b0], [sl.to - b1, sl.to]]
+      : [[sl.from, sl.from + b0], [(sl.to * (R2 + hg)) / R2 - b1, (sl.to * (R2 + hg)) / R2]];
+    return { from: sl.from, to: sl.to, z: (x) => slipZ(sl, x), spans, ends };
+  };
+  // The inner slip mirrored across the points' toe: the lead-in carried straight on past them, then
+  // curving onto the outer ring
+  const mirrorLink = (sl: Slip): Link => {
+    const toe = (-sl.from * (R2 - hg)) / R2;
+    return { from: 0, to: -sl.from, z: (x) => (x < -sl.to ? -R : slipZ(sl, -x)), spans: [[0, bladeLength(R)], [toe - sl.blades[0], toe]], ends: ['ring1', 'ring2'] };
+  };
+  const links: Link[] = crossover
+    ? [{ ...crossover, z: (x) => crossoverZ(R, TRACK_SPACING, crossover.from, crossover.to, x), spans: [[crossover.from, crossover.from + bladeLength(CROSSOVER_RADIUS)], [crossover.to - bladeLength(CROSSOVER_RADIUS), crossover.to]], ends: ['lead1', 'lead2'] }]
+    : [...(slip ? [slipLink(slip, ['lead1', 'ring2'])] : []), ...(slip2 ? [slipLink(slip2, ['ring2', 'lead1']), mirrorLink(slip2)] : [])];
+  const sleepers = buildSleepers(R, leadStart, two ? { R2, links } : null);
+  world.add(sleepers.mesh);
+  world.add(buildJunction(R, leadStart, two ? { R2, crossover, slip, slip2 } : null, sleepers.yawAt));
+  if (DEBUG.has('red-rail')) world.add(buildRedRails(R, leadStart, two ? { R2, links } : null));
 
   // Home station: on the far side of the lead-in, platform facing the track
   const home = makeStation(homeName(), HOME_COLOR, 1);
@@ -189,7 +211,7 @@ export function buildWorld(): void {
   // Every track's centre line, for keeping masts and third rails clear of the other tracks
   const lines: CentreLine[] = [{ ring: R }, { lead: -R }];
   if (two) lines.push({ ring: R2 }, { lead: -R2 });
-  if (link) lines.push({ pts: Array.from({ length: Math.ceil(link.to - link.from) + 1 }, (_, i) => Math.min(link.to, link.from + i)).map((x) => [x, link.z(x)] as [number, number]) });
+  for (const l of links) lines.push({ pts: Array.from({ length: Math.ceil(l.to - l.from) + 1 }, (_, i) => Math.min(l.to, l.from + i)).map((x) => [x, l.z(x)] as [number, number]) });
   if (consist.powerSupply === 'overhead') world.add(buildCatenary(R, terrain, homeX, two && homeNear !== null ? { s: TRACK_SPACING, lines, homeNear } : null));
   if (consist.powerSupply === 'thirdRail') {
     // Each track's rail on the side away from its platforms: with one track outside the ring

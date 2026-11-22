@@ -5,6 +5,7 @@ import { DEFAULT_NAMES, homeName, ME_KEY, myName, parseNames, randInt, saveNames
 import { DEFAULT_EMBLEM, DEFAULT_LETTERING, type LocoKind, parseStock, type RollingStock, setStock, stock } from './stock';
 import { deriveStock, loadTrainType, TRAINS } from './trains/registry';
 import { state } from './state';
+import { CROSSOVER_RADIUS, crossoverAt, slip2At, slipAt, TRACK_SPACING, TRACKS } from './layout';
 import * as THREE from 'three';
 import { camera, CAMERA_NEAR, controls, moduleListeners, renderer, setCameraNear } from './scene';
 import { cameraView, leanBackThen, parseCameraView, resetCamera, setCameraView, setDriverLean, setLeanBackThen, skipAnimation } from './camera';
@@ -119,7 +120,10 @@ addEventListener('keydown', (e) => {
 
 // (dev) Debug flags as checkboxes; each change rebuilds the scene and updates the URL
 if (DEBUG_PANEL) {
-  const section = document.createElement('details');
+  // (a hot reload's new section takes the old one's place, open or shut as it was: the old one
+  // stays meanwhile, so the heading doesn't vanish while the new modules load)
+  const old = document.getElementById('debug-panel') as HTMLDetailsElement | null;
+  const section = Object.assign(document.createElement('details'), { id: 'debug-panel', open: old?.open ?? false });
   section.innerHTML = '<summary>Debug</summary>';
   for (const [flag, title] of Object.entries(DEBUG_FLAGS)) {
     const label = document.createElement('label');
@@ -137,8 +141,36 @@ if (DEBUG_PANEL) {
     label.append(box, flag);
     section.append(label);
   }
-  document.querySelector('.hud')!.append(section);
-  moduleListeners.signal.addEventListener('abort', () => section.remove()); // (hot reload: the next version adds its own)
+  // The layout's radii and the train's speed, kept up to date
+  const readout = Object.assign(document.createElement('p'), { className: 'debug-readout' });
+  section.append(readout);
+  /** The radii (worked out again only when the layout changes). */
+  let radii = { key: '', text: '' };
+  const radiiText = () => {
+    const key = `${state.radius}/${TRACK_SPACING}`;
+    if (key === radii.key) return radii.text;
+    const R = state.radius;
+    const [slip, slip2] = [slipAt(R), slip2At(R)];
+    const link = slip ? `slips ${slip.radius.toFixed(1)} m (outer)${slip2 ? `, ${slip2.radius.toFixed(1)} m (inner)` : ''}` : crossoverAt(R) ? `crossover ${CROSSOVER_RADIUS} m` : null;
+    const text = [`ring ${R.toFixed(1)} m${TRACKS === 2 ? `, outer ${(R + TRACK_SPACING).toFixed(1)} m (tracks ${TRACK_SPACING.toFixed(2)} m apart)` : ''}`, ...(link ? [link] : [])].join('\n');
+    radii = { key, text };
+    return text;
+  };
+  // Ten times a second: the speed from how far along the track the train has moved for the time
+  // its run has gone on (its own clock: a slow frame moves it less than the time that passed);
+  // none between runs (and no new reading if no frame has moved it on meanwhile)
+  let last: { s: number; run: typeof state.run; t: number } | null = null;
+  const tick = setInterval(() => {
+    if (!train.cars.length) return (readout.textContent = 'loading…'); // (the layout needs the train)
+    const run = state.run;
+    if (run && last?.run === run && run.t === last.t) return;
+    const v = run && last?.run === run && run.t > last.t ? Math.abs(state.s - last.s) / (run.t - last.t) : 0;
+    last = { s: state.s, run, t: run?.t ?? 0 };
+    readout.textContent = `${radiiText()}\nspeed ${v.toFixed(1)} m/s (${(v * 3.6).toFixed(0)} km/h)`;
+  }, 100);
+  if (old) old.replaceWith(section);
+  else document.querySelector('.hud')!.append(section);
+  moduleListeners.signal.addEventListener('abort', () => clearInterval(tick));
 }
 
 document.getElementById('apply')!.addEventListener('click', () => {
@@ -210,7 +242,7 @@ function syncStockUrl(): void {
   updateUrl((q) => {
     if (stock.loco !== 'compact') q.set('train', stock.loco);
     else q.delete('train');
-    if (stock.carriages !== 1) q.set('carriages', String(stock.carriages));
+    if (stock.carriages !== null) q.set('carriages', String(stock.carriages));
     else q.delete('carriages');
     if (stock.length !== null) q.set('length', String(stock.length));
     else q.delete('length');
@@ -226,13 +258,16 @@ function syncStockUrl(): void {
   const lengthInput = document.getElementById('carriage-length') as HTMLInputElement;
   const emblemInput = document.getElementById('emblem') as HTMLInputElement;
   const letteringInput = document.getElementById('lettering') as HTMLInputElement;
+  // (left empty, each field takes the train type's default, shown greyed)
   const showLengthDefault = () => {
-    lengthInput.placeholder = String(TRAINS[locoSelect.value as LocoKind]?.length ?? 9);
+    const entry = TRAINS[locoSelect.value as LocoKind];
+    lengthInput.placeholder = String(entry?.length ?? 9);
+    carriagesInput.placeholder = String(entry?.carriages ?? 1);
   };
   locoSelect.addEventListener('change', showLengthDefault);
   const showStock = () => {
     locoSelect.value = stock.loco;
-    carriagesInput.value = String(stock.carriages);
+    carriagesInput.value = stock.carriages === null ? '' : String(stock.carriages);
     lengthInput.value = stock.length === null ? '' : String(stock.length);
     showLengthDefault();
   };
@@ -256,7 +291,8 @@ function syncStockUrl(): void {
     });
   }
   document.getElementById('rolling-reset')!.addEventListener('click', () => {
-    applyStock({ ...parseStock(''), emblem: stock.emblem, lettering: stock.lettering }).then((applied) => applied && showStock());
+    // (back to the train type's defaults, keeping the train type)
+    applyStock({ ...parseStock(''), loco: stock.loco, emblem: stock.emblem, lettering: stock.lettering }).then((applied) => applied && showStock());
   });
 
   // Branding: applies as you type (coalesced to one rebuild per frame)

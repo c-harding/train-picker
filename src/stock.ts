@@ -5,7 +5,8 @@ export type LocoKind = (typeof LOCO_KINDS)[number];
 /** Rolling stock: which train type, how many carriages, and how long they are. */
 export interface RollingStock {
   loco: LocoKind;
-  carriages: number;
+  /** How many, or null for the train type's default (stockCarriages()). */
+  carriages: number | null;
   /** Carriage length in metres, or null for the train type's default (stockLength()). */
   length: number | null;
   /** Text in the locomotive / driving trailer emblem (default from .env). */
@@ -23,7 +24,7 @@ export function parseStock(search: string): RollingStock {
   const v = q.get('train');
   return {
     loco: LOCO_KINDS.find((k) => k === v) ?? 'compact',
-    carriages: THREE.MathUtils.clamp(Math.round(Number(q.get('carriages')) || 1), 1, 12),
+    carriages: Number(q.get('carriages')) ? THREE.MathUtils.clamp(Math.round(Number(q.get('carriages'))), 1, 12) : null,
     length: Number(q.get('length')) ? THREE.MathUtils.clamp(Number(q.get('length')), MIN_LENGTH, 30) : null,
     emblem: (q.get('logo') ?? DEFAULT_EMBLEM).trim(),
     lettering: (q.get('lettering') ?? DEFAULT_LETTERING).trim(),

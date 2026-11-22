@@ -7,7 +7,11 @@ export const RAIL_H = 0.185;
 export const RAIL_TOP = RAIL_Y + RAIL_H / 2;
 /** Contact wire height: the standard 5.5 m above the rails. */
 export const CONTACT_WIRE_Y = RAIL_TOP + 5.5;
+/** How far the contact wire zigzags either side of the track's centre (at the supports). */
+export const STAGGER = 0.4;
 /** Third rail: centre out from the track's centre, its underside (where the shoes run) and its size. */
 export const THIRD_RAIL = { off: 1.45, bottom: RAIL_TOP + 0.05, h: 0.09, w: 0.07 };
 /** Rail width: the cross-section is a rectangle twice as tall as it is wide. */
 export const RAIL_W = 0.092;
+/** The clear gap a wheel's flange runs in, beside each running rail on its track's inner side. */
+export const FLANGEWAY = 0.05;

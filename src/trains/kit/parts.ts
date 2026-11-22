@@ -54,6 +54,11 @@ export const SKIRT = {
  * down: at position u across (−1 to 1) the surface is set back by rise·(1 − √(1−u²)).
  */
 export const archRound = (u: number) => 1 - Math.sqrt(Math.max(0, 1 - u * u));
+/** Rounding in plan by a quarter circle at each corner, a fraction k of the half-width across (and as deep), flat between. */
+export const cornerArcs = (k: number) => (u: number) => {
+  const a = Math.abs(u) - (1 - k);
+  return a <= 0 ? 0 : 1 - Math.sqrt(Math.max(0, 1 - (a / k) ** 2));
+};
 /** Shift the vertices at one end of a roof arch (local x = endX) back by the same rounding, so its end follows the nose. */
 export function curveRoofEnd(geo: THREE.BufferGeometry, endX: number, back: number, halfW: number, rise: number, fromCorners = false, round: (u: number) => number = archRound): void {
   // fromCorners: the end stays put at the corners and is shifted in the middle instead

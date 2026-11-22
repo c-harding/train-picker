@@ -51,6 +51,10 @@ async function typeCheck(root: string): Promise<{ ok: boolean; output: string }>
  * The update is only sent once the code type-checks (an incremental tsc, well under a second):
  * a half-finished edit, say an export renamed in one file before its importers, is held back,
  * its errors printed here, and the page keeps running the last good version.
+ *
+ * And the app's modules are always sent in full, never answered "not modified" from the browser's
+ * cache: Firefox has been seen reusing a broken cached copy that way mid-update (it then reports
+ * an export the module plainly has as missing).
  */
 function hotReloadWholeApp(): Plugin {
   // (the locales too: left to Vite, a change there would re-run the app with only the modules
@@ -63,6 +67,12 @@ function hotReloadWholeApp(): Plugin {
     name: 'hot-reload-whole-app',
     configResolved(config) {
       root = config.root;
+    },
+    configureServer(server) {
+      server.middlewares.use((req: { url?: string; headers: Record<string, unknown> }, _res: unknown, next: () => void) => {
+        if (req.url?.startsWith('/src/')) delete req.headers['if-none-match'];
+        next();
+      });
     },
     hotUpdate({ file }) {
       if (this.environment.name !== 'client' || !isAppModule(file)) return;

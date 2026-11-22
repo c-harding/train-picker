@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { area, Clipper64, ClipType, difference, FillRule, intersect, isPositive, type Path64, type Paths64, type PolyPath64, PolyTree64, trimCollinear, union as unite } from 'clipper2-ts';
-import { RAIL_H, RAIL_TOP, RAIL_W, RAIL_Y } from './railway';
+import { Clipper64, ClipType, difference, FillRule, intersect, isPositive, type Path64, type Paths64, type PolyPath64, PolyTree64, trimCollinear, union as unite } from 'clipper2-ts';
+import { FLANGEWAY, RAIL_H, RAIL_TOP, RAIL_W, RAIL_Y } from './railway';
 
 /**
  * Where rails cross: every rail laid whole, then the wheels' flangeways cut out of them, guard
@@ -8,8 +8,6 @@ import { RAIL_H, RAIL_TOP, RAIL_W, RAIL_Y } from './railway';
  * with steel plates under them. All in plan (x, z), as polygons, then given height.
  */
 
-/** The clear gap a wheel's flange runs in, beside each running rail on its track's inner side. */
-export const FLANGEWAY = 0.05;
 /** Guard rails (check and wing rails): half a rail's width, a flangeway from the rail they guard. */
 const GUARD_W = RAIL_W / 2;
 const GUARD_OFF = RAIL_W / 2 + FLANGEWAY + GUARD_W / 2;
@@ -17,6 +15,8 @@ const GUARD_OFF = RAIL_W / 2 + FLANGEWAY + GUARD_W / 2;
 const GUARD_H = RAIL_H - 0.0005;
 /** How far along its rail a guard reaches past a break, and the gap below which two guards are one. */
 const GUARD_REACH = 1;
+/** How far in from a switch's toe a rail's flangeway starts, where the rail starts or ends lying on another. */
+const TOE_TRIM = 0.15;
 const GUARD_JOIN = 2;
 /** Free guard ends flare away from their rail, to lead a flange in. */
 const FLARE_LEN = 0.4;
@@ -154,18 +154,25 @@ function flare(r: JunctionRail, xe: number, outward: 1 | -1, obstacles: Paths64)
 }
 
 /** Each rail's breaks: the stretches (x) where other tracks' flangeways cut it, and any cut thin enough to be a misplaced rail. */
-function breaksOf(fixed: Paths64, others: Paths64): { breaks: [number, number][]; grazes: V[] } {
+function breaksOf(r: JunctionRail, fixed: Paths64, others: Paths64): { breaks: [number, number][]; grazes: V[] } {
   const breaks: [number, number][] = [];
   const grazes: V[] = [];
   for (const p of meet(fixed, others)) {
-    const size = Math.abs(area(p)) / SCALE / SCALE;
-    if (size < 1e-6) continue; // (only touching)
     const pts = fromPath(p);
     const xs = pts.map(([x]) => x);
     const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+    // How far across the rail it reaches, square to it (a crossing, at any angle, reaches right
+    // across): under a millimetre they only touch, as a blade's flangeway runs along its stock
+    // rail's edge from the toe; under 5 mm it only grazes
+    const across = pts.map(([x, z]) => (z - r.z(x)) / Math.hypot(1, slope(r, x)));
+    const reach = Math.max(...across) - Math.min(...across);
+    if (reach < 0.001) continue;
+    // (a crossing is always some way long, at least a flangeway's width: shorter is a rail end's
+    // corner, cut square to its rail, poking past a toe)
+    const along = (x1 - x0) * Math.hypot(1, slope(r, (x0 + x1) / 2));
+    if (along < 0.002) continue;
     breaks.push([x0, x1]);
-    const zs = pts.map(([, z]) => z);
-    if (size / Math.hypot(x1 - x0, Math.max(...zs) - Math.min(...zs)) < 0.005) grazes.push(pts[0]);
+    if (reach < 0.005) grazes.push(pts[0]);
   }
   return { breaks: mergeIntervals(breaks, 0.01), grazes };
 }
@@ -176,7 +183,13 @@ function breaksOf(fixed: Paths64, others: Paths64): { breaks: [number, number][]
  * rails' base.
  */
 export function layJunction(rails: JunctionRail[], bladeAreas: V[][]): Junction {
-  const flangeways = rails.map((r) => band(r, r.x0, r.x1, ...flangeSide(r, RAIL_W / 2, RAIL_W / 2 + FLANGEWAY)));
+  // Where a rail starts or ends lying on another (at a switch's toe) its flangeway starts a little
+  // in: the other's carries on there, on the same side, and a square end would nick the other rail
+  const liesOn = (r: JunctionRail, x: number) => rails.some((o) => o !== r && x >= o.x0 && x <= o.x1 && Math.abs(o.z(x) - r.z(x)) < 1e-3);
+  const flangeways = rails.map((r) => {
+    const [a, b] = [liesOn(r, r.x0) ? r.x0 + TOE_TRIM : r.x0, liesOn(r, r.x1) ? r.x1 - TOE_TRIM : r.x1];
+    return band(r, a, b, ...flangeSide(r, RAIL_W / 2, RAIL_W / 2 + FLANGEWAY));
+  });
   const fixed = rails.map((r) => fixedRuns(r).map(([a, b]) => band(r, a, b, -RAIL_W / 2, RAIL_W / 2)));
   // Each rail less every other rail's flangeway (its own runs alongside, a flangeway from its partner's)
   const cut: Paths64[] = [];
@@ -184,7 +197,7 @@ export function layJunction(rails: JunctionRail[], bladeAreas: V[][]): Junction 
   rails.forEach((r, i) => {
     const others = union(flangeways.filter((_, j) => j !== i));
     cut.push(minus(fixed[i], others));
-    const { breaks, grazes } = breaksOf(fixed[i], others);
+    const { breaks, grazes } = breaksOf(r, fixed[i], others);
     if (import.meta.env.DEV) for (const [x, z] of grazes) console.warn(`A flangeway only grazes a rail at (${x.toFixed(2)}, ${z.toFixed(2)}): rails misplaced?`);
     // Guards beside the broken rail, and opposite it beside its partner, reaching past the break
     for (const [b0, b1] of breaks) {
@@ -215,10 +228,13 @@ export function layJunction(rails: JunctionRail[], bladeAreas: V[][]): Junction 
       }
     }
   }
+  const guardSets = guards.map((set) => minus(set, obstacles));
+  // (the plates fill in up to the guards, not under them: else their faces coincide and flicker)
+  const plateHoles = union(...guardSets, bladeAreas.map(toPath));
   return {
     rails: solid(cut, BASE, BASE + RAIL_H),
-    guards: solid(guards.map((set) => minus(set, obstacles)), BASE, BASE + GUARD_H),
-    plates: solid(plates.map((set) => minus(set, bladeAreas.map(toPath))), BASE, PLATE_TOP),
+    guards: solid(guardSets, BASE, BASE + GUARD_H),
+    plates: solid(plates.map((set) => minus(set, plateHoles)), BASE, PLATE_TOP),
   };
 }
 
