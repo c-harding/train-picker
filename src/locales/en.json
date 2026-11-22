@@ -3,7 +3,6 @@
     "heading": "Who's next?",
     "language": "Language",
     "languageName": "English",
-    "panel": "Show or hide the settings",
     "title": "Who's Next Express"
   },
   "banner": {
@@ -33,6 +32,22 @@
     "default": "Default",
     "title": "Fleet"
   },
+  "keys": {
+    "title": "Keyboard shortcuts",
+    "move": "Move forward / back",
+    "side": "Move sideways",
+    "turn": "Turn left / right",
+    "tilt": "Tilt up / down",
+    "zoom": "Zoom in / out",
+    "fast": "Faster (hold)",
+    "slow": "Slower (hold)",
+    "home": "Back to the overview",
+    "pick": "Pick who’s next",
+    "pickFast": "Pick, with a fast trip",
+    "pickSlow": "Pick, with a slow trip",
+    "skip": "Skip ahead",
+    "help": "Show or hide this list"
+  },
   "people": {
     "apply": "Update stations",
     "homeName": "my-name",
@@ -59,6 +74,17 @@
     "desiro": "ÖBB Desiro ML",
     "flirt": "BRB FLIRT 3",
     "full": "Steam (DB class 64)",
+    "groups": {
+      "austria": "Austria (ÖBB)",
+      "deLong": "German long distance",
+      "deRegional": "German regional",
+      "sbahn": "S-Bahn",
+      "steam": "Steam",
+      "swiss": "Switzerland",
+      "ubahn": "Munich U-Bahn"
+    },
+    "ice2": "DB ICE 2",
+    "icel": "DB ICE L",
     "kiss": "ÖBB Cityjet KISS",
     "length": "Carriage length (m)",
     "lint": "BRB LINT",
@@ -66,8 +92,11 @@
     "reset": "Reset",
     "rjkiss": "ÖBB Railjet KISS",
     "s423": "S-Bahn class 423",
+    "s481": "Berlin S-Bahn 481",
     "taurus": "Taurus (class 182)",
     "title": "Rolling stock",
-    "train": "Train"
+    "train": "Train",
+    "ubahn": "Munich U-Bahn C2",
+    "ubahna": "Munich U-Bahn A"
   }
 }

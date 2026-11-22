@@ -4,26 +4,50 @@ import * as THREE from 'three';
 // left. The lead-in runs through a cutting in the slope and into a tunnel.
 
 const HILL_HEIGHT = 15;
-const HILL_RUN = 36; // horizontal distance over which the hill rises (a gentle slope)
+const HILL_RUN = 36; // horizontal distance over which the hill rises
 /** Ground height at the tunnel mouth (above the arch, so the portal sits in the slope). */
 const PORTAL_GROUND = 7.585;
 const CUT_FLOOR_HALF = 3.28; // flat floor either side of the track centre line
 const CUT_SLOPE = 1.4; // rise per unit across the cutting sides
+const CUT_ROUND = 2; // how far (in height) the cutting's top edge is rounded off
 
-/**
- * Straight sides of the arch before it curves. The arch is as wide as the
- * ballast (±1.74 m) and the train ±1.64 m wide, so the sides rise high enough that
- * at ±1.64 m the arch (4.41 + 0.6 = 5.0 m) still clears the cab roof (4.59 m).
- */
+/** Height of the arch's straight sides: high enough that the arch clears the roof near the train's sides. */
 const ARCH_SPRING = 4.408;
 const WALL_DEPTH = 2.05;
 
 /**
  * Brightness inside the tunnel, by distance in from the portal's front face. Shadows only
- * block the sun, not the soft sky light, so the dark is painted on: it starts as
- * dim as the shaded archway and only gets darker going in, never lighter.
+ * block the sun, not the sky light, so the dark is painted on, starting as dim as the archway.
  */
-export const tunnelShade = (depthFromPortal: number) => 0.06 + 0.5 * Math.max(0, 1 - depthFromPortal / 10.25);
+const tunnelShade = (depthFromPortal: number) => 0.06 + 0.5 * Math.max(0, 1 - depthFromPortal / SHADE_DEPTH);
+/** How far in from the portal the tunnel reaches its darkest. */
+const SHADE_DEPTH = 10.25;
+/**
+ * Brightness of the track round the bore's curve, by distance along it: lit as outside where it
+ * starts (the track through the portal wall is lit), fading to the lining's dark by SHADE_DEPTH.
+ */
+export const trackShade = (along: number) =>
+  tunnelShade(WALL_DEPTH + along) + (1 - tunnelShade(WALL_DEPTH)) * Math.max(0, 1 - along / (SHADE_DEPTH - WALL_DEPTH));
+
+/** The tunnel mouth's middle (set by makeTerrain), as a shader uniform. */
+const tunnelMouth = { value: new THREE.Vector3() };
+/**
+ * Fog for things inside the tunnel: as thick as at the mouth, no thicker with depth. Fog is daylit
+ * air between the eye and what it sees; in the tunnel there's no daylight in the air to add.
+ */
+export function tunnelFog<T extends THREE.Material>(m: T): T {
+  const before = m.onBeforeCompile.bind(m);
+  const key = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
+    shader.uniforms.tunnelMouth = tunnelMouth;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 tunnelMouth;')
+      .replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replaceAll('vFogDepth', 'min(vFogDepth, distance(cameraPosition, tunnelMouth))'));
+  };
+  m.customProgramCacheKey = () => `${key()}-tunnel-fog`;
+  return m;
+}
 
 export interface Terrain {
   /** Ground height at (x, z). */
@@ -32,6 +56,10 @@ export interface Terrain {
   portalX: number;
   /** x of the back of the portal wall, where the bore starts to curve. */
   curveStartX: number;
+  /** Height of the bore's roof, by distance across from its middle. */
+  roof: (across: number) => number;
+  /** The hill's smooth rise at x, ignoring the cutting and the portal wall's step (for the camera's focus). */
+  rise: (x: number) => number;
   group: THREE.Group;
 }
 
@@ -49,24 +77,31 @@ export function makeTerrain(
   trackZ: number,
   slopeStart: number,
   material: THREE.Material,
-  /** Tunnel opening half-width: the ballast's, so the bore is exactly as wide as the bed. */
+  /**
+   * Half-width of the tunnel's opening and bore: the bed's reach on the curve, so the bore is
+   * exactly as wide as the bed there (and the bed narrowing outside the portal stays within it).
+   */
   archHalfW: number,
   /**
    * Radius of the bore's curve. Behind the portal wall it bends 90° (towards +z,
    * left as you go in), so you can't see to the end from outside.
    */
   curveR: number,
-  /**
-   * Extra half-width for the bore on the curve, where long cars' ends swing out
-   * (like real curved tunnels). Eased in just behind the portal.
-   */
-  curveWidening = 0,
   /** Width of the (square) ground; it grows with the layout so its edge stays in the fog. */
   groundSize = 656,
   /** Width the ground reaches out to, if more than groundSize (0: just that). */
   outerSize = 0,
+  /** How much wider the cutting's floor is either side (half the distance between two tracks). */
+  floorWiden = 0,
 ): Terrain {
+  const floorHalf = CUT_FLOOR_HALF + floorWiden;
   const ARCH_HALF_W = archHalfW;
+  // Wide enough for one track the arch is a semicircle; wider, it flattens to an ellipse that
+  // leaves each track (floorWiden either side of the middle) the headroom of one track alone.
+  const rise = (ARCH_HALF_W - floorWiden) / Math.sqrt(1 - (floorWiden / ARCH_HALF_W) ** 2);
+  /** The arch's rise at half-width w (a band round it keeps its thickness). */
+  const riseAt = (w: number) => rise + w - ARCH_HALF_W;
+  const roof = (across: number) => ARCH_SPRING + rise * Math.sqrt(Math.max(0, 1 - (across / ARCH_HALF_W) ** 2));
   const hill = (x: number) => (x >= slopeStart ? 0 : HILL_HEIGHT * smoother((slopeStart - x) / HILL_RUN));
 
   // Portal where the hillside reaches PORTAL_GROUND
@@ -78,35 +113,36 @@ export function makeTerrain(
     else hi = mid;
   }
   const portalX = (lo + hi) / 2;
+  tunnelMouth.value.set(portalX, ARCH_SPRING / 2, trackZ);
 
-  // The cutting runs through the whole thickness of the portal wall and ends just
-  // behind it, where the ground steps up to the hillside: behind the wall (hidden by it,
-  // and cut away where the bore passes).
+  // The cutting runs through the portal wall and ends just behind it, where the ground
+  // steps up to the hillside out of sight.
   const cutEnd = portalX - WALL_DEPTH + 0.041;
-  /** The old grid's cell size: the portal wall is sized to hide a step this far behind it. */
+  /** Margin behind the portal wall that it must hide; also pads the hole for the bore. */
   const cell = 1.367;
 
   const height = (x: number, z: number) => {
     const h = hill(x);
     if (h === 0 || x < cutEnd) return h;
     const across = Math.abs(z - trackZ);
-    return Math.min(h, Math.max(0, (across - CUT_FLOOR_HALF) * CUT_SLOPE));
+    // The cutting's sides meet the hillside in a rounded edge (a sharp crease would cut across
+    // the grid in steps)
+    const cut = Math.max(0, (across - floorHalf) * CUT_SLOPE);
+    const k = Math.max(0, 1 - Math.abs(h - cut) / CUT_ROUND);
+    return Math.max(0, Math.min(h, cut) - (k * k * CUT_ROUND) / 4);
   };
 
   const group = new THREE.Group();
 
-  // Ground mesh: a grid whose lines are only where the shape needs them. The height
-  // varies only along x (the hill's slope) except in the cutting, so: lines across the
-  // whole width every 0.5 m over the slope and two at the step behind the portal, the
-  // flat ground at the hill's foot and top a single span each; and lines along it only
-  // across the cutting (every 0.5 m) and at the edges of the hole for the bore. A few
-  // thousand vertices, however big the layout.
+  // Ground mesh: grid lines only where the shape needs them, so a few thousand vertices
+  // however big the layout. Height varies only along x except in the cutting: lines across
+  // every 0.5 m over the slope and at the step; lines along only in the cutting and the bore's hole.
   const half = Math.max(outerSize, groundSize) / 2;
-  const boreHalf = archHalfW + cell * 1.5;
+  const boreHalf = ARCH_HALF_W + cell * 1.5;
   const xSet = new Set<number>([-half, half, cutEnd - 0.01, cutEnd]);
   for (let x = slopeStart - HILL_RUN; x <= slopeStart; x += 0.5) xSet.add(x);
   xSet.add(slopeStart);
-  const cutHalf = CUT_FLOOR_HALF + HILL_HEIGHT / CUT_SLOPE + 1;
+  const cutHalf = floorHalf + HILL_HEIGHT / CUT_SLOPE + 1;
   const zSet = new Set<number>([-half, half, trackZ - boreHalf, trackZ + boreHalf]);
   for (let z = -cutHalf; z <= cutHalf; z += 0.5) zSet.add(trackZ + z);
   const xs = [...xSet].filter((x) => x >= -half && x <= half).sort((a, b) => a - b);
@@ -117,7 +153,7 @@ export function makeTerrain(
   const kept: number[] = [];
   for (let j = 0; j < zs.length - 1; j++) {
     for (let i = 0; i < NX - 1; i++) {
-      // (the hole where the bore meets the hillside: the step's row, across the bore)
+      // The hole where the bore meets the hillside: the step's row, across the bore
       const inStep = xs[i] < cutEnd && xs[i + 1] >= cutEnd;
       const inBore = Math.abs(zs[j] - trackZ) <= boreHalf && Math.abs(zs[j + 1] - trackZ) <= boreHalf;
       if (inStep && inBore) continue;
@@ -137,7 +173,7 @@ export function makeTerrain(
   // Portal: a stone wall across the end of the cutting with an arched opening
   // High enough to hide the step to the hillside, which can sit up to a cell behind the wall
   const wallTop = hill(cutEnd - cell) + 0.82;
-  const wallHalfW = CUT_FLOOR_HALF + wallTop / CUT_SLOPE + 0.82;
+  const wallHalfW = floorHalf + wallTop / CUT_SLOPE + 0.82;
 
   /**
    * A band following the arch between half-widths w0 and w1, open at the bottom:
@@ -147,11 +183,11 @@ export function makeTerrain(
     const sh = new THREE.Shape();
     sh.moveTo(-w1, 0);
     sh.lineTo(-w1, ARCH_SPRING);
-    sh.absarc(0, ARCH_SPRING, w1, Math.PI, 0, true);
+    sh.absellipse(0, ARCH_SPRING, w1, riseAt(w1), Math.PI, 0, true);
     sh.lineTo(w1, 0);
     sh.lineTo(w0, 0);
     sh.lineTo(w0, ARCH_SPRING);
-    sh.absarc(0, ARCH_SPRING, w0, 0, Math.PI, false);
+    sh.absellipse(0, ARCH_SPRING, w0, riseAt(w0), 0, Math.PI, false);
     sh.lineTo(-w0, 0);
     sh.closePath();
     return sh;
@@ -161,7 +197,7 @@ export function makeTerrain(
   wallShape.moveTo(-wallHalfW, 0);
   wallShape.lineTo(-ARCH_HALF_W, 0);
   wallShape.lineTo(-ARCH_HALF_W, ARCH_SPRING);
-  wallShape.absarc(0, ARCH_SPRING, ARCH_HALF_W, Math.PI, 0, true);
+  wallShape.absellipse(0, ARCH_SPRING, ARCH_HALF_W, rise, Math.PI, 0, true);
   wallShape.lineTo(ARCH_HALF_W, 0);
   wallShape.lineTo(wallHalfW, 0);
   wallShape.lineTo(wallHalfW, wallTop);
@@ -205,8 +241,6 @@ export function makeTerrain(
   const curveStartX = portalX - WALL_DEPTH;
   const cx = curveStartX;
   const cz = trackZ + curveR;
-  // Very slightly inside the archway, so it covers the wall's own reveal faces:
-  // everything you see through the arch is this unlit lining, with no sun on it.
   const ARC_STEPS = 16;
   // Closed profile: up one side, over the arch, down the other side and back across
   // the floor. The floor spans the whole bore (wider than the ballast on the curve),
@@ -216,15 +250,14 @@ export function makeTerrain(
     const pts: [number, number][] = [[-w, FLOOR_Y]];
     for (let i = 0; i <= ARC_STEPS; i++) {
       const t = Math.PI - (i / ARC_STEPS) * Math.PI;
-      pts.push([w * Math.cos(t), ARCH_SPRING + w * Math.sin(t)]);
+      pts.push([w * Math.cos(t), ARCH_SPRING + riseAt(w) * Math.sin(t)]);
     }
     pts.push([w, FLOOR_Y]);
     pts.push([-w, FLOOR_Y]); // floor
     return pts;
   };
-  // Width as you go in: ballast-wide through the portal, then eased out on the curve.
-  const widthAt = (d: number) =>
-    ARCH_HALF_W - 0.021 + curveWidening * smoother((d - WALL_DEPTH) / 5.125);
+  // Just inside the archway, so the unlit lining covers the wall's reveal faces
+  const boreW = ARCH_HALF_W - 0.021;
 
   // Sections run from the portal's front face: straight through the wall, then round the curve.
   const arcLen = (Math.PI / 2) * curveR;
@@ -240,7 +273,7 @@ export function makeTerrain(
     const ux = Math.cos(phi);
     const uz = Math.sin(phi);
     const ox = d < WALL_DEPTH ? WALL_DEPTH - d : 0; // still within the wall: shift back along the straight
-    const profile = profileAt(widthAt(d));
+    const profile = profileAt(boreW);
     for (const [a, b] of profile) {
       positions.push(cx + ox + (curveR + a) * ux, b, cz + (curveR + a) * uz);
       colors.push(light, light, light);
@@ -264,7 +297,7 @@ export function makeTerrain(
   // Unlit: the shading is entirely the depth fade, so no sunlight or shadow edges inside.
   const bore = new THREE.Mesh(
     boreGeo,
-    new THREE.MeshBasicMaterial({ color: 0x6b6760, vertexColors: true, side: THREE.DoubleSide }),
+    tunnelFog(new THREE.MeshBasicMaterial({ color: 0x6b6760, vertexColors: true, side: THREE.DoubleSide })),
   );
   group.add(bore);
 
@@ -272,13 +305,13 @@ export function makeTerrain(
   const endPhi = -Math.PI;
   const across = new THREE.Vector3(Math.cos(endPhi), 0, Math.sin(endPhi));
   const ahead = new THREE.Vector3(Math.sin(endPhi), 0, -Math.cos(endPhi));
-  const endShape = new THREE.Shape(profileAt(widthAt(total)).map(([a, b]) => new THREE.Vector2(a, b)));
+  const endShape = new THREE.Shape(profileAt(boreW).map(([a, b]) => new THREE.Vector2(a, b)));
   const endGeo = new THREE.ShapeGeometry(endShape).applyMatrix4(
     new THREE.Matrix4()
       .makeBasis(across, new THREE.Vector3(0, 1, 0), ahead)
       .setPosition(cx + curveR * Math.cos(endPhi), 0, cz + curveR * Math.sin(endPhi)),
   );
-  group.add(new THREE.Mesh(endGeo, new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide })));
+  group.add(new THREE.Mesh(endGeo, tunnelFog(new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }))));
 
-  return { height, portalX, curveStartX, group };
+  return { height, portalX, curveStartX, roof, rise: hill, group };
 }

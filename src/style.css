@@ -76,6 +76,20 @@ select {
     no-repeat right 9px center;
 }
 
+/* Language picker: a globe in place of the language's name; clicking still opens the native menu */
+select.lang {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  margin-block: -0.3rem; /* overhanging the heading's line rather than making it taller */
+  padding: 0;
+  color: transparent;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='%231d2733' stroke-width='1.3'%3E%3Ccircle cx='10' cy='10' r='8'/%3E%3Cellipse cx='10' cy='10' rx='2.8' ry='8'/%3E%3Cpath d='M2 10h16M3.1 6h13.8M3.1 14h13.8'/%3E%3C/svg%3E") no-repeat center / 18px;
+}
+select.lang option {
+  color: var(--ink);
+}
+
 select:hover,
 button:not(.primary):not(:disabled):hover {
   border-color: rgba(29, 39, 51, 0.28);
@@ -154,8 +168,33 @@ details {
 }
 
 summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
   cursor: pointer;
   font-weight: 600;
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+/*
+ * The open/closed marker, drawn the same for the sections (summary) and the panel's heading
+ * (.hud-toggle): browsers draw their own summary marker differently, and none on a button.
+ */
+summary::before,
+.hud-toggle::before {
+  content: '';
+  flex: none;
+  width: 0.45em;
+  height: 0.5em;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  transition: rotate 0.15s;
+}
+details[open] > summary::before,
+.hud:not(.collapsed) .hud-toggle::before {
+  rotate: 90deg;
 }
 
 .field {
@@ -337,18 +376,23 @@ button.strong:not(:disabled):hover {
   pointer-events: none;
 }
 
-/* Collapsing the panel: just the heading and the pick button stay */
+/*
+ * Collapsing the panel: just the heading and the pick button stay. The heading is the
+ * toggle, with the sections' open/closed marker (summary::before) at its start.
+ */
 .hud-toggle {
-  flex: none;
-  width: 2rem;
-  height: 2rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  width: 100%;
   padding: 0;
-  line-height: 1;
-  transition: transform 0.15s;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
 }
-.hud.collapsed .hud-toggle {
-  transform: rotate(-90deg);
-}
+
 .hud.collapsed > :not(.hud-head):not(#pick),
 .hud.collapsed #lang {
   display: none;
@@ -392,4 +436,55 @@ button.strong:not(:disabled):hover {
 }
 .hud.collapsed .pick-short {
   display: inline;
+}
+
+/* Keyboard shortcuts (?) */
+.shortcuts {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 20;
+}
+.shortcuts[hidden] {
+  display: none;
+}
+.shortcuts-box {
+  max-width: calc(100vw - 32px);
+  padding: 22px 30px 18px;
+  border-radius: 18px;
+  background: rgba(16, 20, 26, 0.8);
+  /* faded edges: the panel's shadow, in the box's own tint */
+  box-shadow: 0 8px 24px rgba(16, 20, 26, 0.55);
+  backdrop-filter: blur(6px);
+  color: #eef2f6;
+}
+.shortcuts-box h2 {
+  margin: 0 0 12px;
+  font-size: 1.1rem;
+}
+.shortcuts-box dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 18px;
+  margin: 0;
+  align-items: center;
+}
+.shortcuts-box dt {
+  text-align: right;
+  white-space: nowrap;
+}
+.shortcuts-box dd {
+  margin: 0;
+}
+.shortcuts-box kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  margin: 0 2px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font: 0.85rem/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: center;
 }

@@ -1,30 +1,36 @@
 // Station name boards in the style of DB station signs: a dark blue board with
-// the name in white and the lines serving it as coloured pills on the right.
+// the name in white and the lines serving it as coloured pills on the right (or, for
+// the U-Bahn, MVG's: white, the name in dark grey).
 
 import '@fontsource/fira-sans/600.css';
 import '@fontsource/fira-sans/700.css';
+import '@fontsource/atkinson-hyperlegible/700.css';
 
-/** Fira Sans: the closest open font to DB's signage typeface in look and feel. */
-const FONT_FAMILY = 'Fira Sans';
+/** An open stand-in for DB's signage typeface, and MVG's board font (bold only: its one heavy weight). */
+const FONTS = { db: 'Fira Sans', mvg: 'Atkinson Hyperlegible' };
+let FONT_FAMILY = FONTS.db;
 
 export async function loadSignFonts(): Promise<void> {
-  // Fontsource splits the font by script; load the Latin ranges names will use.
+  // The fonts are split by script; load the Latin ranges names will use.
   const sample = 'AaZzÄäÖöÜüßÉéŁłŚśČčĞğ0123456789';
-  await Promise.all([
-    document.fonts.load(`600 92px "${FONT_FAMILY}"`, sample),
-    document.fonts.load(`700 40px "${FONT_FAMILY}"`, sample),
-  ]);
+  await Promise.all(
+    Object.values(FONTS).flatMap((f) => [document.fonts.load(`600 92px "${f}"`, sample), document.fonts.load(`700 40px "${f}"`, sample)]),
+  );
 }
 
-const font = (weight: number, px: number) => `${weight} ${px}px "${FONT_FAMILY}", system-ui, sans-serif`;
+const font = (weight: number, px: number) => `${FONT_FAMILY === FONTS.mvg ? 700 : weight} ${px}px "${FONT_FAMILY}", system-ui, sans-serif`;
 
-const COLORS = {
-  board: '#0c1a63',
-  text: '#f2f2f2',
-  doneBoard: '#4b5263',
-  doneText: '#aab0bc',
-  highlight: '#ffd800',
+/** The boards' colours: DB's dark blue with white lettering, or MVG's (the U-Bahn) white with dark grey. */
+const PALETTES = {
+  db: { board: '#0c1a63', text: '#f2f2f2', doneBoard: '#4b5263', doneText: '#aab0bc', highlight: '#ffd800' },
+  mvg: { board: '#eceeee', text: '#2b2d30', doneBoard: '#b9bdc2', doneText: '#7b8088', highlight: '#ffd800' },
 };
+let COLORS = PALETTES.db;
+/** Which operator's boards to draw (set before drawing them). */
+export function setSignStyle(style: keyof typeof PALETTES): void {
+  COLORS = PALETTES[style];
+  FONT_FAMILY = FONTS[style];
+}
 
 // Pill colours: well separated hues that all carry white text and stand out
 // against the dark blue board.

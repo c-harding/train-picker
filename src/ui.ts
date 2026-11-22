@@ -1,0 +1,345 @@
+import { DEBUG, DEBUG_FLAGS, DEBUG_PANEL } from './debug';
+import { langPicker, t, translatePage } from './i18n';
+import { assignPillColors, loadSignFonts } from './sign';
+import { DEFAULT_NAMES, homeName, ME_KEY, myName, parseNames, randInt, saveNames, setMyName } from './names';
+import { DEFAULT_EMBLEM, DEFAULT_LETTERING, type LocoKind, parseStock, type RollingStock, setStock, stock } from './stock';
+import { deriveStock, loadTrainType, TRAINS } from './trains/registry';
+import { state } from './state';
+import * as THREE from 'three';
+import { camera, CAMERA_NEAR, controls, moduleListeners, renderer, setCameraNear } from './scene';
+import { cameraView, leanBackThen, parseCameraView, resetCamera, setCameraView, setDriverLean, setLeanBackThen, skipAnimation } from './camera';
+import { parseWeather, setWeather, showWeather, weather } from './weather';
+import { drawSign, homeStation, refreshStations, showHomeStation, stations } from './stations';
+import { buildWorld } from './world';
+import { pointsUnder } from './track';
+import { placeTrain, showTrain, train } from './trains/train';
+import { banner, bannerText, fitHudUnderBanner, hideBanner, namesInput, pickBtn, removeInput, showBanner } from './hud';
+import { finishRun, pick } from './trip';
+import './recording';
+
+/** Updates the page's URL parameters in place, without reloading; flags without a value (?still) stay bare. */
+function updateUrl(change: (q: URLSearchParams) => void): void {
+  const q = new URLSearchParams(location.search);
+  change(q);
+  const search = q.toString().replace(/=(?=&|$)/g, '');
+  history.replaceState(null, '', location.pathname + (search ? `?${search}` : ''));
+}
+
+{
+  const radios = [...document.querySelectorAll<HTMLInputElement>('input[name="weather"]')];
+  for (const radio of radios) {
+    radio.checked = radio.value === weather;
+    radio.addEventListener('change', () => {
+      if (!radio.checked) return;
+      setWeather(parseWeather(radio.value));
+      showWeather();
+      updateUrl((q) => (weather !== 'clear' ? q.set('weather', weather) : q.delete('weather')));
+    });
+  }
+}
+{
+  const radios = [...document.querySelectorAll<HTMLInputElement>('input[name="camera-view"]')];
+  for (const radio of radios) {
+    radio.checked = radio.value === cameraView;
+    radio.addEventListener('change', () => {
+      if (!radio.checked) return;
+      setCameraView(parseCameraView(radio.value));
+      controls.enabled = cameraView !== 'driver';
+      if (cameraView !== 'driver') setCameraNear(CAMERA_NEAR);
+      if (cameraView !== 'driver') {
+        // Left the driver's view: no one to lean back in, so a waiting trip goes now
+        setDriverLean(0);
+        const then = leanBackThen;
+        setLeanBackThen(null);
+        then?.();
+      }
+      if (cameraView !== 'driver') resetCamera(); // the overview, or the close-up if the train is standing at someone's station
+      updateUrl((q) => (cameraView !== 'aerial' ? q.set('view', cameraView) : q.delete('view')));
+    });
+  }
+  controls.enabled = cameraView !== 'driver';
+}
+
+namesInput.value = state.names.join('\n');
+
+/** Shift: a fast trip, Alt: a slow one. */
+const paceOf = (e: KeyboardEvent | MouseEvent) => (e.shiftKey ? 2 : e.altKey ? 0.5 : 1);
+pickBtn.addEventListener('click', (e) => {
+  pickBtn.blur(); // (out of the sidebar, so Space and Escape work straight away)
+  pick(paceOf(e));
+});
+
+// Clicking the top of a point motor while the train stands throws its points (a click, not the
+// end of a drag round the view); the cursor shows where that works
+{
+  const el = renderer.domElement;
+  const ray = new THREE.Raycaster();
+  const aim = (e: PointerEvent) => {
+    const r = el.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+    return ray;
+  };
+  let down: { x: number; y: number } | null = null;
+  const opts = { signal: moduleListeners.signal };
+  el.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY }), opts);
+  el.addEventListener('pointerup', (e) => {
+    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) pointsUnder(aim(e), true);
+    down = null;
+  }, opts);
+  el.addEventListener('pointermove', (e) => {
+    if (!down) el.style.cursor = !state.run && pointsUnder(aim(e), false) ? 'pointer' : '';
+  }, opts);
+}
+
+// The keyboard shortcuts list: ? shows or hides it, Escape or a click outside it hides it. Escape otherwise
+// skips one step of the animation (see skipAnimation)
+const shortcuts = document.getElementById('shortcuts')!;
+addEventListener('keydown', (e) => {
+  const el = document.activeElement;
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) return;
+  if (e.key === '?') shortcuts.hidden = !shortcuts.hidden;
+  else if (e.key === 'Escape') {
+    if (shortcuts.hidden && !e.repeat) skipAnimation();
+    shortcuts.hidden = true;
+  }
+}, { signal: moduleListeners.signal });
+// (a click on the list itself leaves it open: only one outside it closes it)
+shortcuts.addEventListener('click', (e) => e.target === shortcuts && (shortcuts.hidden = true), { signal: moduleListeners.signal });
+
+addEventListener('keydown', (e) => {
+  if (e.repeat) return; // holding a key mustn't fire again the moment the train stops
+  const el = document.activeElement;
+  const typing = el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement || el instanceof HTMLSelectElement;
+  if (e.code === 'Space') {
+    if (typing || el instanceof HTMLButtonElement) return;
+    e.preventDefault();
+    pick(paceOf(e));
+  }
+}, { signal: moduleListeners.signal });
+
+// (dev) Debug flags as checkboxes; each change rebuilds the scene and updates the URL
+if (DEBUG_PANEL) {
+  const section = document.createElement('details');
+  section.innerHTML = '<summary>Debug</summary>';
+  for (const [flag, title] of Object.entries(DEBUG_FLAGS)) {
+    const label = document.createElement('label');
+    label.className = 'check';
+    label.title = title;
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: DEBUG.has(flag) });
+    box.addEventListener('change', () => {
+      if (box.checked) DEBUG.add(flag);
+      else DEBUG.delete(flag);
+      const url = new URL(location.href);
+      url.searchParams.set('debug', [...DEBUG].join(' '));
+      history.replaceState(null, '', url);
+      buildWorld();
+    });
+    label.append(box, flag);
+    section.append(label);
+  }
+  document.querySelector('.hud')!.append(section);
+  moduleListeners.signal.addEventListener('abort', () => section.remove()); // (hot reload: the next version adds its own)
+}
+
+document.getElementById('apply')!.addEventListener('click', () => {
+  if (state.run) return;
+  const names = parseNames(namesInput.value);
+  if (!names.length) {
+    showBanner(() => t('banner.needName'));
+    return;
+  }
+  state.names = names;
+  state.picked = new Set([...state.picked].filter((n) => names.includes(n)));
+  namesInput.value = names.join('\n');
+  saveNames(names);
+  buildWorld();
+  hideBanner();
+});
+
+// Shuffles the list in the text box only; "Update stations" then applies it.
+document.getElementById('shuffle')!.addEventListener('click', () => {
+  const names = parseNames(namesInput.value);
+  for (let i = names.length - 1; i > 0; i--) {
+    const j = randInt(i + 1);
+    [names[i], names[j]] = [names[j], names[i]];
+  }
+  namesInput.value = names.join('\n');
+});
+
+document.getElementById('reset')!.addEventListener('click', () => {
+  state.picked.clear();
+  refreshStations();
+  hideBanner();
+});
+
+removeInput.addEventListener('change', () => {
+  state.removeAfterPick = removeInput.checked;
+  refreshStations();
+});
+
+// Rolling stock: train type, number and length of carriages. Applying rebuilds the train
+// and the layout in place, keeping the train's position, and updates the URL so a reload or
+// a shared link shows the same train.
+let stockRequest = 0;
+/** Switch to new rolling stock without reloading, once its train type has loaded; false if another was asked for meanwhile. */
+async function applyStock(next: RollingStock): Promise<boolean> {
+  const request = ++stockRequest;
+  await loadTrainType(next.loco);
+  if (request !== stockRequest || moduleListeners.signal.aborted) return false; // another asked for meanwhile, or hot-swapped out
+  if (state.run) finishRun(state.run); // it was planned in the old train's metres
+  setStock(next);
+  deriveStock();
+  showTrain();
+  buildWorld(); // places the train from state.pos
+  placeTrain(train);
+  resetCamera(); // the default view, or the picked station's close-up
+  syncStockUrl();
+  return true;
+}
+
+/** Branding (logo, lettering) only changes the train's paintwork: rebuild just the train, in place. */
+function applyBranding(emblem: string, lettering: string): void {
+  setStock({ ...stock, emblem, lettering });
+  showTrain();
+  placeTrain(train);
+  syncStockUrl();
+}
+
+/** Keeps the URL in step with the rolling stock (defaults left out to keep it short), without reloading. */
+function syncStockUrl(): void {
+  updateUrl((q) => {
+    if (stock.loco !== 'compact') q.set('train', stock.loco);
+    else q.delete('train');
+    if (stock.carriages !== 1) q.set('carriages', String(stock.carriages));
+    else q.delete('carriages');
+    if (stock.length !== null) q.set('length', String(stock.length));
+    else q.delete('length');
+    if (stock.emblem !== DEFAULT_EMBLEM) q.set('logo', stock.emblem);
+    else q.delete('logo');
+    if (stock.lettering !== DEFAULT_LETTERING) q.set('lettering', stock.lettering);
+    else q.delete('lettering');
+  });
+}
+{
+  const locoSelect = document.getElementById('loco') as HTMLSelectElement;
+  const carriagesInput = document.getElementById('carriages') as HTMLInputElement;
+  const lengthInput = document.getElementById('carriage-length') as HTMLInputElement;
+  const emblemInput = document.getElementById('emblem') as HTMLInputElement;
+  const letteringInput = document.getElementById('lettering') as HTMLInputElement;
+  const showLengthDefault = () => {
+    lengthInput.placeholder = String(TRAINS[locoSelect.value as LocoKind]?.length ?? 9);
+  };
+  locoSelect.addEventListener('change', showLengthDefault);
+  const showStock = () => {
+    locoSelect.value = stock.loco;
+    carriagesInput.value = String(stock.carriages);
+    lengthInput.value = stock.length === null ? '' : String(stock.length);
+    showLengthDefault();
+  };
+  showStock();
+  document.getElementById('rolling-apply')!.addEventListener('click', () => {
+    const q = new URLSearchParams();
+    q.set('train', locoSelect.value);
+    q.set('carriages', carriagesInput.value);
+    q.set('length', lengthInput.value);
+    q.set('logo', stock.emblem); // branding has its own section
+    q.set('lettering', stock.lettering);
+    applyStock(parseStock(q.toString())).then((applied) => applied && showStock()); // parseStock clamps to the allowed ranges
+  });
+  // Enter in any of the fields applies, like submitting a form
+  for (const el of [locoSelect, carriagesInput, lengthInput]) {
+    el.addEventListener('keydown', (e) => {
+      if ((e as KeyboardEvent).key === 'Enter') {
+        e.preventDefault();
+        document.getElementById('rolling-apply')!.click();
+      }
+    });
+  }
+  document.getElementById('rolling-reset')!.addEventListener('click', () => {
+    applyStock({ ...parseStock(''), emblem: stock.emblem, lettering: stock.lettering }).then((applied) => applied && showStock());
+  });
+
+  // Branding: applies as you type (coalesced to one rebuild per frame)
+  const showBranding = () => {
+    emblemInput.value = stock.emblem;
+    letteringInput.value = stock.lettering;
+  };
+  showBranding();
+  let pending = 0;
+  for (const el of [emblemInput, letteringInput]) {
+    el.addEventListener('input', () => {
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(() => applyBranding(emblemInput.value.trim(), letteringInput.value.trim()));
+    });
+  }
+  document.getElementById('branding-reset')!.addEventListener('click', () => {
+    applyBranding(DEFAULT_EMBLEM, DEFAULT_LETTERING);
+    showBranding();
+  });
+}
+
+const langSelect = document.getElementById('lang') as HTMLSelectElement;
+
+// The panel folds away to just its heading and the pick button; on a phone it starts
+// folded, as it would cover most of the view
+{
+  const hud = document.querySelector<HTMLElement>('.hud')!;
+  const toggle = document.getElementById('hud-toggle') as HTMLButtonElement;
+  const setCollapsed = (collapsed: boolean) => {
+    hud.classList.toggle('collapsed', collapsed);
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    fitHudUnderBanner();
+  };
+  const small = matchMedia('(max-width: 600px), (max-height: 500px)'); // a phone, upright or sideways
+  // While the example names are still there it stays open with People shown, so the list
+  // gets filled in first
+  const defaultNames = () => state.names.join('\n') === DEFAULT_NAMES.join('\n');
+  if (defaultNames()) (document.getElementById('settings') as HTMLDetailsElement).open = true;
+  setCollapsed(small.matches && !defaultNames());
+  toggle.addEventListener('click', () => setCollapsed(!hud.classList.contains('collapsed')));
+  // Picking someone folds it away on a small screen, to watch the train go
+  document.getElementById('pick')!.addEventListener('click', () => {
+    if (small.matches && !defaultNames()) setCollapsed(true);
+  });
+}
+
+function applyLanguage(): void {
+  translatePage();
+  if (bannerText) banner.textContent = bannerText();
+  if (!myName) updateHomeSign();
+}
+
+function redrawAllSigns(): void {
+  for (const st of [...stations, ...(homeStation ? [homeStation] : [])]) drawSign(st, st.mode ?? 'normal', true);
+}
+
+function updateHomeSign(): void {
+  if (!homeStation) return;
+  homeStation.name = homeName();
+  showHomeStation();
+  // Your name may bring its own pills, which can shift the colour assignment.
+  assignPillColors([...state.names, homeStation.name]);
+  redrawAllSigns();
+}
+
+const meInput = document.getElementById('me') as HTMLInputElement;
+meInput.value = myName;
+meInput.addEventListener('input', () => {
+  setMyName(meInput.value.trim());
+  try {
+    if (myName) localStorage.setItem(ME_KEY, myName);
+    else localStorage.removeItem(ME_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+  updateHomeSign();
+});
+
+// Signs are first drawn with a fallback font; redraw once the sign font is in.
+loadSignFonts()
+  .then(redrawAllSigns)
+  .catch((err) => console.warn('Sign font failed to load', err));
+
+langPicker(langSelect, applyLanguage);
+
+applyLanguage();

@@ -3,7 +3,6 @@
     "heading": "Wer ist dran?",
     "language": "Sprache",
     "languageName": "Deutsch",
-    "panel": "Einstellungen ein- oder ausblenden",
     "title": "Wer-ist-dran-Express"
   },
   "banner": {
@@ -33,6 +32,22 @@
     "default": "Standard",
     "title": "Fuhrpark"
   },
+  "keys": {
+    "title": "Tastenkürzel",
+    "move": "Vor / zurück",
+    "side": "Seitwärts",
+    "turn": "Nach links / rechts drehen",
+    "tilt": "Nach oben / unten neigen",
+    "zoom": "Hinein- / herauszoomen",
+    "fast": "Schneller (halten)",
+    "slow": "Langsamer (halten)",
+    "home": "Zurück zur Übersicht",
+    "pick": "Auswählen, wer dran ist",
+    "pickFast": "Auswählen, schnelle Fahrt",
+    "pickSlow": "Auswählen, langsame Fahrt",
+    "skip": "Überspringen",
+    "help": "Diese Liste ein- oder ausblenden"
+  },
   "people": {
     "apply": "Bahnhöfe aktualisieren",
     "homeName": "mein-name",
@@ -59,6 +74,17 @@
     "desiro": "ÖBB Desiro ML",
     "flirt": "BRB FLIRT 3",
     "full": "Dampflok (BR 64)",
+    "groups": {
+      "austria": "Österreich (ÖBB)",
+      "deLong": "Deutschland Fernverkehr",
+      "deRegional": "Deutschland Regionalverkehr",
+      "sbahn": "S-Bahn",
+      "steam": "Dampf",
+      "swiss": "Schweiz",
+      "ubahn": "U-Bahn München"
+    },
+    "ice2": "DB ICE 2",
+    "icel": "DB ICE L",
     "kiss": "ÖBB Cityjet KISS",
     "length": "Wagenlänge (m)",
     "lint": "BRB LINT",
@@ -66,8 +92,11 @@
     "reset": "Zurücksetzen",
     "rjkiss": "ÖBB Railjet KISS",
     "s423": "S-Bahn BR 423",
+    "s481": "Berliner S-Bahn 481",
     "taurus": "Taurus (BR 182)",
     "title": "Rollmaterial",
-    "train": "Zug"
+    "train": "Zug",
+    "ubahn": "Münchner U-Bahn C2",
+    "ubahna": "Münchner U-Bahn A"
   }
 }

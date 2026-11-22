@@ -1,0 +1,160 @@
+import { setSignStyle } from '../sign';
+import { RAIL_TOP, STANDARD_GAUGE } from '../railway';
+import { type LocoKind, type RollingStock, stock } from '../stock';
+import type { CoachCar, CoachSpec, CoachType, Lead, TrainEntry, TrainType, UnitCar } from './types';
+import { consist, type Consist, setConsist } from './consist';
+import { CARRIAGE_GAP } from './kit/parts';
+import { EMU_SPECS, UNIT_GAP, unitDoors, unitLead } from './kit/units';
+import { doorCentre } from './kit/carriage';
+import { DB_LOCO, EC_COACHES, RJ_COACHES, RJ_LOCO } from './liveries';
+
+/** Carriage length: as given, or the train type's default (TRAINS). */
+export const stockLength = (s: RollingStock) => s.length ?? TRAINS[s.loco].length;
+const ecCoaches = () => import('./coaches/coach').then((m) => m.COACHES);
+const steam = (spec: 'COMPACT_LOCO' | 'FULL_LOCO') => () =>
+  Promise.all([import('./locos/steam'), ecCoaches()]).then(([m, coaches]) => ({ traction: { ...m.STEAM_LOCO, spec: m[spec] }, coaches }));
+export const TRAINS: Record<LocoKind, TrainEntry> = {
+  compact: { length: 9, platform: 0.76, load: steam('COMPACT_LOCO') },
+  full: { length: 19.46, platform: 0.76, load: steam('FULL_LOCO') },
+  taurus: {
+    length: 26.4,
+    platform: 0.76,
+    load: () => Promise.all([import('./locos/taurus'), ecCoaches()]).then(([m, c]) => ({ traction: { ...m.TAURUS_LOCO, livery: DB_LOCO }, coaches: { ...c, livery: EC_COACHES } })),
+  },
+  railjet: {
+    length: 26.5,
+    platform: 0.55,
+    load: () => Promise.all([import('./locos/taurus'), ecCoaches()]).then(([m, c]) => ({ traction: { ...m.TAURUS_LOCO, livery: RJ_LOCO }, coaches: { ...c, livery: RJ_COACHES, drivingTrailer: true } })),
+  },
+  s423: { length: 15.46, platform: 0.95, load: () => import('./units/s423').then((m) => ({ traction: m.S423 })) },
+  flirt: { length: 16.5, platform: 0.76, load: () => import('./units/flirt').then((m) => ({ traction: m.FLIRT })) },
+  lint: { length: 23.79, platform: 0.76, load: () => import('./units/lint').then((m) => ({ traction: m.LINT })) },
+  desiro: { length: 24.4, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.DESIRO })) },
+  kiss: { length: 26.1, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.KISS })) },
+  rjkiss: { length: 26.1, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.RJ_KISS })) },
+  allegra: {
+    length: 15.3,
+    platform: 0.35,
+    gauge: 1.0,
+    sleeper: 1.8,
+    load: () => Promise.all([import('./units/allegra'), import('./coaches/rhb')]).then(([m, c]) => ({ traction: m.ALLEGRA, coaches: { ...c.RHB_COACHES, drivingTrailer: true } })),
+  },
+  ubahn: { length: 18.8, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_C2 })) },
+  ubahna: { length: 18.0, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_A })) },
+  s481: { length: 18.05, platform: 0.95, load: () => import('./units/s481').then((m) => ({ traction: m.S481 })) },
+  ice2: { length: 26.4, platform: 0.76, load: () => import('./units/ice2').then((m) => ({ traction: m.ICE2 })) },
+  icel: { length: 13.72, platform: 0.76, load: () => import('./units/icel').then((m) => ({ traction: m.ICEL })) },
+};
+
+const loaded = new Map<LocoKind, TrainType>();
+/** Loads a train type's vehicle modules (once each), so deriveStock can use it. */
+export async function loadTrainType(kind: LocoKind): Promise<TrainType> {
+  let t = loaded.get(kind);
+  if (!t) {
+    const { load, ...entry } = TRAINS[kind];
+    t = { ...entry, ...(await load()) };
+    loaded.set(kind, t);
+  }
+  return t;
+}
+/** `rest` coaches (front first), the last a driving trailer if the train has one. */
+function coachRun(rest: number, coaches: CoachType, L: number): CoachSpec[] {
+  const len = coaches.length?.(L) ?? L;
+  return Array.from({ length: rest }, (_, i) => ({ len, drivingTrailer: !!coaches.drivingTrailer && i === rest - 1 }));
+}
+
+function setLead(l: Lead): void {
+  consist.leadWidth = l.width;
+  consist.leadLength = l.length;
+  consist.leadBogieSpacing = l.bogieSpacing;
+  consist.leadBufferSetback = l.bufferSetback;
+}
+
+/** Recalculate everything that depends on the rolling stock (its train type loaded first). */
+export function deriveStock(): void {
+  setConsist({ unitCars: [] as UnitCar[], coaches: [] as CoachCar[] } as Consist);
+  consist.kind = stock.loco;
+  const t = loaded.get(consist.kind);
+  if (!t) throw new Error(`Train type ${consist.kind} not loaded yet (loadTrainType)`);
+  consist.type = t;
+  const tr = t.traction;
+  consist.loco = tr.vehicle === 'loco' ? tr : undefined;
+  consist.unit = tr.vehicle === 'loco' ? undefined : tr;
+  consist.powerSupply = tr.powerSupply;
+  consist.platformHeight = RAIL_TOP + consist.type.platform;
+  setSignStyle(consist.type.signs ?? 'db');
+  const u = consist.unit;
+  consist.desiro = u?.desiro;
+  consist.gauge = consist.type.gauge ?? STANDARD_GAUGE;
+  consist.halfGauge = consist.gauge / 2;
+  consist.wheelZ = consist.halfGauge + 0.062;
+  consist.sleeperLen = consist.type.sleeper ?? 2.6;
+  const spec = u?.spec ?? EMU_SPECS.s423;
+  consist.dim = spec.dim;
+  consist.cabExtra = spec.cabExtra;
+  consist.endBogie = spec.endBogie;
+  consist.cabBody = u?.cabBody ? u.cabBody() : consist.cabExtra - consist.dim.nose;
+  // The traction's own cars, and coaches for the carriages it leaves
+  const n = stock.carriages;
+  const L = stockLength(stock);
+  const own = tr.form(n, L);
+  const coaches = t.coaches ? coachRun(n - own.length, t.coaches, L) : [];
+  consist.carriageLen = L;
+  consist.carriageDoorX = doorCentre(L);
+  if (!u) {
+    const loco = consist.loco!;
+    const lead = loco.lead(loco);
+    setLead(lead);
+    const half = lead.length / 2;
+    consist.leadGap = 0.82 - lead.bufferSetback; // the carriage stays the same distance from the loco's buffers
+    consist.front = half + 0.41 - lead.bufferSetback;
+    consist.carriageCount = n;
+    consist.carriageOffsets = Array.from({ length: n }, (_, i) => -(half + consist.leadGap + L / 2 + i * (L + CARRIAGE_GAP)));
+    consist.coaches = coaches.map((c, i) => ({ ...c, offset: consist.carriageOffsets[i] }));
+    consist.lastCarriage = consist.carriageOffsets[n - 1];
+    consist.tail = -consist.lastCarriage + L / 2;
+    consist.leadAndCarriage = consist.front + half + consist.leadGap + L;
+    consist.length = consist.front + consist.tail;
+    consist.speedScale = consist.length / consist.leadAndCarriage;
+    consist.leadAhead = (consist.tail - consist.front) / 2;
+    consist.rearDoor = consist.leadAhead + consist.lastCarriage - consist.carriageDoorX;
+  } else {
+    // The train: its cars front first (middle cars `length` long, end cars longer to fit
+    // the cab; a one-car unit is a double-ended railcar). Cars within a unit meet at
+    // shared bogies (articulated); units meet cab to cab. The front car's centre is 0.
+    let x = 0; // front of the current car, measured back from the front of the train
+    const centre = (len: number, coupled: boolean) => {
+      if (coupled && x > 0) x += u.unitGap ?? UNIT_GAP;
+      const c = -(x + len / 2);
+      x += len;
+      return c;
+    };
+    // A coupling gap rather than a shared bogie: between units, around hauled coaches, and before the ICE L's end car
+    const ownCentres = own.map((c) => centre(c.len, c.cabFront || c.role === 'endCar'));
+    const coachCentres = coaches.map((c) => centre(c.len, true));
+    const ref = ownCentres[0];
+    consist.unitCars = own.map((c, i) => ({ ...c, offset: ownCentres[i] - ref }));
+    consist.coaches = coaches.map((c, i) => ({ ...c, offset: coachCentres[i] - ref }));
+    const cars = [...consist.unitCars, ...consist.coaches];
+    const lens = cars.map((c) => c.len);
+    setLead(unitLead(u, consist.unitCars, consist.coaches, t.coaches));
+    consist.leadGap = 0;
+    consist.front = lens[0] / 2 + 0.35; // the automatic coupler's face
+    consist.carriageCount = cars.length;
+    consist.carriageOffsets = cars.slice(1).map((c) => c.offset);
+    const last = cars[cars.length - 1]; // not n: the ICE 2's power car isn't counted
+    consist.lastCarriage = last.offset;
+    consist.tail = -last.offset + last.len / 2 + 0.35;
+    consist.leadAndCarriage = consist.front + lens[0] / 2 + (lens.length > 1 ? lens[1] : 0);
+    consist.length = consist.front + consist.tail;
+    consist.speedScale = consist.length / consist.leadAndCarriage;
+    consist.leadAhead = (consist.tail - consist.front) / 2;
+    // The waiting figure, failing any other: at the rear door of the rearmost car with doors
+    const withDoors = [
+      ...consist.unitCars.map((c) => ({ offset: c.offset, doors: unitDoors(c) })),
+      ...consist.coaches.map((c) => ({ offset: c.offset, doors: t.coaches!.doors(c) })),
+    ].filter((c) => c.doors.length);
+    const rear = withDoors[withDoors.length - 1];
+    consist.rearDoor = consist.leadAhead + (rear ? rear.offset + rear.doors[0] : last.offset);
+  }
+}

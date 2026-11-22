@@ -1,0 +1,62 @@
+import * as THREE from 'three';
+import type { SignMode } from './sign';
+import { loadNames } from './names';
+
+export interface Station {
+  name: string;
+  angle: number;
+  group: THREE.Group;
+  figure: THREE.Group;
+  accentMat: THREE.MeshStandardMaterial;
+  sign: THREE.Sprite;
+  /** Station name painted on the front wall. */
+  wallLabel: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  /** The same on both end walls (one shared geometry, narrower to fit). */
+  sideLabels: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
+  /** Name the wall lettering was last built for. */
+  wallLabelName?: string;
+  /** DB name boards on posts behind the platform, one either side of the building (rear first: local −x, then +x). */
+  boards: THREE.Group[];
+  /** (two tracks) Three more on the opposite platform, beyond the other track: placed by buildWorld, else hidden. */
+  oppositeBoards: THREE.Group[];
+  color: number;
+  mode: SignMode | null;
+}
+
+export interface Run {
+  from: number;
+  delta: number;
+  duration: number;
+  t: number;
+  /** null for the opening run out of the tunnel to the home station. */
+  winner: Station | null;
+  /** 'trip': pull away, cruise, brake. 'brake': already moving, just brakes to a stop. */
+  profile: 'trip' | 'brake';
+  /** Whether the camera has gone down to the platform for the arrival (see platformView). */
+  platformShown?: boolean;
+}
+
+export const state = {
+  names: loadNames(),
+  picked: new Set<string>(),
+  removeAfterPick: false,
+  radius: 20.5,
+  /**
+   * Lead vehicle's centre as distance along the track. Negative values are on the
+   * straight lead-in, which joins the ring at s = 0 (the far point, z = -R);
+   * from there the train runs anticlockwise round the ring.
+   */
+  s: 0,
+  /**
+   * Where the train is, independent of its length and the layout's size (s is
+   * derived from this whenever the layout is built). Measured at the train's
+   * midpoint: on the ring as degrees from the points in the direction of travel; on
+   * the branch between landmarks (−2 end of the tunnel, −1 tunnel mouth, 0 at the home
+   * station, 1 the points), evenly by distance between them.
+   */
+  pos: { on: 'branch', b: 0 } as TrainPos,
+  run: null as Run | null,
+  winner: null as Station | null,
+};
+
+export type TrainPos = { on: 'ring'; deg: number } | { on: 'branch'; b: number };

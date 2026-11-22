@@ -11,9 +11,8 @@
 
     <div class="hud">
       <div class="hud-head">
-        <h1 data-i18n="app.heading"></h1>
+        <h1><button id="hud-toggle" class="hud-toggle" aria-expanded="true"><span data-i18n="app.heading"></span></button></h1>
         <select id="lang" data-i18n-aria-label="app.language"></select>
-        <button id="hud-toggle" class="hud-toggle" aria-expanded="true" data-i18n-aria-label="app.panel">▾</button>
       </div>
       <button id="pick" class="primary"><span class="pick-full" data-i18n="pick.button"></span><span class="pick-short" data-i18n="pick.short"></span></button>
       <p id="hint" class="hint"></p>
@@ -45,17 +44,36 @@
         <label class="field">
           <span data-i18n="stock.train"></span>
           <select id="loco">
-            <option value="compact" data-i18n="stock.compact"></option>
-            <option value="full" data-i18n="stock.full"></option>
-            <option value="taurus" data-i18n="stock.taurus"></option>
-            <option value="railjet" data-i18n="stock.railjet"></option>
-            <option value="s423" data-i18n="stock.s423"></option>
-            <option value="flirt" data-i18n="stock.flirt"></option>
-            <option value="lint" data-i18n="stock.lint"></option>
-            <option value="desiro" data-i18n="stock.desiro"></option>
-            <option value="kiss" data-i18n="stock.kiss"></option>
-            <option value="rjkiss" data-i18n="stock.rjkiss"></option>
-            <option value="allegra" data-i18n="stock.allegra"></option>
+            <optgroup data-i18n-label="stock.groups.steam">
+              <option value="compact" data-i18n="stock.compact"></option>
+              <option value="full" data-i18n="stock.full"></option>
+            </optgroup>
+            <optgroup data-i18n-label="stock.groups.deLong">
+              <option value="ice2" data-i18n="stock.ice2"></option>
+              <option value="icel" data-i18n="stock.icel"></option>
+              <option value="taurus" data-i18n="stock.taurus"></option>
+            </optgroup>
+            <optgroup data-i18n-label="stock.groups.deRegional">
+              <option value="flirt" data-i18n="stock.flirt"></option>
+              <option value="lint" data-i18n="stock.lint"></option>
+            </optgroup>
+            <optgroup data-i18n-label="stock.groups.sbahn">
+              <option value="s423" data-i18n="stock.s423"></option>
+              <option value="s481" data-i18n="stock.s481"></option>
+            </optgroup>
+            <optgroup data-i18n-label="stock.groups.ubahn">
+              <option value="ubahna" data-i18n="stock.ubahna"></option>
+              <option value="ubahn" data-i18n="stock.ubahn"></option>
+            </optgroup>
+            <optgroup data-i18n-label="stock.groups.austria">
+              <option value="railjet" data-i18n="stock.railjet"></option>
+              <option value="rjkiss" data-i18n="stock.rjkiss"></option>
+              <option value="kiss" data-i18n="stock.kiss"></option>
+              <option value="desiro" data-i18n="stock.desiro"></option>
+            </optgroup>
+            <optgroup data-i18n-label="stock.groups.swiss">
+              <option value="allegra" data-i18n="stock.allegra"></option>
+            </optgroup>
           </select>
         </label>
         <label class="field">
@@ -103,6 +121,26 @@
     </div>
 
     <div id="banner" class="banner" hidden></div>
+    <div id="shortcuts" class="shortcuts" hidden>
+      <div class="shortcuts-box" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+        <h2 id="shortcuts-title" data-i18n="keys.title"></h2>
+        <dl>
+          <dt><kbd>W</kbd><kbd>S</kbd> <kbd>↑</kbd><kbd>↓</kbd></dt><dd data-i18n="keys.move"></dd>
+          <dt><kbd>A</kbd><kbd>D</kbd> <kbd>←</kbd><kbd>→</kbd></dt><dd data-i18n="keys.side"></dd>
+          <dt><kbd>Q</kbd><kbd>E</kbd></dt><dd data-i18n="keys.turn"></dd>
+          <dt><kbd>R</kbd><kbd>F</kbd></dt><dd data-i18n="keys.tilt"></dd>
+          <dt><kbd>+</kbd><kbd>−</kbd></dt><dd data-i18n="keys.zoom"></dd>
+          <dt><kbd>Shift</kbd></dt><dd data-i18n="keys.fast"></dd>
+          <dt><kbd>Alt</kbd></dt><dd data-i18n="keys.slow"></dd>
+          <dt><kbd>Home</kbd></dt><dd data-i18n="keys.home"></dd>
+          <dt><kbd>Space</kbd></dt><dd data-i18n="keys.pick"></dd>
+          <dt><kbd>Shift</kbd><kbd>Space</kbd></dt><dd data-i18n="keys.pickFast"></dd>
+          <dt><kbd>Alt</kbd><kbd>Space</kbd></dt><dd data-i18n="keys.pickSlow"></dd>
+          <dt><kbd>Esc</kbd></dt><dd data-i18n="keys.skip"></dd>
+          <dt><kbd>?</kbd></dt><dd data-i18n="keys.help"></dd>
+        </dl>
+      </div>
+    </div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

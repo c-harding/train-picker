@@ -29,6 +29,11 @@
   dependencies:
     tslib "^2.4.0"
 
+"@fontsource/atkinson-hyperlegible@^5.3.0":
+  version "5.3.0"
+  resolved "https://registry.yarnpkg.com/@fontsource/atkinson-hyperlegible/-/atkinson-hyperlegible-5.3.0.tgz#a40a38bb7f43ff19a4d2e495acef039b02faf66c"
+  integrity sha512-Sp8Ve8+rQmENY2Lv02VH7sLpntzTTvnncnJMTbRE7DX6TLxGraN4ykZfzaUWIoCFmaomwkvNiqmlPkrKBuDoSA==
+
 "@fontsource/fira-sans@^5.3.0":
   version "5.3.0"
   resolved "https://registry.yarnpkg.com/@fontsource/fira-sans/-/fira-sans-5.3.0.tgz#b3c8f83028bf5a8b85792b50f2f0c65976e665cc"
@@ -278,6 +283,11 @@
   version "7.0.2"
   resolved "https://registry.yarnpkg.com/@typescript/typescript-win32-x64/-/typescript-win32-x64-7.0.2.tgz#cf3b7b0d6ce5635daca4c8e01c189cdcde47ec3c"
   integrity sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g==
+
+clipper2-ts@2.0.1-19:
+  version "2.0.1-19"
+  resolved "https://registry.yarnpkg.com/clipper2-ts/-/clipper2-ts-2.0.1-19.tgz#f0b823d082ee42d5efac047bc18e706fca3a01e8"
+  integrity sha512-hBdoBBda/a/iLdpDckbDjEGAq5GRhHTRAv/Ys9f2oTBuixRy9uLZukG8pO5txtbf9wZTpBD3KFHuoLrEkI3r7g==
 
 detect-libc@^2.0.3:
   version "2.1.2"

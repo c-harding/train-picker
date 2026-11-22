@@ -25,14 +25,14 @@ function seeded(seed: number): () => number {
 /** One tile of the brick texture covers this much wall (8 bricks × 8 courses). */
 const BRICK_TILE = { w: 3.28, h: 1.23 };
 
-/** Brick texture resolution: pixels per brick (it was 32 × 16, blurry close up). */
+/** Brick texture resolution: pixels per brick. */
 const BRICK_PX = { w: 128, h: 64 };
 
 const brickBase = canvasTexture(BRICK_PX.w * 8, BRICK_PX.h * 8, (ctx) => {
   const rand = seeded(7);
   const colors = ['#9c4a32', '#a8553a', '#8f4430', '#b0603f', '#94472f', '#a24f36'];
   const { w: bw, h: bh } = BRICK_PX;
-  const joint = bw * 0.047; // half the mortar joint, in proportion as before
+  const joint = bw * 0.047; // half the mortar joint
   ctx.fillStyle = '#cfc6b8'; // mortar
   ctx.fillRect(0, 0, bw * 8, bh * 8);
   for (let row = 0; row < 8; row++) {

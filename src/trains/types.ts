@@ -1,0 +1,272 @@
+import * as THREE from 'three';
+import type { SideBuffer } from './kit/buffers';
+import type { EMU_SPECS } from './kit/units';
+import type { NoseType } from './kit/nose';
+import type { DESIRO_ML } from './kit/desiroCar';
+
+export interface Chimney {
+  tip: THREE.Object3D;
+  beatLength: number;
+}
+/** A steam locomotive's dimensions (metres; x along the loco, + forwards; heights above the ground). */
+export interface LocoSpec {
+  half: number; // half the running board's length
+  width: number;
+  deckBottom: number; // running board
+  deckTop: number;
+  frameY: number; // red frames between the wheels
+  frameH: number;
+  beamBottom: number; // buffer beams
+  beamTop: number;
+  boilerR: number;
+  boilerY: number;
+  boilerBack: number; // x range of the boiler (it runs back into the cab)
+  boilerFront: number;
+  smokeboxLen: number;
+  saddle: boolean; // a support under the boiler, when it sits clear of the running board
+  domeXs: number[];
+  domeR: number;
+  chimneyX: number;
+  chimneyR: number;
+  panelFront: number; // side tanks / panels run from here back to the rear
+  panelTop: number;
+  emblemX: number;
+  cabX: number;
+  cabL: number;
+  cabShoulder: number; // where the cab sides start curving into the roof
+  cabTop: number;
+  cabWindowW: number;
+  driverR: number;
+  driverXs: number[];
+  mainAxle: number; // the driving axle the connecting rods work on
+  crank: number;
+  conRod: number;
+  carryingR: number;
+  carryingXs: number[];
+  cylLen: number;
+  cylR: number;
+}
+export type Panto = 'raised' | 'folded' | null;
+/** One car of a multiple unit: length, offset from the front car's centre, cabs, and its pantographs. */
+export interface UnitCar {
+  len: number;
+  offset: number;
+  cabFront: boolean;
+  cabRear: boolean;
+  /** Pantograph at the front / rear end of the body, if any. */
+  pantoFront: Panto;
+  pantoRear: Panto;
+  /** (ICE 2, ICE L) Which car of the set: the power car, an intermediate car, the end car or the driving trailer. */
+  role?: 'power' | 'coach' | 'endCar' | 'drivingTrailer';
+  /** (an ICE L intermediate car) Turned round, its door towards the driving trailer (cars 13-16), not the locomotive. */
+  iclTurned?: boolean;
+  /** (an ICE L intermediate car) No door, laid out as car 11. */
+  iclDoorless?: boolean;
+  /** (the ICE L's driving trailer) With a passenger door near its gangway end, as in a short train. */
+  iclDoor?: boolean;
+  /** (the ICE L, one carriage) The end car and the driving trailer in one: the end car's end at the front, the trailer's cab at the back. */
+  iclSolo?: boolean;
+  /** (Berlin 481) The cab end at the front / rear is a plain shunting end, not a full cab. */
+  flatFront?: boolean;
+  flatRear?: boolean;
+}
+/**
+ * Railjet bands, on its locomotive and coaches: a bright stripe along the side (RJ_STRIPE_Y),
+ * the colour below it down to the body's bottom, a dark stripe along the roof as wide as the
+ * windscreen; on the coaches a black surround round the windows.
+ */
+export interface RailjetBands { stripe: number; below: number; roofStripe: number }
+/** A modern coach livery (the classic coaches use LIVERY). */
+export interface CoachLivery {
+  lower: number; band: number; stripe: number; red: number; door: number; under: number;
+  /** The roof, the body below the floor, the skirt panels, the end door, the lettering. */
+  roof: number; bodyLower: number; skirt: number; endDoor: number; letters: number;
+  /** The side windows' glass (default LIVERY.glass); the plug doors' panel below the floor (default the underframe). */
+  glass?: number; doorSkirt?: number;
+  /** A skirt panel between the bogies too, not just at the ends. */
+  midSkirt?: boolean;
+  /** Coaches short-coupled to one another without buffers: only the set's outer ends have them. */
+  shortCoupled?: boolean;
+  bands?: RailjetBands;
+}
+/** The electric locomotive's livery: body, dark (solebar band, roof); light side glass, a silver skirt panel and Railjet bands if given. */
+export interface LocoLivery { body: number; dark: number; sideGlass?: number; skirt?: number; bands?: RailjetBands }
+
+export interface Car {
+  obj: THREE.Group;
+  /** (a driving trailer) Its cab side window's length, which the locomotive's match. */
+  cabWindowLen?: number;
+  /** (a coupled nose) Its coupler's head: how far in from the car's end, and its height. */
+  coupler?: { back: number; y: number };
+  /** The car's extent in its own frame (for keeping the camera out of it). */
+  localBox?: THREE.Box3;
+  offset: number; // along the track from the lead vehicle's centre (negative: behind)
+  wheels: THREE.Object3D[];
+  rods: Rod[];
+  /** Locomotive only: piston, crosshead and connecting rod on each side. */
+  drive?: Drive[];
+  /**
+   * Half the distance between the points that carry the body on the track: its
+   * bogie centres (for the locomotive, the ends of its fixed driving wheelbase).
+   * The body spans between them, so on a curve its middle sits inside the track.
+   */
+  pivot: number;
+  /** Optional asymmetric pivots (front / back of centre), e.g. the 423's end cars. */
+  pivotFront?: number;
+  pivotBack?: number;
+  /** Its sprung front buffers, pushed in by the vehicle ahead's rear ones (placeTrain). */
+  buffers?: SideBuffer[];
+  rearBuffers?: SideBuffer[];
+  /** Where its smoke rises from (a steam locomotive's chimney), and the distance travelled per exhaust beat. */
+  smokeFrom?: Chimney[];
+}
+
+export interface Drive {
+  side: number;
+  phase: number; // crank angle offset of this side (matches its coupling rod)
+  axleX: number; // the driving axle the connecting rod works on
+  axleY: number;
+  radius: number; // driving wheel radius (sets how fast the cranks turn)
+  crank: number;
+  conRod: number;
+  cylinderBack: number;
+  crosshead: THREE.Object3D;
+  pistonRod: THREE.Object3D;
+  conRodMesh: THREE.Object3D;
+}
+
+export interface Rod {
+  mesh: THREE.Mesh;
+  phase: number; // crank angle offset for this side
+  midX: number;
+  z: number;
+  y: number; // axle height
+  radius: number; // wheel radius
+  crank: number;
+}
+
+/** A multiple unit's car before it's placed in the train. */
+export type CarSpec = Omit<UnitCar, 'offset'>;
+/** What the line must provide for a train's traction: an overhead line, a third rail, or nothing (steam, diesel). */
+export type PowerSupply = 'overhead' | 'thirdRail' | null;
+interface TractionBase {
+  /** What the line must provide for it. */
+  powerSupply: PowerSupply;
+  /** Its own cars for n carriages L long (front first): as many of the n as it takes, leaving the rest to the coaches. */
+  form: (n: number, L: number) => CarSpec[];
+}
+/**
+ * The lead vehicle's measurements (metres): body width, body length (buffers aside), the
+ * distance between its bogie centres (a steam locomotive's outer driving axles), and how far
+ * its buffers are set back from the classic coaches' (ELECTRIC_BUFFER_SHORTEN).
+ */
+export interface Lead { width: number; length: number; bogieSpacing: number; bufferSetback: number }
+/** A locomotive; `build` gets the driving trailer's cab side window length, for its own to match. */
+export interface LocoType extends TractionBase {
+  vehicle: 'loco';
+  build: (cabWindowLen?: number) => Car;
+  lead: (loco: LocoType) => Lead;
+  /** A steam locomotive's dimensions. */
+  spec?: LocoSpec;
+  /** An electric locomotive's livery (default DB's). */
+  livery?: LocoLivery;
+}
+/** A multiple unit (or a set built like one: the ICEs). */
+export interface UnitType extends TractionBase {
+  /** Optional: any traction without `vehicle: 'loco'` is a multiple unit. */
+  vehicle?: 'unit';
+  /** Its cab nose (buildNose). */
+  nose: NoseType;
+  /** Body, cab length and cab bogie (EMU_SPECS). */
+  spec: (typeof EMU_SPECS)[keyof typeof EMU_SPECS];
+  /** Pantographs on car i of an m-car unit (front, rear). */
+  pantos?: (i: number, m: number) => [Panto, Panto];
+  /** Length of body behind each nose that belongs to the cab (default: the cab's extra length less the nose). */
+  cabBody?: () => number;
+  /** The Desiro ML's car and nose code, with these measurements. */
+  desiro?: typeof DESIRO_ML;
+  /** Every car on its own two bogies, not sharing them at the joints. */
+  ownBogies?: boolean;
+  /** A cab bogie's wheelbase (default 2.2). */
+  endWheelbase?: number;
+  /** Two-car units with a shunting end instead of a second cab (paired off so the train's ends are cabs). */
+  shuntingEnds?: boolean;
+  /** Gap between coupled units, and before a hauled coach (default UNIT_GAP). */
+  unitGap?: number;
+  build: (c: UnitCar, index: number) => Car;
+  doors?: (c: DoorCar) => number[];
+  /** A bogie's centre in from the car's end (default the type's endBogie). */
+  inset?: (c: CarEnds, front: boolean) => number;
+  /** Whether a car runs on single axles rather than bogies; without leaf springs over them. */
+  single?: (c: CarEnds) => boolean;
+  plainAxles?: boolean;
+  /** A car's own bogies placed with bogie(x), and its pivots in from the front and back; null for the usual ones. */
+  bogies?: (c: UnitCar, bogie: (x: number) => void) => { front: number; back: number } | null;
+  /** The side windows' glass (colour, metalness; default BAND_GLASS's). */
+  glass?: [number, number];
+  /** The bellows' bottom and top heights between cars (default from the body's bottom to the eaves). */
+  joint?: () => [number, number];
+  /** Drawbars between cars. */
+  drawbars?: (cars: Car[]) => Drawbar[];
+  /** Cars within a unit short-coupled, with no way through between them: no bellows. */
+  shortCoupled?: boolean;
+  /** A single axle under each gangway between cars (not the power car's): its frame colour. */
+  gangwayAxles?: number;
+}
+/** What hauls a train, or forms its front cars. */
+type Traction = LocoType | UnitType;
+/** A hauled coach as placed in the train: its length, its centre's offset, and whether it's the driving trailer (its cab at the rear). */
+export interface CoachCar { len: number; offset: number; drivingTrailer: boolean }
+export type CoachSpec = Omit<CoachCar, 'offset'>;
+/** The coaches behind the traction. */
+export interface CoachType {
+  /** Builds coach `index` (the first behind the traction 0). */
+  build: (c: CoachCar, index: number) => Car;
+  /** Its passenger door centres (local x), rear first. */
+  doors: (c: CoachCar) => number[];
+  /** Livery (default the classic coaches'). */
+  livery?: CoachLivery;
+  /** Coach length for a carriage length L (default L). */
+  length?: (L: number) => number;
+  /** The last coach a driving trailer. */
+  drivingTrailer?: boolean;
+  /** (behind a multiple unit) Half the distance between a coach's bogie centres, given its length. */
+  pivot?: (len: number) => number;
+  /** Body width (default TRAIN_WIDTH). */
+  width?: number;
+  /** (behind a multiple unit) The outline (across, height) of the bellows between two coaches. */
+  gangway?: () => [number, number][];
+}
+/** A train type's vehicles: what hauls it or forms its front cars, and the coaches making up the carriages the traction leaves. */
+interface TrainVehicles {
+  traction: Traction;
+  coaches?: CoachType;
+}
+/** One train type: everything that differs between them. */
+export interface TrainType extends TrainVehicles {
+  /** Default carriage (or car) length. */
+  length: number;
+  /** Platform height above the rails (rounded to 5 cm). */
+  platform: number;
+  /** The station boards' style (default DB's). */
+  signs?: 'mvg';
+  /** Track gauge and sleeper length, if not standard. */
+  gauge?: number;
+  sleeper?: number;
+}
+/** A train type as the registry lists it: its vehicles' modules loaded on demand. */
+export interface TrainEntry extends Omit<TrainType, keyof TrainVehicles> {
+  load: () => Promise<TrainVehicles>;
+}
+
+/** What a car's door layout depends on. */
+export type DoorCar = { len: number; cabFront: boolean; cabRear: boolean; role?: UnitCar['role'] };
+
+export type CarEnds = { len: number; cabFront: boolean; cabRear: boolean };
+
+/**
+ * (U-Bahn A-class) The short drawbar between a unit's two cars: one straight bar from a
+ * pivot under one car's end to a pivot under the other's, so on a curve it cuts the
+ * corner rather than kinking. Placed every frame.
+ */
+export type Drawbar = { mesh: THREE.Mesh; k: number; inA: number; inB: number; y: number };

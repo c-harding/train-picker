@@ -4,20 +4,28 @@ import { parse, type Font } from 'opentype.js';
 import jostUrl from '@fontsource/jost/files/jost-latin-500-normal.woff?url';
 import { parseLabel } from './sign';
 
-// Raised lettering for the station walls: each capital is a solid 3D letter
-// standing proud of the brick, built from Jost's glyph outlines (an
-// open-licence Futura revival).
+// Lettering for the station walls: each capital extruded from the font's glyph outlines.
 
 let fontPromise: Promise<Font> | null = null;
+let loaded: Font | null = null;
 
+/** Loads the letter font (once). */
 export function loadLetterFont(): Promise<Font> {
   fontPromise ??= fetch(jostUrl)
     .then((r) => r.arrayBuffer())
-    .then((buf) => parse(buf));
+    .then((buf) => (loaded = parse(buf)));
   return fontPromise;
 }
 
-export interface LetterOptions {
+export const letterFontLoaded = () => loaded !== null;
+
+/** The letter font, for code that only runs once loadLetterFont has settled. */
+export function letterFont(): Font {
+  if (!loaded) throw new Error('The letter font is not loaded yet');
+  return loaded;
+}
+
+interface LetterOptions {
   /** Height of the capitals in world units. */
   capHeight: number;
   /** How far the letters stand out from the wall. */

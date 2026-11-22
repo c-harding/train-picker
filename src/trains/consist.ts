@@ -1,0 +1,94 @@
+import { RAIL_TOP } from '../railway';
+import type { LocoKind } from '../stock';
+import type { CoachCar, LocoType, PowerSupply, TrainType, UnitCar, UnitType } from './types';
+import type { EMU_SPECS } from './kit/units';
+import type { DESIRO_ML } from './kit/desiroCar';
+
+/**
+ * The driver's view in the lead vehicle's frame (+x forward, +z right): seated at (x0, z0) and
+ * height `eye`, `r` ahead of a pivot in the cab, and leant out `r` to the pivot's right, beside the body.
+ * Steam looks through the cab's right front window; otherwise the pivot is 1.4 m behind the nose tip.
+ */
+export function driverPose(): { x0: number; z0: number; r: number; eye: number } {
+  const zOut = consist.leadWidth / 2 + 0.35; // head out beside the body
+  const steam = consist.loco?.spec;
+  if (steam) {
+    const z0 = steam.width / 2 - 0.5 + 0.22;
+    return { x0: steam.cabX + steam.cabL / 2 + 0.05, z0, r: zOut - z0, eye: steam.cabShoulder - 0.164 + 0.15 };
+  }
+  const tip = consist.leadLength / 2;
+  return { x0: tip - 1.4 + zOut, z0: 0, r: zOut, eye: RAIL_TOP + 2.7 };
+}
+
+/** Where the driver leans out of the side window, along the front vehicle from its centre (forward positive). */
+export function driverLeanX(): number {
+  const { x0, r } = driverPose();
+  return x0 - r; // the pivot's x
+}
+
+/** The current train: its type and everything deriveStock derives from its stock. */
+export interface Consist {
+  kind: LocoKind;
+  type: TrainType;
+  /** Its traction: a locomotive or a multiple unit (the other undefined). */
+  loco: LocoType | undefined;
+  unit: UnitType | undefined;
+  /** What the line must provide: its traction vehicle's power supply. */
+  powerSupply: PowerSupply;
+  /** The platform's top: the train type's platform height above the rail top. */
+  platformHeight: number;
+  /** The Desiro ML family's measurements, for a train built as one. */
+  desiro: typeof DESIRO_ML | undefined;
+  gauge: number;
+  halfGauge: number;
+  /** The wheels' centre plane, following the gauge. */
+  wheelZ: number;
+  /** Sleeper length: a German B70 concrete sleeper, or a metre-gauge one. */
+  sleeperLen: number;
+  /** A multiple unit's body (EMU_SPECS), its cab's extra length and cab bogie. */
+  dim: typeof EMU_SPECS.s423.dim;
+  cabExtra: number;
+  endBogie: number;
+  /** Length of body behind each nose that belongs to the cab (where the driver's door is). */
+  cabBody: number;
+  /** A multiple unit's cars, front to back (none behind a locomotive). */
+  unitCars: UnitCar[];
+  /** The hauled coaches, front to back. */
+  coaches: CoachCar[];
+  /** The lead vehicle's measurements (Lead): the locomotive, or a multiple unit's front car. */
+  leadWidth: number;
+  leadLength: number;
+  leadBogieSpacing: number;
+  leadBufferSetback: number;
+  /** Locomotive body to first carriage, room for its buffers (0 for a multiple unit). */
+  leadGap: number;
+  /** The front buffers' (or coupler's) face, ahead of the lead vehicle's centre. */
+  front: number;
+  /** Carriage length in metres: ?length= (6–30), or the train's default (TRAINS). */
+  carriageLen: number;
+  carriageCount: number;
+  /** Carriage centres, relative to the lead vehicle's centre (negative: behind). */
+  carriageOffsets: number[];
+  lastCarriage: number;
+  tail: number;
+  /** Length of the lead vehicle plus one carriage: the clear track between stations, whatever the train. */
+  leadAndCarriage: number;
+  /** Carriage doors sit this far from the carriage centre. */
+  carriageDoorX: number;
+  length: number;
+  /**
+   * How much bigger everything is than with one carriage. Speeds are multiplied by
+   * this so the number of carriages doesn't change how long anything takes.
+   */
+  speedScale: number;
+  /** How far the lead vehicle's centre sits ahead of the train's midpoint. */
+  leadAhead: number;
+  /** Where the last carriage's rear door stops, along the track from the platform's middle (negative: behind). */
+  rearDoor: number;
+}
+export let consist!: Consist;
+/** Whether the multiple unit's car `index` is the train's last vehicle: its last car, with no coaches behind. */
+export const lastOfTrain = (index: number) => index === consist.unitCars.length - 1 && !consist.coaches.length;
+export function setConsist(v: typeof consist): void {
+  consist = v;
+}

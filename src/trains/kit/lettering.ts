@@ -1,0 +1,94 @@
+import * as THREE from 'three';
+import { letterFont, letterGeometry } from '../../wallLetters';
+import type { Font } from 'opentype.js';
+import { mat, mesh } from '../../util';
+import { stock } from '../../stock';
+import { DB_RED } from '../liveries';
+import { roundedRect } from './parts';
+
+/** Lettering (geo) on both sides of a vehicle at (x, y), side * z out, each reading correctly from its side. */
+export function addSideLetters(g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number): void {
+  for (const side of [1, -1]) {
+    const mm = mesh(geo, m, x, y, side * z);
+    mm.rotation.y = side > 0 ? 0 : Math.PI;
+    g.add(mm);
+  }
+}
+
+/** Lettering centred in the span a..b on both sides, centred on height mid; shrunk to fit, left off below minCap. */
+export function addFittedLetters(g: THREE.Object3D, font: Font, text: string, a: number, b: number, o: { cap: number; minCap: number; tracking: number; mid: number; z: number; m: THREE.Material }): void {
+  const geo = letterGeometry(font, text, { capHeight: o.cap, depth: 0.004, tracking: o.tracking, maxWidth: Infinity });
+  if (!geo) return;
+  geo.computeBoundingBox();
+  const fit = Math.min(1, (b - a) / (geo.boundingBox!.max.x - geo.boundingBox!.min.x));
+  if (o.cap * fit < o.minCap) return geo.dispose();
+  if (fit < 1) geo.scale(fit, fit, 1);
+  addSideLetters(g, geo, o.m, (a + b) / 2, o.mid - (o.cap * fit) / 2, o.z);
+}
+
+/** The emblem on both side tanks, centred at (x, y) on faces at z = ±face. */
+export function addLocoEmblem(g: THREE.Group, x: number, y: number, face: number): void {
+  for (const side of [1, -1]) {
+    // On each side, reading correctly from that side
+    addEmblemAt(g, new THREE.Vector3(x, y, side * face), new THREE.Vector3(0, 0, side));
+  }
+}
+
+/** The emblem (stock.emblem in a rounded-rectangle outline) at p, facing along n (upright, so it reads level). */
+export function addEmblemAt(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, scale = 1, textOverride?: string, color = 0xf3ecd2): void {
+  const white = mat(color, { roughness: 0.5 }); // default: the carriage lettering's cream-white
+  const cap = 0.451;
+  const pad = 0.072; // gap between the letters and the outline
+  const stroke = 0.072; // outline thickness
+  // No width limit here: the fitting below handles it
+  const text = letterGeometry(letterFont(), textOverride ?? stock.emblem, { capHeight: cap, depth: 0.004, tracking: 0.12, maxWidth: 1e9 });
+  if (!text) return;
+  text.computeBoundingBox();
+  const tb0 = text.boundingBox!;
+  // The frame keeps one height (capitals plus padding): letters reaching beyond it (umlaut dots,
+  // a J's tail) shrink the text to fit, as does a word wider than MAX_TEXT_W
+  const MAX_TEXT_W = 1.64;
+  const fit = Math.min(1, cap / (tb0.max.y - tb0.min.y), MAX_TEXT_W / (tb0.max.x - tb0.min.x));
+  text.scale(fit, fit, 1);
+  text.computeBoundingBox();
+  const tb = text.boundingBox!;
+  const innerW = tb.max.x - tb.min.x + 2 * pad;
+  const innerH = cap + 2 * pad;
+  const textY = -(tb.min.y + tb.max.y) / 2; // centred in the frame
+  const outer = roundedRect(innerW + 2 * stroke, innerH + 2 * stroke, 0.144) as THREE.Shape;
+  outer.holes.push(roundedRect(innerW, innerH, 0.082, new THREE.Path()));
+  const frame = new THREE.ExtrudeGeometry(outer, { depth: 0.004, bevelEnabled: false, curveSegments: 8 }); // flat on the surface
+  const e = new THREE.Group();
+  e.add(mesh(frame, white));
+  e.add(mesh(text, white, 0, textY, 0));
+  e.scale.setScalar(scale);
+  e.position.copy(p);
+  e.lookAt(p.clone().add(n)); // local +z (the emblem's front) along n
+  g.add(e);
+}
+
+/** The front logo in DB's style: label in red in a red-outlined white rounded rectangle, at p facing n, height h (none if label is empty). */
+export function addDbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h: number, label: string, maxW: number): void {
+  if (!label) return;
+  const red = mat(DB_RED, { roughness: 0.45, side: THREE.DoubleSide });
+  const white = mat(0xffffff, { roughness: 0.5, side: THREE.DoubleSide });
+  // Orientation from the normal directly: local +z along n, local +y as upright as possible
+  const zAxis = n.clone().normalize();
+  const xAxis = new THREE.Vector3(0, 1, 0).cross(zAxis).normalize();
+  const yAxis = zAxis.clone().cross(xAxis);
+  const e = new THREE.Group();
+  e.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
+  e.position.copy(p);
+  g.add(e);
+  // The plate keeps its height and grows with the text (at least DB-logo proportions);
+  // past maxW the text is squeezed to fit instead
+  const pad = h * 0.22;
+  const text = letterGeometry(letterFont(), label, { capHeight: h * 0.6, depth: 0.003, tracking: 0.02, maxWidth: maxW - 2 * pad });
+  if (!text) return;
+  text.computeBoundingBox();
+  const tb = text.boundingBox!;
+  const w = THREE.MathUtils.clamp(tb.max.x - tb.min.x + 2 * pad, h * 1.45, maxW);
+  e.add(mesh(new THREE.ShapeGeometry(roundedRect(w, h, h * 0.18) as THREE.Shape, 8), red));
+  e.add(mesh(new THREE.ShapeGeometry(roundedRect(w - h * 0.14, h * 0.86, h * 0.12) as THREE.Shape, 8), white, 0, 0, 0.006));
+  e.add(mesh(text, red, 0, -(tb.min.y + tb.max.y) / 2, 0.012));
+}

@@ -67,6 +67,9 @@ export function translatePage(): void {
   for (const el of document.querySelectorAll<HTMLElement>('[data-i18n-placeholder]')) {
     el.setAttribute('placeholder', t(el.dataset.i18nPlaceholder as MessageKey));
   }
+  for (const el of document.querySelectorAll<HTMLElement>('[data-i18n-label]')) {
+    el.setAttribute('label', t(el.dataset.i18nLabel as MessageKey));
+  }
   for (const el of document.querySelectorAll<HTMLElement>('[data-i18n-aria-label]')) {
     el.setAttribute('aria-label', t(el.dataset.i18nAriaLabel as MessageKey));
   }
@@ -86,7 +89,8 @@ export function translatePage(): void {
  * onChange for whatever else needs redrawing.
  */
 export function langPicker(select: HTMLSelectElement, onChange: () => void = () => {}): void {
-  select.replaceChildren(); // (after a hot reload it may still hold the old options)
+  select.replaceChildren(); // after a hot reload it may still hold the old options
+  select.classList.add('lang'); // shown as a globe (style.css)
   for (const [code, messages] of Object.entries(locales)) select.add(new Option(messages.app.languageName, code));
   select.value = current;
   select.addEventListener('change', () => {
