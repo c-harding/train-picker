@@ -4,7 +4,8 @@ import { box, disposeTree, mat, mesh, shared } from '../util';
 import { RAIL_TOP } from '../railway';
 import type { Car, Drawbar } from './types';
 import { consist } from './consist';
-import { CARRIAGE_HOOK_REACH, COUPLING_Y, HOOK_REACH } from './kit/parts';
+import { CARRIAGE_HOOK_REACH, COUPLING_Y, dualLampMaterial, HOOK_REACH, lampMaterial } from './kit/parts';
+import { clearPantographs, pantoSwap, setPantographs } from './kit/pantograph';
 import { BUFFER_HEAD, headProud, ROUND_HEAD, setBuffer } from './kit/buffers';
 import { addWheels, DRIVE_Z, WHEEL_RADIUS } from './kit/wheels';
 import { UNIT_WHEEL_R } from './kit/units';
@@ -216,6 +217,7 @@ function makeGangwayLink(): GangwayLink {
 
 /** Builds the train for the current rolling stock: its cars and what joins them, measured but not yet placed. */
 export function buildTrain(): TrainParts {
+  clearPantographs();
   const t = consist.type;
   const tr = t.traction;
   const buildCoaches = () => consist.coaches.map((c, i) => t.coaches!.build(c, i));
@@ -256,7 +258,44 @@ export function showTrain(): void {
   }
   train = letterFontLoaded() && consist ? buildTrain() : noParts();
   for (const o of partObjects(train)) scene.add(o);
+  if (pantoSwap.reversed) setEndLamps(train, true);
   redraw();
+}
+
+/** Whether the train is being driven from its back. */
+export const trainReversed = () => pantoSwap.reversed;
+/** Whether the train has a cab at its back too, to be driven from (a multiple unit, or coaches ending in a driving trailer). */
+export const canReverse = () => !!consist.unit || !!consist.coaches.at(-1)?.drivingTrailer;
+/** Turns the train round to be driven from its back (or front again): its end lamps swapped, its pantographs too (moving there, unless `instant`). */
+export function setTrainReversed(reversed: boolean, instant = false): void {
+  if (pantoSwap.reversed === reversed) return;
+  pantoSwap.reversed = reversed;
+  setPantographs(instant);
+  setEndLamps(train, reversed);
+}
+/**
+ * The lamps at the train's two ends, lit for travel one way: headlights (white) at the leading
+ * end and tail lamps (red) at the other; `reversed`, leading with the last car's back.
+ */
+function setEndLamps(p: TrainParts, reversed: boolean): void {
+  const [first, last] = [p.cars[0], p.cars.at(-1)];
+  if (!first || !last) return;
+  const endLamps = (c: Car, front: boolean, leading: boolean) => {
+    // (within a few metres of that end's face, where a cab's lamps are, buffers ahead of them;
+    // measured in the car's own frame)
+    c.obj.updateMatrixWorld(true);
+    c.obj.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      const kind = m?.userData.lamp as 'white' | 'red' | undefined;
+      if (!kind || !c.localBox) return;
+      const x = c.obj.worldToLocal(new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3())).x;
+      if (front ? x < c.localBox.max.x - 3.5 : x > c.localBox.min.x + 3.5) return;
+      // (a lamp that's either changes colour; one of each kind just lights or goes out)
+      (o as THREE.Mesh).material = m!.userData.dual ? dualLampMaterial(leading, !leading) : lampMaterial(kind, (kind === 'white') === leading);
+    });
+  };
+  endLamps(first, true, !reversed);
+  endLamps(last, false, reversed);
 }
 
 /** Each car's extent in its own frame (measured before it's placed on the track). */

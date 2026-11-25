@@ -494,3 +494,139 @@ button.strong:not(:disabled):hover {
   font: 0.8rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: pre-line;
 }
+
+/* Driving: the controls in a strip at the right (the scene keeps clear of it), off screen until driving */
+.drive {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 96px;
+  box-sizing: border-box;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  background: rgba(24, 26, 30, 0.92);
+  color: #f2f2f2;
+  font: 600 13px/1.2 system-ui, sans-serif;
+  transform: translateX(100%);
+  transition: transform 0.25s ease;
+  z-index: 15;
+}
+.drive.shown {
+  transform: none;
+}
+.drive-speedo {
+  position: relative;
+  width: 76px;
+  text-align: center;
+}
+.drive-speedo svg {
+  width: 76px;
+  height: 76px;
+}
+.drive-speedo .dial {
+  fill: none;
+  stroke: #6c727a;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.drive-speedo .needle {
+  stroke: #ffb020;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.drive-speedo output {
+  display: block;
+  margin-top: -10px;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.drive-speedo .unit {
+  font-size: 11px;
+  color: #b7bcc3;
+}
+.drive-lever {
+  margin-top: auto;
+  height: 50%;
+  display: flex;
+  gap: 6px;
+}
+.drive-lever .notches {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #b7bcc3;
+  text-align: right;
+}
+.drive-lever .notches li:last-child {
+  color: #ff5a4f;
+}
+.drive-lever input {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  height: 100%;
+  margin: 0;
+  accent-color: #ffb020;
+}
+
+/* Behind which the train goes back to the start through the tunnel */
+.fade {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+  z-index: 30;
+}
+.fade.shown {
+  opacity: 1;
+}
+
+.debug-readout span,
+.debug-settings span {
+  display: block;
+}
+.debug-settings {
+  margin: 4px 0 0;
+  font: 0.7rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #6b7178;
+  white-space: pre-line;
+}
+.drive-note {
+  margin: 0;
+  min-height: 0;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  color: #ffd27a;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.drive-note.shown {
+  opacity: 1;
+}
+.drive-reverse {
+  padding: 4px 10px;
+  border: 1px solid #6c727a;
+  border-radius: 6px;
+  background: #3a3f46;
+  color: #f2f2f2;
+  font: 600 14px/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+.drive-reverse:hover:not([aria-disabled='true']) {
+  background: #4a515a;
+}
+.drive-reverse[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

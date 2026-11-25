@@ -4,6 +4,7 @@ import { type LocoKind, type RollingStock, stock } from '../stock';
 import type { CoachCar, CoachSpec, CoachType, Lead, TrainEntry, TrainType, UnitCar } from './types';
 import { consist, type Consist, setConsist } from './consist';
 import { CARRIAGE_GAP } from './kit/parts';
+import { pantoSwap } from './kit/pantograph';
 import { EMU_SPECS, UNIT_GAP, unitDoors, unitLead } from './kit/units';
 import { doorCentre } from './kit/carriage';
 import { DB_LOCO, EC_COACHES, RJ_COACHES, RJ_LOCO } from './liveries';
@@ -16,39 +17,42 @@ const ecCoaches = () => import('./coaches/coach').then((m) => m.COACHES);
 const steam = (spec: 'COMPACT_LOCO' | 'FULL_LOCO') => () =>
   Promise.all([import('./locos/steam'), ecCoaches()]).then(([m, coaches]) => ({ traction: { ...m.STEAM_LOCO, spec: m[spec] }, coaches }));
 export const TRAINS: Record<LocoKind, TrainEntry> = {
-  compact: { length: 9, carriages: 2, platform: 0.76, load: steam('COMPACT_LOCO') },
-  full: { length: 19.46, carriages: 2, platform: 0.76, load: steam('FULL_LOCO') },
+  compact: { length: 9, carriages: 2, topSpeed: 40, platform: 0.76, load: steam('COMPACT_LOCO') },
+  full: { length: 19.46, carriages: 2, topSpeed: 100, platform: 0.76, load: steam('FULL_LOCO') },
   taurus: {
     length: 26.4,
     carriages: 2,
+    topSpeed: 230,
     platform: 0.76,
     load: () => Promise.all([import('./locos/taurus'), ecCoaches()]).then(([m, c]) => ({ traction: { ...m.TAURUS_LOCO, livery: DB_LOCO }, coaches: { ...c, livery: EC_COACHES } })),
   },
   railjet: {
     length: 26.5,
     carriages: 2,
+    topSpeed: 230,
     platform: 0.55,
     load: () => Promise.all([import('./locos/taurus'), ecCoaches()]).then(([m, c]) => ({ traction: { ...m.TAURUS_LOCO, livery: RJ_LOCO }, coaches: { ...c, livery: RJ_COACHES, drivingTrailer: true } })),
   },
-  s423: { length: 15.46, carriages: 4, platform: 0.95, load: () => import('./units/s423').then((m) => ({ traction: m.S423 })) },
-  flirt: { length: 16.5, carriages: 3, platform: 0.76, load: () => import('./units/flirt').then((m) => ({ traction: m.FLIRT })) },
-  lint: { length: 23.79, carriages: 2, platform: 0.76, load: () => import('./units/lint').then((m) => ({ traction: m.LINT })) },
-  desiro: { length: 24.4, carriages: 3, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.DESIRO })) },
-  kiss: { length: 26.1, carriages: 4, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.KISS })) },
-  rjkiss: { length: 26.1, carriages: 4, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.RJ_KISS })) },
+  s423: { length: 15.46, carriages: 4, topSpeed: 140, platform: 0.95, load: () => import('./units/s423').then((m) => ({ traction: m.S423 })) },
+  flirt: { length: 16.5, carriages: 3, topSpeed: 160, platform: 0.76, load: () => import('./units/flirt').then((m) => ({ traction: m.FLIRT })) },
+  lint: { length: 23.79, carriages: 2, topSpeed: 120, platform: 0.76, load: () => import('./units/lint').then((m) => ({ traction: m.LINT })) },
+  desiro: { length: 24.4, carriages: 3, topSpeed: 160, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.DESIRO })) },
+  kiss: { length: 26.1, carriages: 4, topSpeed: 200, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.KISS })) },
+  rjkiss: { length: 26.1, carriages: 4, topSpeed: 200, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.RJ_KISS })) },
   allegra: {
     length: 15.3,
     carriages: 3,
+    topSpeed: 100,
     platform: 0.35,
     gauge: 1.0,
     sleeper: 1.8,
     load: () => Promise.all([import('./units/allegra'), import('./coaches/rhb')]).then(([m, c]) => ({ traction: m.ALLEGRA, coaches: { ...c.RHB_COACHES, drivingTrailer: true } })),
   },
-  ubahn: { length: 18.8, carriages: 3, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_C2 })) },
-  ubahna: { length: 18.0, carriages: 4, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_A })) },
-  s481: { length: 18.05, carriages: 4, platform: 0.95, load: () => import('./units/s481').then((m) => ({ traction: m.S481 })) },
-  ice2: { length: 26.4, carriages: 2, platform: 0.76, load: () => import('./units/ice2').then((m) => ({ traction: m.ICE2 })) },
-  icel: { length: 13.72, carriages: 6, platform: 0.76, load: () => import('./units/icel').then((m) => ({ traction: m.ICEL })) },
+  ubahn: { length: 18.8, carriages: 3, topSpeed: 80, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_C2 })) },
+  ubahna: { length: 18.0, carriages: 4, topSpeed: 80, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_A })) },
+  s481: { length: 18.05, carriages: 4, topSpeed: 100, platform: 0.95, load: () => import('./units/s481').then((m) => ({ traction: m.S481 })) },
+  ice2: { length: 26.4, carriages: 2, topSpeed: 280, platform: 0.76, load: () => import('./units/ice2').then((m) => ({ traction: m.ICE2 })) },
+  icel: { length: 13.72, carriages: 6, topSpeed: 230, platform: 0.76, load: () => import('./units/icel').then((m) => ({ traction: m.ICEL })) },
 };
 
 const loaded = new Map<LocoKind, TrainType>();
@@ -77,6 +81,8 @@ function setLead(l: Lead): void {
 
 /** Recalculate everything that depends on the rolling stock (its train type loaded first). */
 export function deriveStock(): void {
+  // (a new train faces forwards; whether it has folded pantographs shows as it's built)
+  Object.assign(pantoSwap, { reversed: false, anyFolded: false });
   setConsist({ unitCars: [] as UnitCar[], coaches: [] as CoachCar[] } as Consist);
   consist.kind = stock.loco;
   const t = loaded.get(consist.kind);

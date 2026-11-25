@@ -16,6 +16,18 @@
     "reset": "Reset",
     "title": "Branding"
   },
+  "drive": {
+    "title": "Driving",
+    "speed": "km/h",
+    "lever": "Power / brake",
+    "power": "Power",
+    "brake": "Brake",
+    "coast": "Coast",
+    "emergency": "Emergency brake",
+    "noCab": "No cab at the other end: this train can’t change direction",
+    "stopFirst": "Stop first to change direction",
+    "reverse": "Change direction (X)"
+  },
   "environment": {
     "aerial": "Aerial",
     "camera": "Camera",
@@ -34,19 +46,27 @@
   },
   "keys": {
     "title": "Keyboard shortcuts",
-    "move": "Move forward / back",
-    "side": "Move sideways",
-    "turn": "Turn left / right",
-    "tilt": "Tilt up / down",
-    "zoom": "Zoom in / out",
+    "move": "Move forward / back; on a platform, walk (in the driver’s view ↑/↓ move the lever)",
+    "side": "Move sideways; on a platform, A/D step aside and ←/→ turn",
+    "turn": "Turn left / right; in the driver’s view or on a platform, look round",
+    "tilt": "Tilt up / down; in the driver’s view or on a platform, look up / down",
+    "zoom": "Zoom in / out; in the driver’s view or on a platform, narrow / widen the view",
+    "dragKey": "Drag",
+    "drag": "In the driver’s view or on a platform: look round",
     "fast": "Faster (hold)",
     "slow": "Slower (hold)",
-    "home": "Back to the overview",
+    "home": "Back to the overview; in the driver’s view look ahead, on a platform back to where you arrived",
     "pick": "Pick who’s next",
     "pickFast": "Pick, with a fast trip",
     "pickSlow": "Pick, with a slow trip",
     "skip": "Skip ahead",
-    "help": "Show or hide this list"
+    "help": "Show or hide this list",
+    "power": "Driving: more power / less brake",
+    "brake": "Driving: less power / more brake",
+    "notch": "Driving: after G or B, set that notch of power or brake",
+    "coast": "Driving: no power (coast)",
+    "emergency": "Driving: emergency brake",
+    "reverse": "Change direction (standing, with a cab at the other end)"
   },
   "people": {
     "apply": "Update stations",

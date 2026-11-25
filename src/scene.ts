@@ -3,13 +3,20 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mat, shared } from './util';
 
 export const renderer = new THREE.WebGLRenderer({ antialias: true });
+/** Width kept clear at the window's right for the driving controls (the scene draws in the rest). */
+let reservedRight = 0;
+export const viewWidth = () => innerWidth - reservedRight;
+export function setReservedRight(px: number): void {
+  reservedRight = px;
+  dispatchEvent(new Event('resize'));
+}
 /**
  * Draw at the display's pixel density (2× on Retina screens, 3× on most phones), and
  * follow it when the window moves to a screen with another density or the page is zoomed.
  */
 function matchPixelRatio(): void {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 3));
-  renderer.setSize(innerWidth, innerHeight);
+  renderer.setSize(viewWidth(), innerHeight);
   const query = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
   query.addEventListener('change', matchPixelRatio, { once: true });
 }
@@ -24,7 +31,7 @@ scene.fog = new THREE.Fog(0xbfe3ff, 102.5, 266.5);
 
 /** The camera's usual near plane. */
 export const CAMERA_NEAR = 1.025;
-export const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, CAMERA_NEAR, 820);
+export const camera = new THREE.PerspectiveCamera(45, viewWidth() / innerHeight, CAMERA_NEAR, 820);
 export function setCameraNear(near: number): void {
   if (camera.near === near) return;
   camera.near = near;

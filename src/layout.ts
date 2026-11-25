@@ -4,7 +4,7 @@ import { consist } from './trains/consist';
 import { CARRIAGE_GAP, TRAIN_WIDTH } from './trains/kit/parts';
 import { carriageAxles } from './trains/kit/carriage';
 import { bogieInset } from './trains/kit/units';
-import { FLANGEWAY, RAIL_W } from './railway';
+import { FLANGEWAY, RAIL_W, TUNNEL_BEND, WALL_DEPTH } from './railway';
 import { state, type Station, type TrainPos } from './state';
 
 /**
@@ -45,7 +45,23 @@ export let tunnelMouthX = -Infinity;
 export function setTunnelMouthX(v: typeof tunnelMouthX): void {
   tunnelMouthX = v;
 }
-/** x where the lead-in leaves the straight and curves 90° (radius R) inside the tunnel. */
+export { TUNNEL_BEND } from './railway';
+/** The tunnel bore's inner and outer walls' radii round its bend: the bed's reach beyond the tracks either side of the train's ring. */
+export function boreRadii(): { inner: number; outer: number } {
+  const c = Math.max(CLEARANCE.inner, CLEARANCE.outer);
+  return { inner: state.radius - c, outer: state.radius + (TRACKS === 2 ? TRACK_SPACING : 0) + c };
+}
+/**
+ * How far round the tunnel's bend (an angle) a sight line from outside can reach, looking
+ * diagonally in through the mouth (the wall's depth out along the straight): the furthest grazes
+ * the inner wall as far round as still lets it through the mouth, acos(inner / outer), and goes on
+ * as far again to the outer wall. Anything further round is out of sight, whichever track it's on
+ * (and sight lines go both ways: from there the mouth is out of sight).
+ */
+export function tunnelHiddenAngle(): number {
+  const { inner, outer } = boreRadii();
+  return 2 * Math.acos(inner / outer) + WALL_DEPTH / inner;
+}/** x where the lead-in leaves the straight and curves (TUNNEL_BEND, radius R) inside the tunnel. */
 export let tunnelCurveX = -Infinity;
 export function setTunnelCurveX(v: typeof tunnelCurveX): void {
   tunnelCurveX = v;
@@ -58,30 +74,47 @@ export function setBranchMarks(v: typeof branchMarks): void {
   branchMarks = v;
 }
 
-/** Track distance of the lead vehicle's centre for a position. */
+/** Lead-in landmarks (b = −2, −1, 0, 1) as distances from the points along a track of radius r (its tunnel's bend is r round). */
+export const leadMarks = (r = state.radius) => [tunnelCurveX - TUNNEL_BEND * r, ...branchMarks.slice(1)];
+/** Distance from the points along a lead-in for landmark position b (extrapolating past the ends). */
+export function leadDist(b: number, m = leadMarks()): number {
+  const k = THREE.MathUtils.clamp(Math.floor(b) + 2, 0, 2);
+  return m[k] + (m[k + 1] - m[k]) * (b - (k - 2));
+}
+/** Landmark position b for a distance from the points along a lead-in. */
+export function leadAt(d: number, m = leadMarks()): number {
+  let k = 0;
+  while (k < 2 && d > m[k + 1]) k++;
+  return k - 2 + (d - m[k]) / (m[k + 1] - m[k]);
+}
+/** The angle between neighbouring stations round the ring: n of them and the points share it evenly. */
+const slotAngle = (n = state.names.length) => TAU / (n + 1);
+/** Ring position (see TrainPos) of a ring angle, with n stations. */
+export const ringAt = (a: number, n = state.names.length) => mod(a - JOIN_ANGLE, TAU) / slotAngle(n);
+/**
+ * Ring angle of a ring position recorded with n stations, for the stations there are now: up to the
+ * last station both have, the same; past it, on to the points, stretched or squeezed to fit (never
+ * past the points).
+ */
+export function ringAngle(at: number, n: number): number {
+  const now = state.names.length;
+  const m = Math.min(n, now);
+  return JOIN_ANGLE + (at <= m ? at : m + ((at - m) * (now + 1 - m)) / (n + 1 - m)) * slotAngle(now);
+}
+/** A station's ring position: k, the k-th. */
+export const stationAt = (st: Station) => Math.round(ringAt(st.angle));
+
+/** On the usual path (the train's lead-in, then its ring): the track distance of the lead vehicle's centre for a position there. */
 export function posToS(p: TrainPos): number {
-  let mid: number;
-  if (p.on === 'ring') mid = (mod(p.deg, 360) / 180) * Math.PI * state.radius;
-  else {
-    const m = branchMarks;
-    const k = THREE.MathUtils.clamp(Math.floor(p.b) + 2, 0, 2); // which landmark span (extrapolates past the ends)
-    mid = m[k] + (m[k + 1] - m[k]) * (p.b - (k - 2));
-  }
+  const mid = p.on === 'ring' ? state.radius * (ringAngle(p.at, p.n) - JOIN_ANGLE) : p.on === 'lead' ? leadDist(p.b) : 0;
   return mid + consist.leadAhead;
 }
-
-/** Position for a track distance of the lead vehicle's centre. */
+/** On the usual path: the position for a track distance of the lead vehicle's centre. */
 export function sToPos(s: number): TrainPos {
   const mid = s - consist.leadAhead;
-  if (mid >= 0) return { on: 'ring', deg: mod((mid / state.radius) * (180 / Math.PI), 360) };
-  const m = branchMarks;
-  let k = 0;
-  while (k < 2 && mid > m[k + 1]) k++;
-  return { on: 'branch', b: k - 2 + (mid - m[k]) / (m[k + 1] - m[k]) };
+  if (mid >= 0) return { on: 'ring', track: 1, at: ringAt(JOIN_ANGLE + mid / state.radius), n: state.names.length, rev: false };
+  return { on: 'lead', track: 1, b: leadAt(mid), rev: false };
 }
-
-/** A station's position on the ring, in degrees from the points. */
-export const stationDeg = (st: Station) => mod(((st.angle - JOIN_ANGLE) * 180) / Math.PI, 360);
 /**
  * Where the train waits before its first run: alongside the home station, which sits a
  * train length back from the junction and clear, from the camera, of the ring stations behind.
@@ -109,9 +142,16 @@ export function setTrackOverride(v: typeof trackOverride): void {
   trackOverride = v;
 }
 
+/** The train's route through the track network, once laid (see network.ts). */
+let trackPath: ((s: number) => { x: number; z: number; yaw: number }) | null = null;
+export function setTrackPath(v: typeof trackPath): void {
+  trackPath = v;
+}
+
 /** Position and heading of a point at distance s along the track. */
 export function trackPose(s: number): { x: number; z: number; yaw: number } {
   if (trackOverride) return trackOverride(s);
+  if (trackPath) return trackPath(s);
   const R = state.radius;
   if (s < tunnelCurveX) {
     // Curve inside the tunnel, centred on (tunnelCurveX, 0): bends round to the
@@ -172,21 +212,24 @@ const MIN_RING_RADIUS = () => {
 /** (two tracks) How many metres more ring radius are worth one metre less between the tracks. */
 const SPACING_WORTH = 5;
 /**
- * (two tracks, slips as the link) The ring for one that would otherwise be R: grown where that
- * fits both slips with the tracks closer (they're widened for them, see slipSpacing), whichever
- * costs least, each metre of spacing counting as SPACING_WORTH of radius. (The inner slip must be
- * tighter than halfway between the rings, yet no tighter than the train can run: on a tight ring
- * the tracks must be far apart for it.)
+ * (two tracks, slips as the link) The ring for one that would otherwise be R: grown as far as it
+ * takes to fit both slips (without the inner one a train on the outer ring couldn't get back onto
+ * the train's track), with the tracks widened for them where that's cheaper (see slipSpacing):
+ * whichever costs least, each metre of spacing counting as SPACING_WORTH of radius. (The inner slip
+ * must be tighter than halfway between the rings, yet no tighter than the train can run, and join
+ * the lead-in clear of the train's points: on a tight ring there's no room.)
  */
 function slipsRing(R: number): number {
   if (TRACKS !== 2 || JUNCTION_LINK !== 'slip') return R;
   return remember(`slips ring ${R}`, () => {
     let best = { cost: Infinity, R };
-    // (no further than the widest spacing would cost)
-    for (let r = R; r <= R + SPACING_WORTH * SPACING_SPARE; r += 0.5) {
+    // (once both fit, a ring bigger than that by more than the widest spacing's cost can't be cheaper)
+    for (let r = R, until = 4 * R; r <= until; r += 0.5) {
       const { least, spacing } = clearanceFor(r);
       const cost = r - R + SPACING_WORTH * (spacing - least);
-      if (slipsRank(slipsFor(r, spacing)) === 3 && cost < best.cost) best = { cost, R: r };
+      if (slipsRank(slipsFor(r, spacing)) !== 3) continue;
+      if (cost < best.cost) best = { cost, R: r };
+      until = Math.min(until, r + SPACING_WORTH * SPACING_SPARE);
     }
     return best.R;
   });
@@ -353,6 +396,13 @@ export const slipZ = (sl: Slip, x: number) => sl.centre[1] + (sl.up ? 1 : -1) * 
 
 /** How far a crossing must be from a switch's blades on the same rail (room for its guard rails). */
 const SLIP_CLEAR = 0.5;
+/**
+ * How far back from the train's points (their toe at x = 0) a slip's switch on the lead-in must
+ * keep: clear of their crossing, behind which the ring's outer rail runs too close beside the
+ * lead-in's for another switch's blades (its crossing: where the ring's rails have parted from the
+ * lead-in's by a gauge).
+ */
+const mainPointsClear = (R: number) => -Math.sqrt(4 * R * consist.halfGauge) - SLIP_CLEAR;
 
 /** A rail near the junction, in plan: a straight at z = c, or half a circle; the x it runs over, and its blades' spans. */
 type PlanRail = ({ c: number } | { cx: number; cz: number; r: number; up: boolean }) & { x0: number; x1: number; blades: number[][] };
@@ -490,6 +540,7 @@ function outerSlip(R: number, s: number): Slip | null {
     const from = -Math.sqrt(s * (2 * rho + R + R2));
     const to = (from * R2) / (rho + R2);
     const sl: Slip = { from, to, centre: [from, -R - rho], radius: rho, up: true, blades: [bladeLength(rho), bladeLength((rho * R2) / (rho + R2))] };
+    if (from + sl.blades[0] > mainPointsClear(R)) continue; // (its switch among the train's points: a gentler starts further back)
     if (bladesClear(junctionPlan(R, s, sl, null))) return sl;
   }
   return null;
@@ -532,6 +583,7 @@ function innerSlip(R: number, s: number, outer: Slip | null): Slip | null {
   for (let rho = lo; rho < half; rho = Math.floor(rho) + 1) {
     const sl = slipOf(rho);
     if (sl.from < -0.9 * R2) break; // (any gentler starts further round the ring still)
+    if (sl.to > mainPointsClear(R)) break; // (its switch among the train's points: any gentler is closer still)
     if (bladesClear(junctionPlan(R, s, outer, sl))) return sl;
   }
   return null;

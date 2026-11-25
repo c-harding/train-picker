@@ -6,7 +6,7 @@ import { stock } from '../../stock';
 import type { Car, CarEnds, CarSpec, Drawbar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, ICE_LETTERS } from '../liveries';
-import { curveRoofEnd, iceSkirtSection, lampMaterial, roundedRect } from '../kit/parts';
+import { curveRoofEnd, dualLampMaterial, iceSkirtSection, roundedRect } from '../kit/parts';
 import { addSideLetters } from '../kit/lettering';
 import { addUnitPantograph } from '../kit/pantograph';
 import { bogieInset, EMU_SPECS, endWheelbase, UNIT_WHEEL_R, unitBody, unitRunningGear } from '../kit/units';
@@ -468,7 +468,7 @@ function ice2Lamps(c: NoseCtx): void {
     housing.position.copy(p).addScaledVector(n, 0.006);
     uprightOn(housing, n);
     g.add(housing);
-    const glow = box(0.42, 0.19, 0.012, o.rearOfTrain ? lampMaterial('red', true) : lampMaterial('white', o.frontOfTrain), 0, 0, 0);
+    const glow = box(0.42, 0.19, 0.012, dualLampMaterial(o.frontOfTrain, o.rearOfTrain), 0, 0, 0);
     glow.position.copy(p).addScaledVector(n, 0.014);
     uprightOn(glow, n);
     g.add(glow);

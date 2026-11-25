@@ -73,11 +73,18 @@ export function curveRoofEnd(geo: THREE.BufferGeometry, endX: number, back: numb
   geo.computeVertexNormals();
 }
 
-/** Lamp materials: lit, or off (10% of the light, so they still read as lamps). */
-export const lampMaterial = (kind: 'white' | 'red', lit: boolean) =>
-  kind === 'white'
-    ? mat(lit ? 0xfff6d8 : 0x3a3936, { emissive: 0xfff0c0, emissiveIntensity: lit ? 1.2 : 0.12 })
-    : mat(lit ? 0xb5121b : 0x2a0c0e, { emissive: 0x5a0000, emissiveIntensity: lit ? 0.8 : 0.08 });
+/** Lamp materials: lit, or off (10% of the light, so they still read as lamps); tagged with their kind (see setEndLamps). */
+export const lampMaterial = (kind: 'white' | 'red', lit: boolean, dual = false) => {
+  const m =
+    kind === 'white'
+      ? mat(lit ? 0xfff6d8 : 0x3a3936, { emissive: 0xfff0c0, emissiveIntensity: lit ? 1.2 : 0.12 })
+      : mat(lit ? 0xb5121b : 0x2a0c0e, { emissive: 0x5a0000, emissiveIntensity: lit ? 0.8 : 0.08 });
+  m.userData.lamp = kind;
+  m.userData.dual = dual;
+  return m;
+};
+/** One lamp that's either: a headlight (lit white) at the front of the train, a tail lamp (lit red) at its back, else white and off. */
+export const dualLampMaterial = (front: boolean, rear: boolean) => (rear ? lampMaterial('red', true, true) : lampMaterial('white', front, true));
 
 /** A round lamp sitting on a curved surface: a short disc at p, facing along normal n, lifted clear of it. */
 export function lampOn(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, r: number, material: THREE.Material): void {

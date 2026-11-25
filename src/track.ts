@@ -7,7 +7,7 @@ import { wireStagger } from './trains/kit/pantograph';
 import { consist } from './trains/consist';
 import { state } from './state';
 import { STILL } from './scene';
-import { bladeLength, type Slip, slipZ, CLEARANCE, HOME_PLATFORM_INNER, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, JUNCTION_END, junctionStart, sharedTimbersFrom, RAMP_LEN, SLEEPER_PITCH, tangentYaw, CROSSOVER_RADIUS } from './layout';
+import { bladeLength, type Slip, slipZ, CLEARANCE, HOME_PLATFORM_INNER, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, JUNCTION_END, junctionStart, sharedTimbersFrom, RAMP_LEN, SLEEPER_PITCH, tangentYaw, CROSSOVER_RADIUS, TUNNEL_BEND } from './layout';
 import { BUILDING, stations } from './stations';
 import { DEBUG } from './debug';
 import { type JunctionRail, layJunction } from './junction';
@@ -265,7 +265,10 @@ interface Points {
  * train), any setting picked by clicking its motor while the train stands (until the next trip),
  * and the motor; and the switches thrown with it (the slips' four go together), if any.
  */
+/** The layout's switches, by where they are (see buildJunction). */
+export type SwitchId = 'main' | 'mirror' | 'main2' | 'slipLead' | 'slipRing' | 'slip2Ring' | 'slip2Lead' | 'mirrorRing' | 'xoLead' | 'xoLead2';
 interface Switch {
+  id: SwitchId;
   points: Points;
   rest: () => number;
   picked: number | null;
@@ -273,6 +276,86 @@ interface Switch {
   gang: Switch[] | null;
 }
 let layoutSwitches: Switch[] = [];
+/** Which way a switch is set to send trains (0: its rail a's track, 1: its rail b's), once its blades are across. */
+export function switchRoute(id: SwitchId): 0 | 1 {
+  const sw = layoutSwitches.find((s) => s.id === id);
+  return sw && (sw.picked ?? sw.rest()) > 0.5 ? 1 : 0;
+}
+/** Listeners told when any switch is set a new way (the train's route ahead follows). */
+const switchListeners: (() => void)[] = [];
+export function onSwitchChange(f: () => void): void {
+  switchListeners.push(f);
+}
+/** How each switch has been set by hand (null: left at rest), to carry over a hot reload. */
+export function switchPicks(): Partial<Record<SwitchId, number | null>> {
+  return Object.fromEntries(layoutSwitches.map((sw) => [sw.id, sw.picked]));
+}
+/** Sets the switches as saved, at once (their blades already across). */
+export function restoreSwitchPicks(picks: Partial<Record<SwitchId, number | null>>): void {
+  for (const sw of layoutSwitches) {
+    sw.picked = picks[sw.id] ?? null;
+    setPoints(sw.points, sw.picked ?? sw.rest());
+  }
+  for (const f of switchListeners) f();
+}
+/** (debug) Each set of points by name, with its routes' names (0, then 1); a gang shows as its first. */
+const POINTS_NAMES: Partial<Record<SwitchId, [string, string, string]>> = {
+  main: ['main', 'lead-in', 'ring'],
+  mirror: ['mirror', 'curve', 'ring'],
+  slipLead: ['slips', 'straight', 'slips'],
+  main2: ['outer main', 'lead-in', 'ring'],
+  xoLead: ['crossover (inner)', 'straight', 'crossover'],
+  xoLead2: ['crossover (outer)', 'straight', 'crossover'],
+};
+/** (debug) How each set of points is set: its route, and whether thrown (away from rest: not for the train's main points, whose rest follows the train), moving or locked. */
+export function pointsSummary(): string {
+  return layoutSwitches
+    .flatMap((sw) => {
+      const names = POINTS_NAMES[sw.id];
+      if (!names) return [];
+      const route = switchRoute(sw.id);
+      const notes = [sw.id !== 'main' && route !== Math.round(sw.rest()) && 'thrown', sw.points.k !== (sw.picked ?? sw.rest()) && 'moving', isSwitchLocked(sw.id) && 'locked'].filter(Boolean);
+      return [`${names[0]} → ${names[route + 1]}${notes.length ? ` (${notes.join(', ')})` : ''}`];
+    })
+    .join(' · ');
+}
+/** (?debug=points) Colours each point motor by how its switch is: grey at rest, amber thrown, red locked. */
+function colourMotors(): void {
+  for (const sw of layoutSwitches) {
+    const colour = isSwitchLocked(sw.id) ? 0xc0392b : sw.id !== 'main' && switchRoute(sw.id) !== Math.round(sw.rest()) ? 0xe6a019 : 0x7f8c8d;
+    (sw.motor.material as THREE.MeshStandardMaterial).color.setHex(colour);
+  }
+}
+/** Holds every switch as it's set now (driving: the main points no longer change by themselves). */
+export function freezeSwitches(): void {
+  for (const sw of layoutSwitches) sw.picked ??= Math.round(sw.rest());
+}
+/** Lets every switch go back to rest, except those `keep` says not to (under or just ahead of the train). */
+export function releaseSwitches(keep: (id: SwitchId) => boolean): void {
+  for (const sw of layoutSwitches) if (!keep(sw.id)) sw.picked = null;
+  for (const f of switchListeners) f();
+}
+/** Whether any of these switches can't be thrown now (see drive.ts): the train is on them or would reach them first. */
+let switchLocked: (ids: SwitchId[]) => boolean = () => false;
+export function setSwitchLock(v: typeof switchLocked): void {
+  switchLocked = v;
+}
+/** Whether a switch (with its gang) can't be thrown now. */
+export function isSwitchLocked(id: SwitchId): boolean {
+  const sw = layoutSwitches.find((s) => s.id === id);
+  return !!sw && switchLocked((sw.gang ?? [sw]).map((s) => s.id));
+}
+/** Sets a switch (with its gang: all to their rests, or all away from them) to route k; `now`: its blades across at once. */
+export function setSwitch(id: SwitchId, k: 0 | 1, now = false): void {
+  const sw = layoutSwitches.find((s) => s.id === id);
+  if (!sw || switchRoute(id) === k) return;
+  const away = k !== Math.round(sw.rest());
+  for (const s of sw.gang ?? [sw]) {
+    s.picked = away ? 1 - Math.round(s.rest()) : Math.round(s.rest());
+    if (now) setPoints(s.points, s.picked);
+  }
+  for (const f of switchListeners) f();
+}
 
 /**
  * A turnout's switch: blades along rails a (the straight route) and b (the diverging route) from
@@ -450,7 +533,7 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   const I1 = add(circle(0, 0, R - hg, true), xr1, xEnd1, -1);
   pair(A1, S1);
   pair(O1, I1);
-  const switches: (ReturnType<typeof buildSwitch> & { rest: () => number; slip?: boolean; mirror?: boolean })[] = [{ ...buildSwitch(A1, O1, 0, -1, TRACKS === 2 ? 1 : -1, b1, railMat), rest: pointsTarget }];
+  const switches: (ReturnType<typeof buildSwitch> & { rest: () => number; slip?: boolean; mirror?: boolean; id: SwitchId })[] = [{ ...buildSwitch(A1, O1, 0, -1, TRACKS === 2 ? 1 : -1, b1, railMat), rest: pointsTarget, id: 'main' }];
   const plain: { z: number }[] = [{ z: -R + hg }, { z: -R - hg }];
   const rings = [R + hg, R - hg].map((r) => ({ r, from: xr1, to: xEnd1 }));
   if (outer) {
@@ -461,7 +544,7 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
     const I2 = add(circle(0, 0, R2 - hg, true), xr2, xEnd2, -1, slip2 ? [[onRing(slip2.from)[0], onRing(slip2.from)[0] + slip2.blades[0]], [mirror!.ring[0] - slip2.blades[0], mirror!.ring[0]]] : []);
     pair(A2, S2);
     pair(O2, I2);
-    switches.push({ ...buildSwitch(A2, O2, 0, -1, -1, b2, railMat), rest: () => 1 });
+    switches.push({ ...buildSwitch(A2, O2, 0, -1, -1, b2, railMat), rest: () => 1, id: 'main2' });
     plain.push({ z: -R2 + hg }, { z: -R2 - hg });
     rings.push(...[R2 + hg, R2 - hg].map((r) => ({ r, from: xr2, to: xEnd2 })));
     if (crossover) {
@@ -473,8 +556,8 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
       const Xm = add(rail(-hg), from, to, 1, [[to - bc, to]]);
       pair(Xp, Xm);
       linkReds.push([Xp, Xm, from + bc, to - bc]);
-      switches.push({ ...buildSwitch(S1, Xp, from, 1, 1, bc, railMat), rest: () => 0 });
-      switches.push({ ...buildSwitch(A2, Xm, to, -1, -1, bc, railMat), rest: () => 0 });
+      switches.push({ ...buildSwitch(S1, Xp, from, 1, 1, bc, railMat), rest: () => 0, id: 'xoLead' });
+      switches.push({ ...buildSwitch(A2, Xm, to, -1, -1, bc, railMat), rest: () => 0, id: 'xoLead2' });
     }
     if (slip) {
       // Leaving the train's lead-in outwards, onto the outer ring where it touches it (see slipAt).
@@ -487,8 +570,8 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
       const Sm = add(circle(cx, cz, radius - hg, false), from, toM, 1);
       pair(Sp, Sm);
       linkReds.push([Sp, Sm, from + bs, toP - bsFar]);
-      switches.push({ ...switchAt(S1, Sp, from, 1, bs, 1), rest: () => 0, slip: true });
-      switches.push({ ...switchAt(Sp, O2, toP, -1, bsFar, -1, toM), rest: () => 1, slip: true });
+      switches.push({ ...switchAt(S1, Sp, from, 1, bs, 1), rest: () => 0, slip: true, id: 'slipLead' });
+      switches.push({ ...switchAt(Sp, O2, toP, -1, bsFar, -1, toM), rest: () => 1, slip: true, id: 'slipRing' });
     }
     if (slip2) {
       // Leaving the outer ring inwards short of the diamond, onto the train's lead-in past it (see
@@ -501,12 +584,12 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
       const Bp = add(circle(cx, cz, radius - hg, true), frP, to, -1);
       pair(Bm, Bp);
       linkReds.push([Bm, Bp, frM + bA, to - bB]);
-      switches.push({ ...switchAt(I2, Bm, frP, 1, bA, 1, frM), rest: () => 0, slip: true });
-      switches.push({ ...switchAt(A1, Bm, to, -1, bB, 1), rest: () => 0, slip: true });
+      switches.push({ ...switchAt(I2, Bm, frP, 1, bA, 1, frM), rest: () => 0, slip: true, id: 'slip2Ring' });
+      switches.push({ ...switchAt(A1, Bm, to, -1, bB, 1), rest: () => 0, slip: true, id: 'slip2Lead' });
       // Its mirror (the rails above): points toe to toe with the train's, and onto the ring
       linkReds.push([S1, A1, b1, mirror!.ring[1] - bA]);
-      switches.push({ ...buildSwitch(A1, O1, 0, 1, TRACKS === 2 ? 1 : -1, b1, railMat), rest: () => 1, mirror: true });
-      switches.push({ ...switchAt(I2, S1, mirror!.ring[0], -1, bA, 1, mirror!.ring[1]), rest: () => 0, mirror: true });
+      switches.push({ ...buildSwitch(A1, O1, 0, 1, TRACKS === 2 ? 1 : -1, b1, railMat), rest: () => 1, mirror: true, id: 'mirror' });
+      switches.push({ ...switchAt(I2, S1, mirror!.ring[0], -1, bA, 1, mirror!.ring[1]), rest: () => 0, mirror: true, id: 'mirrorRing' });
     }
   }
   // (?debug=red-rail) The links' own red rails, along their rails between their switches' blades
@@ -514,10 +597,10 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
     const parts = linkReds.flatMap(([a, b, x0, x1]) => [a, b].map((r) => redStrip(r.z, x0, x1, r.flange * (RAIL_W / 2 + FLANGEWAY / 2))));
     g.add(new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshBasicMaterial({ color: 0xff0000 })));
   }
-  layoutSwitches = switches.map(({ group, points: p, rest, motor }) => {
+  layoutSwitches = switches.map(({ group, points: p, rest, motor, id }) => {
     g.add(group);
     setPoints(p, rest());
-    return { points: p, rest, picked: null, motor, gang: null };
+    return { id, points: p, rest, picked: null, motor, gang: null };
   });
   // The slips' points are thrown together: all set for the slips, or all for the plain tracks
   const slipGang = layoutSwitches.filter((_, i) => switches[i].slip);
@@ -616,19 +699,19 @@ export function buildRedRails(R: number, leadStart: number, outer: { R2: number;
   // (from the far end of any blades on its far side from the points)
   g.add(ring(R, gaps('ring1')[0]?.[1] ?? 0, -bladeLength(R)));
   between(gaps('lead1'), leadStart, -bladeLength(R), (a, b) => line(-R, a, b));
-  g.add(arc(leadStart, 0, R, -Math.PI, -Math.PI / 2));
+  g.add(arc(leadStart, 0, R, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2));
   if (outer) {
     const { R2 } = outer;
     // (round the ring from the points, so the gaps short of it come in order along it)
     between(gaps('ring2'), 0, -bladeLength(R2), (a, b) => ring(R2, a, b));
     between(gaps('lead2'), leadStart, -bladeLength(R2), (a, b) => line(-R2, a, b));
-    g.add(arc(leadStart, 0, R2, -Math.PI, -Math.PI / 2));
+    g.add(arc(leadStart, 0, R2, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2));
   }
   return g;
 }
 
 /** Points are set for the lead-in until the whole train has passed the toe. */
-const pointsTarget = () => (state.s - consist.tail > 0.615 ? 1 : 0);
+const pointsTarget = () => (state.offRoute || state.s - consist.tail > 0.615 ? 1 : 0);
 
 function setPoints(p: Points, k: number): void {
   p.k = k;
@@ -648,30 +731,38 @@ function setPoints(p: Points, k: number): void {
 
 /** Moves every switch towards its setting: 0.6 s to throw (at once in still mode). A trip sets them all back to rest. */
 export function updatePoints(dt: number): void {
+  let changed = false;
   for (const sw of layoutSwitches) {
-    if (state.run) sw.picked = null;
+    if (state.run && sw.picked !== null) {
+      sw.picked = null;
+      changed = true;
+    }
     const target = sw.picked ?? sw.rest();
     const k = sw.points.k;
     if (k === target) continue;
     const step = STILL ? 1 : dt / 0.6;
     setPoints(sw.points, target > k ? Math.min(target, k + step) : Math.max(target, k - step));
   }
+  if (changed) for (const f of switchListeners) f();
+  if (DEBUG.has('points')) colourMotors();
 }
 
 /**
- * The switch whose motor's top `ray` hits first, if any; with `throwIt`, and the train standing,
- * its points are thrown the other way.
+ * The switch whose motor's top `ray` hits first, if any, and whether it can be thrown; with
+ * `throwIt`, if it can, its points are thrown the other way.
  */
-export function pointsUnder(ray: THREE.Raycaster, throwIt: boolean): boolean {
+export function pointsUnder(ray: THREE.Raycaster, throwIt: boolean): 'free' | 'locked' | null {
   const hit = ray.intersectObjects(layoutSwitches.map((sw) => sw.motor), false)[0];
-  if (!hit || !hit.face || hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y < 0.9) return false;
+  if (!hit || !hit.face || hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y < 0.9) return null;
   const sw = layoutSwitches.find((s) => s.motor === hit.object)!;
-  if (throwIt && !state.run) {
+  if (state.run || isSwitchLocked(sw.id)) return 'locked';
+  if (throwIt) {
     // (a gang: each to the opposite of its own rest, or all back to rest)
     const thrown = Math.abs((sw.picked ?? sw.rest()) - sw.rest()) > 0.5;
     for (const s of sw.gang ?? [sw]) s.picked = thrown ? s.rest() : 1 - s.rest();
+    for (const f of switchListeners) f();
   }
-  return true;
+  return 'free';
 }
 
 /**
@@ -680,7 +771,9 @@ export function pointsUnder(ray: THREE.Raycaster, throwIt: boolean): boolean {
  * block the sun, not the sky light, so the darkness has to be painted on.
  */
 function tunnelLight(x: number, z: number, x0: number, R: number): number {
-  const phi = Math.atan2(z, x - x0); // -π/2 at the start of the curve, -π at the end
+  // (−π/2 at the start of the curve, round to −π/2 − TUNNEL_BEND at its end: past −π, atan2 wraps)
+  const a = Math.atan2(z, x - x0);
+  const phi = a > Math.PI / 2 ? a - 2 * Math.PI : a;
   return trackShade(Math.max(0, (-Math.PI / 2 - phi) * R));
 }
 
@@ -696,14 +789,14 @@ function darkenInTunnel(geo: THREE.BufferGeometry, x0: number, R: number): THREE
 }
 
 /**
- * Sleepers and rails round the 90° curve inside the tunnel (centre (x0, 0), radius R), and the
+ * Sleepers and rails round the curve inside the tunnel (TUNNEL_BEND, centre (x0, 0), radius R), and the
  * bed between radii `bed` if given (one bed under both tracks).
  */
 export function buildTunnelTrack(R: number, x0: number, bed: [number, number] | null): THREE.Group {
   const g = new THREE.Group();
   if (bed) {
-    // World angles -π..-π/2 about (x0, 0); RingGeometry's θ maps to world -θ once laid flat.
-    const ballastGeo = new THREE.RingGeometry(bed[0], bed[1], Math.ceil((Math.PI / 2) * bed[1] / 0.513), 4, Math.PI / 2, Math.PI / 2) // (fine enough for the fade)
+    // World angles −π/2 − TUNNEL_BEND..−π/2 about (x0, 0); RingGeometry's θ maps to world −θ once laid flat.
+    const ballastGeo = new THREE.RingGeometry(bed[0], bed[1], Math.ceil((TUNNEL_BEND * bed[1]) / 0.513), 4, Math.PI / 2, TUNNEL_BEND) // (fine enough for the fade)
       .rotateX(-Math.PI / 2)
       .translate(x0, 0.062, 0);
     const ballast = new THREE.Mesh(
@@ -714,7 +807,7 @@ export function buildTunnelTrack(R: number, x0: number, bed: [number, number] | 
     g.add(ballast);
   }
 
-  const count = Math.floor(((Math.PI / 2) * R) / SLEEPER_PITCH);
+  const count = Math.floor((TUNNEL_BEND * R) / SLEEPER_PITCH);
   const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(SLEEPER_W, 0.205, consist.sleeperLen), tunnelFog(mat(0x6b4a2f)), count);
   const dummy = new THREE.Object3D();
   const shade = new THREE.Color();
@@ -735,7 +828,7 @@ export function buildTunnelTrack(R: number, x0: number, bed: [number, number] | 
   const railMat = tunnelFog(polishedTops(plainRailMat()));
   railMat.vertexColors = true;
   for (const r of [R - consist.halfGauge, R + consist.halfGauge]) {
-    const rail = railArc(r, -Math.PI, -Math.PI / 2).translate(x0, 0, 0);
+    const rail = railArc(r, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2).translate(x0, 0, 0);
     g.add(mesh(darkenInTunnel(rail, x0, R), railMat));
   }
   // The fade alone darkens them: the hill's shadow would fall across in a hard edge
@@ -857,7 +950,7 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
     }
   }
   // Round the tunnel's curve (its centre towards +z: +z of the lead-in is its inside)
-  arc(x0, R - leadSide * T.off, -Math.PI, -Math.PI / 2, -leadSide as 1 | -1, true);
+  arc(x0, R - leadSide * T.off, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2, -leadSide as 1 | -1, true);
   for (const [list, geo] of [[posts, new THREE.BoxGeometry(0.08, coverY - 0.006 - 0.1, 0.08)], [arms, new THREE.BoxGeometry(0.08, 0.02, 0.2)]] as const) {
     if (!list.length) continue;
     const im = new THREE.InstancedMesh(geo, bracketMat, list.length);
@@ -1084,10 +1177,10 @@ export function buildCatenary(
 
     // Into the tunnel: contact wire only (no room for the supporting wire), following the curve
     const tunnelPts: THREE.Vector3[] = [leadPts[0], v(terrain.curveStartX, CONTACT_WIRE_Y, -r)];
-    const arcLen = (Math.PI / 2) * r;
+    const arcLen = TUNNEL_BEND * r;
     const steps = Math.max(2, Math.ceil(arcLen / curveSpan(r)));
     for (let k = 1; k <= steps; k++) {
-      const phi = -Math.PI / 2 - (k / steps) * (Math.PI / 2);
+      const phi = -Math.PI / 2 - (k / steps) * TUNNEL_BEND;
       tunnelPts.push(v(terrain.curveStartX + r * Math.cos(phi), CONTACT_WIRE_Y, r * Math.sin(phi)));
     }
     buildWire(tunnelPts, false, false);

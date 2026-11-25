@@ -133,6 +133,8 @@ export function drawSignCanvas(raw: string, mode: SignMode): HTMLCanvasElement {
   c.width = Math.ceil(Math.max(260, PAD_X * 2 + titleW + pillsW));
   c.height = H;
   const w = c.width;
+  // (left-aligned, unless the board's least width leaves room: then centred)
+  const x0 = (w - titleW - pillsW) / 2;
 
   const done = mode === 'done';
   ctx.fillStyle = done ? COLORS.doneBoard : COLORS.board;
@@ -148,24 +150,24 @@ export function drawSignCanvas(raw: string, mode: SignMode): HTMLCanvasElement {
     ctx.stroke();
   }
 
-  // Name, left-aligned like the real boards
+  // Name, left-aligned like the real boards (a very short one centred)
   const midY = H / 2;
   ctx.font = font(600, titlePx);
   ctx.fillStyle = done ? COLORS.doneText : COLORS.text;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title, PAD_X, midY + titlePx * 0.04);
+  ctx.fillText(title, x0, midY + titlePx * 0.04);
   if (done) {
     ctx.strokeStyle = COLORS.doneText;
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.moveTo(PAD_X, midY);
-    ctx.lineTo(PAD_X + titleW, midY);
+    ctx.moveTo(x0, midY);
+    ctx.lineTo(x0 + titleW, midY);
     ctx.stroke();
   }
 
   // Line pills
-  let x = PAD_X + titleW + TITLE_TO_PILLS;
+  let x = x0 + titleW + TITLE_TO_PILLS;
   for (const label of pills) {
     ctx.globalAlpha = done ? 0.5 : 1;
     ctx.fillStyle = pillColor(label);

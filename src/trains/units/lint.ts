@@ -149,13 +149,12 @@ function makeLintCar(c: UnitCar, index: number): Car {
         new THREE.Vector2(b - (diagB ? slant : 0), bb - SKIRT_H),
         new THREE.Vector2(a + (diagA ? slant : 0), bb - SKIRT_H),
       ]);
-      for (const side of [-1, 1]) {
-        // Thin double-sided panel flush with the body side: no shadows (they'd streak)
-        const m = mesh(new THREE.ShapeGeometry(shape).translate(0, 0, side * (W / 2 - 0.002)), skirtMat);
-        m.castShadow = false;
-        m.receiveShadow = false;
-        g.add(m);
-      }
+      // One piece across the train, flush with both sides: closed at its ends and along the
+      // bottom (no shadows: they'd streak)
+      const m = mesh(new THREE.ExtrudeGeometry(shape, { depth: W - 0.004, bevelEnabled: false }).translate(0, 0, -(W / 2 - 0.002)), skirtMat);
+      m.castShadow = false;
+      m.receiveShadow = false;
+      g.add(m);
     }
   }
 

@@ -7,6 +7,10 @@ export const RAIL_H = 0.185;
 export const RAIL_TOP = RAIL_Y + RAIL_H / 2;
 /** Contact wire height: the standard 5.5 m above the rails. */
 export const CONTACT_WIRE_Y = RAIL_TOP + 5.5;
+/** How far round the track bends inside the tunnel, back under the hill towards the layout. */
+export const TUNNEL_BEND = Math.PI;
+/** The tunnel portal's wall: how thick (the mouth that far out from where the bend starts). */
+export const WALL_DEPTH = 2.05;
 /** How far the contact wire zigzags either side of the track's centre (at the supports). */
 export const STAGGER = 0.4;
 /** Third rail: centre out from the track's centre, its underside (where the shoes run) and its size. */

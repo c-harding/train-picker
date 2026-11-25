@@ -1,10 +1,10 @@
 import { DEBUG, DEBUG_FLAGS, DEBUG_PANEL } from './debug';
-import { langPicker, t, translatePage } from './i18n';
+import { getLang, langPicker, t, translatePage } from './i18n';
 import { assignPillColors, loadSignFonts } from './sign';
 import { DEFAULT_NAMES, homeName, ME_KEY, myName, parseNames, randInt, saveNames, setMyName } from './names';
 import { DEFAULT_EMBLEM, DEFAULT_LETTERING, type LocoKind, parseStock, type RollingStock, setStock, stock } from './stock';
-import { deriveStock, loadTrainType, TRAINS } from './trains/registry';
-import { state } from './state';
+import { deriveStock, loadTrainType, stockCarriages, stockLength, TRAINS } from './trains/registry';
+import { state, type TrainPos } from './state';
 import { CROSSOVER_RADIUS, crossoverAt, slip2At, slipAt, TRACK_SPACING, TRACKS } from './layout';
 import * as THREE from 'three';
 import { camera, CAMERA_NEAR, controls, moduleListeners, renderer, setCameraNear } from './scene';
@@ -12,11 +12,18 @@ import { cameraView, leanBackThen, parseCameraView, resetCamera, setCameraView, 
 import { parseWeather, setWeather, showWeather, weather } from './weather';
 import { drawSign, homeStation, refreshStations, showHomeStation, stations } from './stations';
 import { buildWorld } from './world';
-import { pointsUnder } from './track';
-import { placeTrain, showTrain, train } from './trains/train';
+import { pointsSummary, pointsUnder } from './track';
+import { canReverse, placeTrain, setTrainReversed, showTrain, train, trainReversed } from './trains/train';
+import { route } from './network';
 import { banner, bannerText, fitHudUnderBanner, hideBanner, namesInput, pickBtn, removeInput, showBanner } from './hud';
 import { finishRun, pick } from './trip';
 import './recording';
+
+/** (debug) A position (see TrainPos) in brief. */
+function posText(p: TrainPos): string {
+  const where = p.on === 'ring' ? `ring ${p.track} at ${p.at.toFixed(2)} of ${p.n + 1}` : p.on === 'lead' ? `lead-in ${p.track} at ${p.b.toFixed(2)}` : `${p.id} ${(p.u * 100).toFixed(0)}% along`;
+  return where + (p.rev ? ', against its way' : '');
+}
 
 /** Updates the page's URL parameters in place, without reloading; flags without a value (?still) stay bare. */
 function updateUrl(change: (q: URLSearchParams) => void): void {
@@ -88,7 +95,7 @@ pickBtn.addEventListener('click', (e) => {
     down = null;
   }, opts);
   el.addEventListener('pointermove', (e) => {
-    if (!down) el.style.cursor = !state.run && pointsUnder(aim(e), false) ? 'pointer' : '';
+    if (!down) el.style.cursor = { free: 'pointer', locked: 'not-allowed', none: '' }[pointsUnder(aim(e), false) ?? 'none'];
   }, opts);
 }
 
@@ -143,7 +150,9 @@ if (DEBUG_PANEL) {
   }
   // The layout's radii and the train's speed, kept up to date
   const readout = Object.assign(document.createElement('p'), { className: 'debug-readout' });
-  section.append(readout);
+  // The settings in force, in small print (for reports: what was being looked at)
+  const settings = Object.assign(document.createElement('p'), { className: 'debug-settings' });
+  section.append(readout, settings);
   /** The radii (worked out again only when the layout changes). */
   let radii = { key: '', text: '' };
   const radiiText = () => {
@@ -163,10 +172,47 @@ if (DEBUG_PANEL) {
   const tick = setInterval(() => {
     if (!train.cars.length) return (readout.textContent = 'loading…'); // (the layout needs the train)
     const run = state.run;
-    if (run && last?.run === run && run.t === last.t) return;
-    const v = run && last?.run === run && run.t > last.t ? Math.abs(state.s - last.s) / (run.t - last.t) : 0;
+    if (!state.drive && run && last?.run === run && run.t === last.t) return;
+    const v = state.drive ? state.drive.v : run && last?.run === run && run.t > last.t ? Math.abs(state.s - last.s) / (run.t - last.t) : 0;
     last = { s: state.s, run, t: run?.t ?? 0 };
-    readout.textContent = `${radiiText()}\nspeed ${v.toFixed(1)} m/s (${(v * 3.6).toFixed(0)} km/h)`;
+    // Each line its own span, rewritten only when it changes: rewriting loses a selection's ends
+    // inside it, so those move to its edges (the start to its beginning, the end to its end); ends
+    // elsewhere stay put
+    const show = (el: HTMLElement, text: string) => {
+      if (el.textContent === text) return;
+      const sel = getSelection();
+      const r = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
+      const [startIn, endIn] = [r && el.contains(r.startContainer), r && el.contains(r.endContainer)];
+      const [start, end] = r ? [[r.startContainer, r.startOffset] as const, [r.endContainer, r.endOffset] as const] : [null, null];
+      el.textContent = text;
+      if (!r || !(startIn || endIn)) return;
+      const kept = document.createRange();
+      if (startIn) kept.setStart(el, 0);
+      else kept.setStart(...start!);
+      if (endIn) kept.setEnd(el, el.childNodes.length);
+      else kept.setEnd(...end!);
+      sel!.removeAllRanges();
+      sel!.addRange(kept);
+    };
+    const xz = (p?: THREE.Vector3) => (p ? `${p.x.toFixed(1)}, ${p.z.toFixed(1)}` : '?');
+    const xyz = (p: THREE.Vector3) => `${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`;
+    const showLines = (block: HTMLElement, lines: string[]) => {
+      while (block.children.length > lines.length) block.lastElementChild!.remove();
+      while (block.children.length < lines.length) block.append(document.createElement('span'));
+      lines.forEach((line, i) => show(block.children[i] as HTMLElement, line));
+    };
+    showLines(readout, [...radiiText().split('\n'), `speed ${v.toFixed(1)} m/s (${(v * 3.6).toFixed(0)} km/h)`]);
+    showLines(settings, [
+      `train ${stock.loco}, ${stockCarriages(stock)} × ${stockLength(stock)} m${stock.carriages === null && stock.length === null ? ' (defaults)' : ''}`,
+      `tracks ${TRACKS}, ${state.names.length} names${myName ? ' plus me' : ''}`,
+      `camera ${cameraView}, weather ${weather}, ${getLang()}${state.drive ? ', driving' : ''}`,
+      // Where the train is (along its route, on which piece of track; its front car's middle) and the camera
+      `at s ${state.s.toFixed(1)} on ${route?.span(state.s, state.s)[0]?.id ?? '?'}${state.offRoute ? ' (off the usual path)' : ''}${trainReversed() ? ', reversed' : ''}`,
+      `middle ${posText(state.pos)}`,
+      `front car (${xz(train.cars[0]?.obj.position)})`,
+      `points: ${pointsSummary() || 'none'}`,
+      `camera (${xyz(camera.position)}) looking (${camera.getWorldDirection(new THREE.Vector3()).toArray().map((n) => n.toFixed(2)).join(', ')})`,
+    ]);
   }, 100);
   if (old) old.replaceWith(section);
   else document.querySelector('.hud')!.append(section);
@@ -219,9 +265,13 @@ async function applyStock(next: RollingStock): Promise<boolean> {
   await loadTrainType(next.loco);
   if (request !== stockRequest || moduleListeners.signal.aborted) return false; // another asked for meanwhile, or hot-swapped out
   if (state.run) finishRun(state.run); // it was planned in the old train's metres
+  // (driven from the back, the new train is too if it has a cab there; else from the front)
+  const reversed = trainReversed();
   setStock(next);
   deriveStock();
   showTrain();
+  if (reversed && canReverse()) setTrainReversed(true, true);
+  if (state.drive) state.drive.dir = trainReversed() ? -1 : 1;
   buildWorld(); // places the train from state.pos
   placeTrain(train);
   resetCamera(); // the default view, or the picked station's close-up

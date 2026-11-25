@@ -4,7 +4,7 @@ import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car } from '../types';
 import { consist } from '../consist';
-import { addSnowplough, archRound, lampMaterial, lampOn, roundedRect, S423_DOOR, SKIRT } from './parts';
+import { addSnowplough, archRound, dualLampMaterial, lampMaterial, lampOn, roundedRect, S423_DOOR, SKIRT } from './parts';
 import { addDbLogo, addEmblemAt } from './lettering';
 import type { SideBuffer } from './buffers';
 import { endWheelbase, UNIT_WHEEL_R } from './units';
@@ -425,7 +425,7 @@ export function headTailLamp(c: NoseCtx, u: number, t: number, r: number, lampR:
   const { g, o, surf, normal } = c;
   const n = normal(t, u);
   lampOn(g, surf(t, u).addScaledVector(n, -0.012), n, r, mat(0x111214, { roughness: 0.4 }));
-  lampOn(g, surf(t, u), n, lampR, o.rearOfTrain ? lampMaterial('red', true) : lampMaterial('white', o.frontOfTrain));
+  lampOn(g, surf(t, u), n, lampR, dualLampMaterial(o.frontOfTrain, o.rearOfTrain));
 }
 
 /** The framed emblem on the nose's middle at height y, `out` proud of it, scaled by h. */

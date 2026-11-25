@@ -3,6 +3,7 @@ export const DEBUG_FLAGS = {
   'red-rail': 'The space the wheels’ flanges need beside each rail',
   'no-ballast': 'Ballast beds hidden, to see what lies on them',
   'no-trees': 'No forest (quicker to load)',
+  points: 'Point motors coloured: grey at rest, amber thrown, red locked',
 };
 
 const params = new URLSearchParams(location.search);

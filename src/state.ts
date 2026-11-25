@@ -30,8 +30,13 @@ export interface Run {
   t: number;
   /** null for the opening run out of the tunnel to the home station. */
   winner: Station | null;
-  /** 'trip': pull away, cruise, brake. 'brake': already moving, just brakes to a stop. */
-  profile: 'trip' | 'brake';
+  /** 'trip': pull away (from v0, if already moving), cruise, brake. 'brake': already moving, just brakes to a stop. 'enter': into the tunnel, up (or down) to its cruise and on at it, no braking. */
+  profile: 'trip' | 'brake' | 'enter';
+  /** (a trip) The speed it starts at (m/s, along its way), if already moving. */
+  v0?: number;
+  /** (picked while driving towards the tunnel) Who to go to once out of it again, and where (s) it goes back to the start, still moving. */
+  thenTo?: { winner: Station; laps: number };
+  backAt?: number;
   /** Whether the camera has gone down to the platform for the arrival (see platformView). */
   platformShown?: boolean;
 }
@@ -47,16 +52,29 @@ export const state = {
    * from there the train runs anticlockwise round the ring.
    */
   s: 0,
-  /**
-   * Where the train is, independent of its length and the layout's size (s is
-   * derived from this whenever the layout is built). Measured at the train's
-   * midpoint: on the ring as degrees from the points in the direction of travel; on
-   * the branch between landmarks (−2 end of the tunnel, −1 tunnel mouth, 0 at the home
-   * station, 1 the points), evenly by distance between them.
-   */
-  pos: { on: 'branch', b: 0 } as TrainPos,
+  /** Where the train is, whatever its length and the layout's size (see TrainPos): kept up to date, and laid again from whenever the layout is rebuilt. */
+  pos: { on: 'lead', track: 1, b: 0, rev: false } as TrainPos,
   run: null as Run | null,
   winner: null as Station | null,
+  /** Driving by hand (see drive.ts): the lever (−5 emergency brake, −4..0 braking, 0 coast, 0..4 power, anywhere in between), speed (m/s) and which way along the route. */
+  drive: null as Drive | null,
+  /** Whether the route has left its usual path (driving, reversing): its s then counts from wherever it was laid, not from the points. */
+  offRoute: false,
 };
 
-export type TrainPos = { on: 'ring'; deg: number } | { on: 'branch'; b: number };
+export interface Drive {
+  notch: number;
+  v: number;
+  dir: 1 | -1;
+}
+
+/**
+ * Where the train's middle is, the same place whatever its length and the layout's size:
+ * - round a ring (`track` 1 the train's own, 2 the outer one): `at` counts stations, 0 the points
+ *   (where the lead-in joins), k the k-th station, n + 1 the points again (n stations when recorded);
+ * - along a lead-in: `b` between landmarks, −2 the end of the tunnel's bore, −1 its mouth, 0 the home
+ *   station, 1 the points;
+ * - anywhere else (the junction's links): `u` of the way along that piece.
+ * Between marks, evenly by distance. `rev`: the route (s growing) runs against the piece's own way.
+ */
+export type TrainPos = ({ on: 'ring'; track: 1 | 2; at: number; n: number } | { on: 'lead'; track: 1 | 2; b: number } | { on: 'piece'; id: string; u: number }) & { rev: boolean };

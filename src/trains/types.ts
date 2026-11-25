@@ -250,6 +250,8 @@ export interface TrainType extends TrainVehicles {
   length: number;
   /** Default number of carriages (or cars): a usual formation (1 if not given). */
   carriages?: number;
+  /** Top speed in service (km/h), for driving it. */
+  topSpeed: number;
   /** Platform height above the rails (rounded to 5 cm). */
   platform: number;
   /** The station boards' style (default DB's). */

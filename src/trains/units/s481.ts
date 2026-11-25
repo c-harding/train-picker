@@ -6,7 +6,7 @@ import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS } from '../liveries';
-import { curveRoofEnd, lampMaterial, lampOn, roundedRect } from '../kit/parts';
+import { curveRoofEnd, dualLampMaterial, lampOn, roundedRect } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { EMU_SPECS, rankedUnits, unitBody, unitRun, unitRunningGear, windowLayout } from '../kit/units';
 import { buildNose, type NoseCtx, noseDbLogo, type NoseFrame, noseRound, type NoseType, roundedNosePanel } from '../kit/nose';
@@ -349,7 +349,7 @@ function s481Lamps(c: NoseCtx): void {
     const lt = tAtY(lu, ly);
     const ln = normal(lt, lu);
     lampOn(g, surf(lt, lu).addScaledVector(ln, -0.012), ln, o.flat ? 0.07 : S81.lampR, mat(0x111214, { roughness: 0.4 }));
-    lampOn(g, surf(lt, lu), ln, 0.075 * k, o.rearOfTrain ? lampMaterial('red', true) : lampMaterial('white', o.frontOfTrain));
+    lampOn(g, surf(lt, lu), ln, 0.075 * k, dualLampMaterial(o.frontOfTrain, o.rearOfTrain));
   }
 }
 

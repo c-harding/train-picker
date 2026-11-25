@@ -180,7 +180,7 @@ function makeCarriage({ offset, drivingTrailer: cab }: CoachCar): Car {
     // Silver on the Railjet; underframe grey on the EC coaches (end panels only)
     const skirtMat = mat(ec.skirt, { roughness: 0.5, side: THREE.DoubleSide });
     const slant = (top - bottom) * SKIRT.lean; // how far a diagonal end slants in at the bottom
-    /** Vertical panel from x0 to x1; ends next to wheels are diagonal, others square. */
+    /** A skirt from x0 to x1, its ends next to wheels diagonal, others square. */
     const skirt = (x0: number, x1: number, diagLeft: boolean, diagRight: boolean, bot = bottom) => {
       const sl = slant * ((top - bot) / (top - bottom)); // keep the same angle at any height
       const shape = new THREE.Shape([
@@ -189,15 +189,13 @@ function makeCarriage({ offset, drivingTrailer: cab }: CoachCar): Car {
         new THREE.Vector2(x1 - (diagRight ? sl : 0), bot),
         new THREE.Vector2(x0 + (diagLeft ? sl : 0), bot),
       ]);
-      for (const side of [-1, 1]) {
-        const geo = new THREE.ShapeGeometry(shape).translate(0, 0, side * (bodyW / 2 - 0.002)); // flush with the body side
-        const m = mesh(geo, skirtMat);
-        // Double-sided thin panel: neither casting nor receiving shadows, or the body's
-        // shadow falling across it at a grazing angle shows as stripes (shadow acne)
-        m.castShadow = false;
-        m.receiveShadow = false;
-        g.add(m);
-      }
+      // One piece across the coach, flush with both sides: closed at its ends and along the
+      // bottom. Neither casting nor receiving shadows, or the body's shadow falling across it at
+      // a grazing angle shows as stripes (shadow acne)
+      const m = mesh(new THREE.ExtrudeGeometry(shape, { depth: bodyW - 0.004, bevelEnabled: false }).translate(0, 0, -(bodyW / 2 - 0.002)), skirtMat);
+      m.castShadow = false;
+      m.receiveShadow = false;
+      g.add(m);
     };
     // Between the bogies (only if it's at least 2 m long): diagonal towards both bogies
     if (ec.midSkirt && 2 * innerEdge >= 2) skirt(-innerEdge, innerEdge, true, true);

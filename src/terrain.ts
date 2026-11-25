@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TUNNEL_BEND, WALL_DEPTH } from './railway';
 
 // Ground: flat around the ring, rising in an S-curve into a hill off to the
 // left. The lead-in runs through a cutting in the slope and into a tunnel.
@@ -13,7 +14,6 @@ const CUT_ROUND = 2; // how far (in height) the cutting's top edge is rounded of
 
 /** Height of the arch's straight sides: high enough that the arch clears the roof near the train's sides. */
 const ARCH_SPRING = 4.408;
-const WALL_DEPTH = 2.05;
 
 /**
  * Brightness inside the tunnel, by distance in from the portal's front face. Shadows only
@@ -83,7 +83,7 @@ export function makeTerrain(
    */
   archHalfW: number,
   /**
-   * Radius of the bore's curve. Behind the portal wall it bends 90° (towards +z,
+   * Radius of the bore's curve. Behind the portal wall it bends TUNNEL_BEND (towards +z,
    * left as you go in), so you can't see to the end from outside.
    */
   curveR: number,
@@ -235,7 +235,7 @@ export function makeTerrain(
   coping.castShadow = true;
   group.add(coping);
 
-  // The bore: a stone-lined arch that curves 90° behind the wall, swept along the
+  // The bore: a stone-lined arch that curves TUNNEL_BEND behind the wall, swept along the
   // track's arc. Only the inside surface is built (the outside is buried in the
   // hill). It darkens with depth, and a black wall closes it off round the bend.
   const curveStartX = portalX - WALL_DEPTH;
@@ -260,7 +260,7 @@ export function makeTerrain(
   const boreW = ARCH_HALF_W - 0.021;
 
   // Sections run from the portal's front face: straight through the wall, then round the curve.
-  const arcLen = (Math.PI / 2) * curveR;
+  const arcLen = TUNNEL_BEND * curveR;
   const total = WALL_DEPTH + arcLen;
   const sections = Math.max(8, Math.ceil(total / 0.615));
   const positions: number[] = [];
@@ -269,7 +269,7 @@ export function makeTerrain(
   for (let j = 0; j <= sections; j++) {
     const d = (j / sections) * total; // distance in from the portal face
     const light = tunnelShade(d);
-    const phi = -Math.PI / 2 - (Math.max(0, d - WALL_DEPTH) / arcLen) * (Math.PI / 2);
+    const phi = -Math.PI / 2 - (Math.max(0, d - WALL_DEPTH) / arcLen) * TUNNEL_BEND;
     const ux = Math.cos(phi);
     const uz = Math.sin(phi);
     const ox = d < WALL_DEPTH ? WALL_DEPTH - d : 0; // still within the wall: shift back along the straight
@@ -302,7 +302,7 @@ export function makeTerrain(
   group.add(bore);
 
   // Black end wall, square to the track at the end of the bend
-  const endPhi = -Math.PI;
+  const endPhi = -Math.PI / 2 - TUNNEL_BEND;
   const across = new THREE.Vector3(Math.cos(endPhi), 0, Math.sin(endPhi));
   const ahead = new THREE.Vector3(Math.sin(endPhi), 0, -Math.cos(endPhi));
   const endShape = new THREE.Shape(profileAt(boreW).map(([a, b]) => new THREE.Vector2(a, b)));

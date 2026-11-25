@@ -1,25 +1,53 @@
-import * as THREE from 'three';
 import { t } from './i18n';
 import { parseLabel } from './sign';
 import { mod } from './util';
 import { neverPicked, randInt } from './names';
-import { consist } from './trains/consist';
+import { consist, driverLeanX } from './trains/consist';
 import { type Run, state, type Station } from './state';
-import { circumference, homeStartS, posToS, ringS, stationDeg, sToPos, tunnelCurveX } from './layout';
+import { circumference, homeStartS, posToS, ringS, stationAt, sToPos, tunnelCurveX, tunnelHiddenAngle } from './layout';
 import { cameraView, driverLean, flyCamera, frameCamera, inStationView, setInStationView, setLeanBackThen, setUserMovedCamera, stationView } from './camera';
 import { refreshStations, stations } from './stations';
 import { burstConfetti } from './effects';
 import { hideBanner, pickBtn, showBanner } from './hud';
 
-/** Trapezoid speed profile: gentle pull-away, cruise, long suspenseful braking. */
-export function travelProfile(u: number): number {
+/**
+ * Trapezoid speed profile: gentle pull-away, cruise, long suspenseful braking. Already moving (at
+ * w0, as a fraction of the average speed), it starts at that speed and changes it evenly to the
+ * cruise over the same stretch: up to it, or down if it was going faster, never jumping.
+ */
+function travelProfile(u: number, w0 = 0): number {
   const a = 0.3;
   const d = 0.5;
-  const v = 1 / (1 - a / 2 - d / 2);
-  if (u < a) return (v * u * u) / (2 * a);
-  if (u < 1 - d) return v * (a / 2 + (u - a));
+  const v = (1 - (a * w0) / 2) / (1 - a / 2 - d / 2); // (the cruise, so the whole comes to 1)
+  if (u < a) return w0 * u + ((v - w0) * u * u) / (2 * a);
+  if (u < 1 - d) return (a * (w0 + v)) / 2 + v * (u - a);
   const w = 1 - u;
   return 1 - (v * w * w) / (2 * d);
+}
+/** Into the tunnel: from w0 (a fraction of the average speed) evenly to the cruise over the first stretch, then on at it to the end. */
+function enterProfile(u: number, w0: number): number {
+  const a = 0.3;
+  const v = (1 - (a * w0) / 2) / (1 - a / 2);
+  return u < a ? w0 * u + ((v - w0) * u * u) / (2 * a) : (a * (w0 + v)) / 2 + v * (u - a);
+}
+/** A run's progress (0..1) at time fraction u, by its profile. */
+export function runProfile(run: Run, u: number): number {
+  if (run.profile === 'brake') return 1 - (1 - u) * (1 - u);
+  const w0 = ((run.v0 ?? 0) * run.duration) / Math.abs(run.delta || 1);
+  return run.profile === 'enter' ? enterProfile(u, w0) : travelProfile(u, w0);
+}
+/** How fast a run is going now (m/s, along the track: negative backwards). */
+export function runSpeed(run: Run): number {
+  const u = Math.min(run.t / run.duration, 1);
+  const e = 1e-3;
+  const [u0, u1] = u + e > 1 ? [u - e, u] : [u, u + e];
+  return (run.delta * (runProfile(run, u1) - runProfile(run, u0))) / e / run.duration;
+}
+
+/** Where a pick goes while driving by hand, or off the usual path (drive.ts): it plans the trip from there. */
+let drivePick: ((choose: () => { winner: Station; laps: number } | null) => void) | null = null;
+export function setDrivePick(v: typeof drivePick): void {
+  drivePick = v;
 }
 
 /** How fast the next trip runs: 2 twice as fast, 0.5 half as fast. */
@@ -62,8 +90,9 @@ export function setQueuedTrip(v: typeof queuedTrip): void {
   queuedTrip = v;
 }
 
-export function dispatch(choose: () => { winner: Station; laps: number } | null): void {
-  if (state.run && !state.run.winner) {
+function dispatch(choose: () => { winner: Station; laps: number } | null): void {
+  if (state.drive && drivePick) return drivePick(choose);
+  if (state.run && !state.run.winner && !state.run.thenTo) {
     // Opening run in progress: depart as soon as the train reaches the home station
     queuedTrip = choose;
     pickBtn.disabled = true;
@@ -79,6 +108,8 @@ export function dispatch(choose: () => { winner: Station; laps: number } | null)
     hideBanner();
     return;
   }
+  // (off the usual path, its distances don't apply: planned along the route, as when driving)
+  if (state.offRoute && drivePick) return drivePick(choose);
   const trip = choose();
   if (!trip) {
     showBanner(() => t('banner.everyonePicked', { reset: t('people.reset') }));
@@ -89,11 +120,21 @@ export function dispatch(choose: () => { winner: Station; laps: number } | null)
   state.winner = null;
   refreshStations();
 
-  const C = circumference();
   const delta = tripDistance(winner, laps);
-  const duration = (laps > 0 ? 5 + (delta / C) * 1.4 : 3 + (delta / C) * 5) / pace;
+  state.run = { from: state.s, delta, duration: tripDuration(delta, circumference(), laps), t: 0, winner, profile: 'trip' };
+  setOff();
+}
+
+/** How long a trip of `delta` takes round a ring of circumference C (laps first for suspense), at the asked-for pace. */
+export function tripDuration(delta: number, C: number, laps: number): number {
+  const d = Math.abs(delta);
+  const duration = (laps > 0 ? 5 + (d / C) * 1.4 : 3 + (d / C) * 5) / pace;
   pace = 1;
-  state.run = { from: state.s, delta, duration, t: 0, winner, profile: 'trip' };
+  return duration;
+}
+
+/** A trip has set off: the pick button waits, the banner goes, the camera backs out to the overview. */
+export function setOff(): void {
   pickBtn.disabled = true;
   if (inStationView) {
     // Back out to the overview to watch the train go round
@@ -104,11 +145,25 @@ export function dispatch(choose: () => { winner: Station; laps: number } | null)
   hideBanner();
 }
 
+/** (drive.ts) Out of the tunnel again: back on the usual path, where a trip into the tunnel then carries on. */
+let respawn: ((then: () => void) => void) | null = null;
+export function setRespawn(v: typeof respawn): void {
+  respawn = v;
+}
+
 export function finishRun(run: Run): void {
   if (run.winner) return arrive(run.winner);
+  if (run.thenTo) {
+    // Into the tunnel: out again on the usual path (the run carrying on into the dark meanwhile,
+    // till the start takes over), then off to whoever was picked
+    const { winner, laps } = run.thenTo;
+    run.thenTo = undefined;
+    respawn?.(() => dispatch(() => ({ winner, laps })));
+    return;
+  }
   // Opening run: the train has pulled in at the home station
   state.run = null;
-  state.pos = { on: 'branch', b: 0 };
+  state.pos = { on: 'lead', track: 1, b: 0, rev: false };
   state.s = posToS(state.pos);
   pickBtn.disabled = false;
   if (runListener?.home()) return;
@@ -121,8 +176,11 @@ export function finishRun(run: Run): void {
 
 function arrive(winner: Station): void {
   state.run = null;
-  state.pos = { on: 'ring', deg: stationDeg(winner) };
-  state.s = posToS(state.pos);
+  // (off the usual path, the train stays where the trip brought it: s means nothing as a position)
+  if (!state.offRoute) {
+    state.pos = { on: 'ring', track: 1, at: stationAt(winner), n: state.names.length, rev: false };
+    state.s = posToS(state.pos);
+  }
   state.winner = winner;
   state.picked.add(winner.name);
   refreshStations();
@@ -139,13 +197,20 @@ function arrive(winner: Station): void {
   runListener?.arrived();
 }
 
+/**
+ * Where the train starts inside the tunnel: its front just out of sight from outside (see
+ * tunnelHiddenAngle), the rest further round; in the driver's view the cab's eye just out of sight
+ * too, so it can't see out (sight lines go both ways), a metre to spare.
+ */
+export function tunnelStartS(): number {
+  // (s grows out of the tunnel: the eye, driverLeanX() ahead of s, a metre deeper than the angle)
+  const lead = cameraView === 'driver' ? driverLeanX() + 1 : consist.front;
+  return tunnelCurveX - tunnelHiddenAngle() * state.radius - lead;
+}
+
 /** The train comes out of the tunnel and brakes to a stop at the home station (not after a hot reload). */
 export function startOpeningRun(): void {
-  // Whole train round the bend inside the tunnel; in the driver's view, far enough (~6·√R)
-  // that the mouth is out of sight, though the back of the train stays on the bend
-  const R = state.radius;
-  const into = cameraView === 'driver' ? THREE.MathUtils.clamp(6 * Math.sqrt(R), 6.15, (Math.PI / 2) * R - consist.length - 2) : 6.15;
-  const from = tunnelCurveX - into - consist.front;
+  const from = tunnelStartS();
   const delta = homeStartS - from;
   state.s = from;
   state.pos = sToPos(from);

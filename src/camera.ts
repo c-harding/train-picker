@@ -3,10 +3,10 @@ import { mod, TAU } from './util';
 import { consist, driverPose } from './trains/consist';
 import { TRAIN_WIDTH } from './trains/kit/parts';
 import { state, type Station } from './state';
-import { PLATFORM_INNER, PLATFORM_OUTER } from './layout';
-import { camera, controls, moduleListeners, renderer, scene, setCameraNear } from './scene';
+import { PLATFORM_INNER, PLATFORM_OUTER, TRACK_SPACING } from './layout';
+import { camera, CAMERA_NEAR, controls, moduleListeners, renderer, scene, setCameraNear, viewWidth } from './scene';
 import { BUILDING, buildingHalfAngle, homeStation, signCentreY, signHeight, stations, WINDOW } from './stations';
-import { train } from './trains/train';
+import { train, trainReversed } from './trains/train';
 
 /** Ground height lookup for the current layout, and the smooth surface the focus follows (set by buildWorld). */
 let groundHeight: (x: number, z: number) => number = () => 0;
@@ -176,13 +176,17 @@ export function moveByKeys(dt: number): void {
 const zoomRay = new THREE.Raycaster();
 zoomRay.camera = camera;
 renderer.domElement.addEventListener('wheel', (e) => {
-  if (cameraView === 'driver') return;
   e.preventDefault();
+  if (cameraView === 'driver') return widenBy(Math.exp(e.deltaY * 0.0015));
+  if (walking()) return void (walkFov = THREE.MathUtils.clamp(walkFov * Math.exp(e.deltaY * 0.0015), DRIVER_FOV[0], DRIVER_FOV[1]));
   const rect = renderer.domElement.getBoundingClientRect();
   zoomRay.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
   const moving = new Set<THREE.Object3D>();
   for (const c of train.cars) c.obj.traverse((o) => moving.add(o));
-  const hit = zoomRay.intersectObjects(scene.children, true).find((h) => h.object.visible && !moving.has(h.object) && !(h.object instanceof THREE.Sprite));
+  // (fixed, solid things only: not the train, the signs, falling snow (points) or rain (lines))
+  const hit = zoomRay
+    .intersectObjects(scene.children, true)
+    .find((h) => h.object.visible && !moving.has(h.object) && !(h.object instanceof THREE.Sprite || h.object instanceof THREE.Points || h.object instanceof THREE.Line));
   // (over the sky: the point that far along the line of sight as the focus is)
   const about = hit?.point ?? zoomRay.ray.at(camera.position.distanceTo(controls.target), new THREE.Vector3());
   const t = controls.target;
@@ -256,7 +260,7 @@ function safeInsets(): { l: number; r: number; t: number; b: number } {
 /** Centre the camera's view on the safe area: its middle is where the camera looks. */
 function centreOnSafeArea(): void {
   const { l, r, t, b } = safeInsets();
-  const w = innerWidth;
+  const w = viewWidth();
   const h = innerHeight;
   if (!l && !r && !t && !b) camera.clearViewOffset();
   else camera.setViewOffset(w + Math.abs(l - r), h + Math.abs(t - b), r > l ? r - l : 0, b > t ? b - t : 0, w, h);
@@ -265,8 +269,8 @@ function centreOnSafeArea(): void {
 /** Whether a projected point (normalised device coordinates) lies in the safe area, within the given fraction of it. */
 function inSafeArea(p: THREE.Vector3, margin: number): boolean {
   const { l, r, t, b } = safeInsets();
-  const x0 = -1 + (2 * l) / innerWidth;
-  const x1 = 1 - (2 * r) / innerWidth;
+  const x0 = -1 + (2 * l) / viewWidth();
+  const x1 = 1 - (2 * r) / viewWidth();
   const y0 = -1 + (2 * b) / innerHeight;
   const y1 = 1 - (2 * t) / innerHeight;
   const sx = ((x1 - x0) / 2) * (1 - margin);
@@ -518,31 +522,209 @@ export function setLeanBackThen(v: typeof leanBackThen): void {
  * the cab's right front window), looking down the track; at a picked station, leaning out
  * of the side window to look back along the platform.
  */
+/**
+ * (driver's view) Looking round from the cab: turned and tilted from straight ahead, up to 60°
+ * each way, by dragging or with Q/E and R/F held (as the other views turn and tilt); the field of
+ * view widened or narrowed by scrolling or −/+; Home looks straight ahead again, as at first.
+ */
+const LOOK_LIMIT = Math.PI / 3;
+/** The other views' field of view (the driver's starts the same), and how far the driver's can narrow or widen. */
+export const BASE_FOV = camera.fov;
+const DRIVER_FOV = [25, 100];
+let driverFov = BASE_FOV;
+const widenBy = (k: number) => (driverFov = THREE.MathUtils.clamp(driverFov * k, DRIVER_FOV[0], DRIVER_FOV[1]));
+/** (driver's view) Where it looks and how wide, to carry over a hot reload; null to look straight ahead (a respawn). */
+export const driverLook = () => ({ ...look, fov: driverFov });
+export function setDriverLook(v: ReturnType<typeof driverLook> | null): void {
+  Object.assign(look, v ? { yaw: v.yaw, pitch: v.pitch } : { yaw: 0, pitch: 0 });
+  if (v) driverFov = v.fov;
+}
+/** Sets the camera's field of view, if it isn't already. */
+export function useFov(fov: number): void {
+  if (camera.fov === fov) return;
+  camera.fov = fov;
+  camera.updateProjectionMatrix();
+}
+const look = { yaw: 0, pitch: 0 };
+/** Leaning out at a station, the head's yaw (from straight ahead, out over the platform positive): looking back, angled a little out. */
+const LEAN_BACK_YAW = Math.atan2(1.2 - 0.35, -25);
+/**
+ * How far the view can turn either way (negative: towards the front): 60° each way facing forwards;
+ * leaning out at a station, looking back along the train is as far back as a head turns, and it
+ * can turn forwards as far again the other side of straight out (mirrored about the side).
+ */
+const yawRange = () => {
+  const [lo, hi] = [-LOOK_LIMIT * (1 - driverLean) - driverLean * 2 * (LEAN_BACK_YAW - Math.PI / 2), LOOK_LIMIT * (1 - driverLean)];
+  // (leaning out of the other side: mirrored)
+  return leanSide > 0 ? [lo, hi] : [-hi, -lo];
+};
+/** Which side of the cab the driver leans out of (+1 its +z, −1 its −z): the platform's. */
+let leanSide = 1;
+const lookBy = (yaw: number, pitch: number) => {
+  const [lo, hi] = yawRange();
+  look.yaw = THREE.MathUtils.clamp(look.yaw + yaw, lo, hi);
+  look.pitch = THREE.MathUtils.clamp(look.pitch + pitch, -LOOK_LIMIT, LOOK_LIMIT);
+};
+const LOOK_KEYS: Record<string, [number, number]> = { KeyQ: [-1, 0], KeyE: [1, 0], KeyR: [0, 1], KeyF: [0, -1] };
+const lookHeld = new Set<string>();
+addEventListener('keydown', (e) => {
+  if (cameraView !== 'driver' || e.ctrlKey || e.metaKey || panelFocused()) return;
+  if (e.code === 'Home') {
+    Object.assign(look, { yaw: 0, pitch: 0 });
+    driverFov = BASE_FOV;
+  } else if (LOOK_KEYS[e.code]) lookHeld.add(e.code);
+  else if (e.code === 'Equal' || e.code === 'NumpadAdd') widenBy(1 / 1.15);
+  else if (e.code === 'Minus' || e.code === 'NumpadSubtract') widenBy(1.15);
+}, { signal: moduleListeners.signal });
+addEventListener('keyup', (e) => lookHeld.delete(e.code), { signal: moduleListeners.signal });
+addEventListener('blur', () => lookHeld.clear(), { signal: moduleListeners.signal });
+let dragFrom: { x: number; y: number } | null = null;
+renderer.domElement.addEventListener('pointerdown', (e) => (cameraView === 'driver' || walking()) && (dragFrom = { x: e.clientX, y: e.clientY }), { signal: moduleListeners.signal });
+addEventListener('pointerup', () => (dragFrom = null), { signal: moduleListeners.signal });
+addEventListener('pointermove', (e) => {
+  if (!dragFrom || !(cameraView === 'driver' || walking())) return;
+  // (dragging the scene round, so what's under the pointer stays with it: a screen's height of
+  // drag turns the view by its field of view)
+  const perPixel = THREE.MathUtils.degToRad(camera.fov) / innerHeight;
+  const [dx, dy] = [(e.clientX - dragFrom.x) * perPixel, (e.clientY - dragFrom.y) * perPixel];
+  if (cameraView === 'driver') lookBy(-dx, dy);
+  else turnWalk(-dx, -dy);
+  dragFrom = { x: e.clientX, y: e.clientY };
+}, { signal: moduleListeners.signal });
+
+/**
+ * (platform view, at the station) Standing on the platform: looking round about the eye (dragging,
+ * Q/E or ←/→ turn, R/F tilt), zooming (scrolling, +/− held: the field of view) and walking along the
+ * ground, up and down with it (W/S or ↑/↓ ahead and back, A/D sideways; Shift faster, Alt slower),
+ * not through walls nor the people waiting.
+ */
+export const walking = () => cameraView === 'platform' && inStationView && !flight;
+const walk = { yaw: 0, pitch: 0, on: false };
+/** Walking pace (m/s): Alt held, as at an amble; normally three times that, Shift held three times that again. */
+const WALK_SPEED = 1.5;
+const walkPace = () => WALK_SPEED * (speed >= 3 ? 9 : speed < 1 ? 1 : 3);
+/** The eye's height above what's underfoot. */
+const EYE = PLATFORM_VIEW.eye;
+const downRay = new THREE.Raycaster();
+downRay.camera = camera; // (sprites need it to be hit)
+/**
+ * The height of what's underfoot at (x, z): the highest surface (ground, ballast, platform, ramp;
+ * the track walked over as if not there)
+ * no more than a platform's height (and a bit) above `from`, so stepping up onto a platform from
+ * the grass, but not onto a mast's top or a roof overhead.
+ */
+function underfoot(x: number, z: number, from: number): number | null {
+  downRay.set(new THREE.Vector3(x, from + consist.platformHeight + 0.3, z), new THREE.Vector3(0, -1, 0));
+  const moving = new Set<THREE.Object3D>();
+  for (const c of train.cars) c.obj.traverse((o) => moving.add(o));
+  /** Whether it's part of the track, walked over as if not there (see world.ts). */
+  const trackPart = (o: THREE.Object3D | null): boolean => !!o && (o.userData.walkThrough || trackPart(o.parent));
+  const hit = downRay
+    .intersectObjects(scene.children, true)
+    .find((h) => h.object.visible && !moving.has(h.object) && !trackPart(h.object) && !(h.object instanceof THREE.Sprite || h.object instanceof THREE.Points || h.object instanceof THREE.Line));
+  return hit ? hit.point.y : null;
+}
+function turnWalk(yaw: number, pitch: number): void {
+  walk.yaw += yaw;
+  walk.pitch = THREE.MathUtils.clamp(walk.pitch - pitch, -1.2, 1.2);
+}
+/** Steps the eye by (ahead, side) metres along the ground, facing walk.yaw, unless that's into something solid (starting beside one, as close to the train as the platform view stands, it can still step away). */
+function stepWalk(ahead: number, side: number): void {
+  if (!ahead && !side) return;
+  const [c, s] = [Math.cos(walk.yaw), Math.sin(walk.yaw)];
+  const to = camera.position.clone().add(new THREE.Vector3(c * ahead - s * side, 0, s * ahead + c * side));
+  // (up or down with what's underfoot: platform, ramp, ground)
+  const floor = underfoot(to.x, to.z, camera.position.y - EYE);
+  if (floor !== null) to.y = floor + EYE;
+  const blocked = (p: THREE.Vector3) => insideSolid(p) || nearFigure(p);
+  if (!blocked(to) || blocked(camera.position)) camera.position.copy(to);
+}
+/** Whether a point is within arm's reach of a waiting figure (where it stands on its platform). */
+const figurePoint = new THREE.Vector3();
+function nearFigure(p: THREE.Vector3): boolean {
+  return stations.some((st) => st.group.visible && st.figure.getWorldPosition(figurePoint) && Math.hypot(p.x - figurePoint.x, p.z - figurePoint.z) < 0.6);
+}
+/** Its field of view, narrowed or widened by scrolling or +/− (back to the usual on leaving). */
+let walkFov = BASE_FOV;
+/** Places the camera for standing on the platform, starting from how it faces on arriving. */
+export function walkView(dt: number): void {
+  // (near plane close in, as in the driver's view: the train stands just beside the platform)
+  setCameraNear(0.25);
+  if (!walk.on) {
+    const d = camera.getWorldDirection(new THREE.Vector3());
+    Object.assign(walk, { yaw: Math.atan2(d.z, d.x), pitch: Math.asin(THREE.MathUtils.clamp(d.y, -1, 1)), on: true });
+  }
+  const move = { ahead: 0, side: 0, turn: 0, tilt: 0, zoom: 0 };
+  // (←/→ turn here, A/D still step sideways)
+  for (const [code, [k, sign]] of held) {
+    if (code === 'ArrowLeft' || code === 'ArrowRight') move.turn -= sign;
+    else if (k in move) move[k as keyof typeof move] += sign;
+  }
+  const rate = dt * speed;
+  turnWalk(-move.turn * 1.2 * rate, -move.tilt * 0.8 * rate);
+  stepWalk(move.ahead * walkPace() * dt, move.side * walkPace() * dt);
+  walkFov = THREE.MathUtils.clamp(walkFov * Math.exp(move.zoom * 1.5 * rate), DRIVER_FOV[0], DRIVER_FOV[1]);
+  useFov(walkFov);
+  const d = new THREE.Vector3(Math.cos(walk.pitch) * Math.cos(walk.yaw), Math.sin(walk.pitch), Math.cos(walk.pitch) * Math.sin(walk.yaw));
+  // (the focus a little ahead, for the flight back out when the train leaves)
+  controls.target.copy(camera.position).addScaledVector(d, 10);
+  camera.lookAt(controls.target);
+}
+/** No longer standing on the platform: next time, start from however the camera then faces. */
+export function leaveWalk(): void {
+  if (!walk.on) return;
+  walk.on = false;
+  walkFov = BASE_FOV;
+  setCameraNear(CAMERA_NEAR);
+}
+
 export function driverView(dt: number): void {
-  const front = train.cars[0];
+  // (driven from the back: the last car's back, its frame turned round)
+  const back = trainReversed();
+  const front = back ? train.cars.at(-1) : train.cars[0];
   if (!front) return;
   const out = state.winner && !state.run && !leanBackThen;
+  const leanWas = driverLean;
   driverLean = THREE.MathUtils.clamp(driverLean + (out ? dt : -dt) / DRIVER_LEAN_TIME, 0, 1);
+  // (leaning back in, the look comes round with the head: straight ahead once facing forwards)
+  if (driverLean < leanWas) {
+    const k = driverLean / leanWas;
+    Object.assign(look, { yaw: look.yaw * k, pitch: look.pitch * k });
+  }
   if (leanBackThen && driverLean === 0) {
     const then = leanBackThen;
     leanBackThen = null;
     then();
   }
   const k = easeInOut(driverLean);
+  const frame = back ? front.obj.matrixWorld.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI)) : front.obj.matrixWorld;
+  // (the platform's side: towards the ring's middle on the train's track, away from it on the
+  // outer one; from whichever cab is driven, so changing direction at a station leans out of the
+  // other cab on the same side as the platform)
+  {
+    const at = new THREE.Vector3().setFromMatrixPosition(frame);
+    const side = new THREE.Vector3(0, 0, 1).transformDirection(frame);
+    const inward = -(at.x * side.x + at.z * side.z);
+    const onOuter = Math.hypot(at.x, at.z) > state.radius + TRACK_SPACING / 2;
+    leanSide = Math.sign(inward) * (onOuter ? -1 : 1) || 1;
+  }
   // Near plane close in, so a steam cab's boiler and the train's side beside a leaning head aren't sliced
   setCameraNear(0.25);
-  // Leaning out (platforms are on the train's right): the head swings out on a circle facing
+  // Leaning out (on the platform's side, leanSide): the head swings out on a circle facing
   // sideways, so it rounds the cab's corner rather than passing through its wall, then turns
   // on the spot to look back. The downward tilt blends over the whole move.
-  const { x0, z0, r, eye } = driverPose();
+  const { x0, z0, r, eye } = back && front.localBox ? { ...driverPose(), x0: driverPose().x0 - consist.leadLength / 2 - front.localBox.min.x } : driverPose();
   const swing = (Math.PI / 2) * Math.min(1, k / 0.5);
-  const pos = new THREE.Vector3(x0 - r + r * Math.cos(swing), eye, z0 + r * Math.sin(swing));
-  const yaw1 = Math.atan2(1.2 - 0.35, -25); // looking back, angled a little out over the platform
-  const yaw = k <= 0.5 ? swing : THREE.MathUtils.lerp(Math.PI / 2, yaw1, (k - 0.5) / 0.5);
+  const pos = new THREE.Vector3(x0 - r + r * Math.cos(swing), eye, leanSide * (z0 + r * Math.sin(swing)));
+  const yaw = leanSide * (k <= 0.5 ? swing : THREE.MathUtils.lerp(Math.PI / 2, LEAN_BACK_YAW, (k - 0.5) / 0.5));
   const pitch = THREE.MathUtils.lerp(Math.atan2(-1.2, 30), Math.atan2(-1.0, 25), k);
-  const look = pos.clone().add(new THREE.Vector3(Math.cos(pitch) * Math.cos(yaw), Math.sin(pitch), Math.cos(pitch) * Math.sin(yaw)).multiplyScalar(10));
-  camera.position.copy(pos).applyMatrix4(front.obj.matrixWorld);
-  camera.lookAt(look.applyMatrix4(front.obj.matrixWorld));
+  for (const code of lookHeld) lookBy(LOOK_KEYS[code][0] * 1.2 * dt, LOOK_KEYS[code][1] * 1.2 * dt);
+  lookBy(0, 0); // (kept in range as the head leans out or back)
+  useFov(driverFov);
+  const [yawL, pitchL] = [yaw + look.yaw, pitch + look.pitch];
+  const lookAt = pos.clone().add(new THREE.Vector3(Math.cos(pitchL) * Math.cos(yawL), Math.sin(pitchL), Math.cos(pitchL) * Math.sin(yawL)).multiplyScalar(10));
+  camera.position.copy(pos).applyMatrix4(frame);
+  camera.lookAt(lookAt.applyMatrix4(frame));
 }
 
 /** The fog's distances for the current ring, before allowing for how far back the camera is. */
@@ -568,16 +750,23 @@ export function updateFog(): void {
 }
 
 addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
+  camera.aspect = viewWidth() / innerHeight;
   centreOnSafeArea();
-  renderer.setSize(innerWidth, innerHeight);
+  renderer.setSize(viewWidth(), innerHeight);
   if (!userMovedCamera && !inStationView) frameCamera();
 }, { signal: moduleListeners.signal });
 
 export function resetCamera(): void {
   flight = null;
   userMovedCamera = false;
-  if (state.winner && !state.run) {
+  if (walking() && state.winner) {
+    // Standing on the platform: back where the platform view stood, facing as it did
+    const view = platformView(state.winner);
+    camera.position.copy(view.pos);
+    controls.target.copy(view.target);
+    camera.lookAt(view.target);
+    leaveWalk(); // (walking starts again from this facing)
+  } else if (state.winner && !state.run) {
     // Someone is picked and the train is standing at their station: centre on it
     inStationView = true;
     const view = stationView(state.winner);

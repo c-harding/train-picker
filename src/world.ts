@@ -5,16 +5,22 @@ import { disposeTree, indexedGeo, mat, TAU } from './util';
 import { homeName } from './names';
 import { consist } from './trains/consist';
 import { state } from './state';
-import { bladeLength, CLEARANCE, CROSSOVER_RADIUS, crossoverAt, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, startS, STATION_HALF, TAPER, taperedClearance, tangentYaw } from './layout';
+import { bladeLength, CLEARANCE, CROSSOVER_RADIUS, crossoverAt, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, startS, STATION_HALF, TAPER, taperedClearance, tangentYaw, TUNNEL_BEND } from './layout';
 import { camera, groundMat, scene, sun } from './scene';
 import { resetCamera, setFitPoints, setFogBase, setGroundHeight, setTreeGrid, updateFog } from './camera';
 import { showWeather } from './weather';
 import { DEBUG } from './debug';
 import { makeForest, setForestLeafTiles, WORLD_SCALE } from './forest';
 import { addOuterRingPlatform, addRingPlatform, addStraightPlatform, BOARD, buildingHalfAngle, FIGURE_FROM_BACK, figureDoor, HOME_COLOR, makeStation, refreshStations, setHomePlatform, setHomeStation, setSignScale, setStations, showHomeStation, signCentreY, signHeight, STATION_COLORS, stations } from './stations';
-import { buildCatenary, buildJunction, buildRedRails, buildSleepers, buildThirdRail, buildTunnelTrack, type CentreLine, crossoverZ, type Link, type LinkEnd } from './track';
+import { buildNetwork, layAt, layRoute, posAt, route } from './network';
+import { alignSwitches, layoutRebuilt } from './drive';
+import { buildCatenary, buildJunction, restoreSwitchPicks, switchPicks, buildRedRails, buildSleepers, buildThirdRail, buildTunnelTrack, type CentreLine, crossoverZ, type Link, type LinkEnd } from './track';
 
 let world: THREE.Group | null = null;
+/** Marks track (rails, sleepers, the third rail) to be walked over as if not there: the ballast or ground beneath is underfoot. */
+const track = <T extends THREE.Object3D>(o: T): T => ((o.userData.walkThrough = true), o);
+/** How far the train's front car was ahead of its middle when the world was last built. */
+let builtLeadAhead = 0;
 
 /** The bed's reach either side of the lead-in at x, between the tunnel's curve (x = leadStart) and the ring's (x = 0). */
 function leadReach(x: number, leadStart: number): { inner: number; outer: number } {
@@ -44,6 +50,11 @@ function leadBallastGeometry(R: number, leadStart: number, homeEnds: number[], h
 }
 
 export function buildWorld(): void {
+  // (where the train's middle is, read against the layout as it was built: rebuilt, it goes back
+  // there, whatever the train now; the switches stay as they were set)
+  const trainMid = state.s - builtLeadAhead;
+  if (route) state.pos = posAt(trainMid);
+  const picks = switchPicks();
   if (world) {
     scene.remove(world);
     disposeTree(world);
@@ -81,13 +92,12 @@ export function buildWorld(): void {
   setTunnelMouthX(terrain.portalX);
   setTunnelCurveX(terrain.curveStartX);
   // Branch landmarks (train midpoint): end of the tunnel bore, tunnel mouth, home station, the points
-  setBranchMarks([terrain.curveStartX - (Math.PI / 2) * R, terrain.portalX, homeX, 0]);
-  state.s = posToS(state.pos); // the layout may have changed size: place the train from its position
+  setBranchMarks([terrain.curveStartX - TUNNEL_BEND * R, terrain.portalX, homeX, 0]);
   setGroundHeight(terrain.height, terrain.rise);
   const leadStart = terrain.curveStartX; // straight ends behind the portal wall; then the tunnel curve
   const R2 = R + TRACK_SPACING; // a second track's radius, outside the train's
-  world.add(buildTunnelTrack(R, leadStart, [R - CLEARANCE.inner, R2 + CLEARANCE.outer]));
-  if (TRACKS === 2) world.add(buildTunnelTrack(R2, leadStart, null));
+  world.add(track(buildTunnelTrack(R, leadStart, [R - CLEARANCE.inner, R2 + CLEARANCE.outer])));
+  if (TRACKS === 2) world.add(track(buildTunnelTrack(R2, leadStart, null)));
   // The home platform's edge: the bed's reach along its whole length (wider only where the
   // lead-in widens towards a curve)
   const homeEnds = [homeX - STATION_HALF(), homeX + STATION_HALF()];
@@ -134,9 +144,21 @@ export function buildWorld(): void {
     ? [{ ...crossover, z: (x) => crossoverZ(R, TRACK_SPACING, crossover.from, crossover.to, x), spans: [[crossover.from, crossover.from + bladeLength(CROSSOVER_RADIUS)], [crossover.to - bladeLength(CROSSOVER_RADIUS), crossover.to]], ends: ['lead1', 'lead2'] }]
     : [...(slip ? [slipLink(slip, ['lead1', 'ring2'])] : []), ...(slip2 ? [slipLink(slip2, ['ring2', 'lead1']), mirrorLink(slip2)] : [])];
   const sleepers = buildSleepers(R, leadStart, two ? { R2, links } : null);
-  world.add(sleepers.mesh);
-  world.add(buildJunction(R, leadStart, two ? { R2, crossover, slip, slip2 } : null, sleepers.yawAt));
-  if (DEBUG.has('red-rail')) world.add(buildRedRails(R, leadStart, two ? { R2, links } : null));
+  world.add(track(sleepers.mesh));
+  world.add(track(buildJunction(R, leadStart, two ? { R2, crossover, slip, slip2 } : null, sleepers.yawAt)));
+  restoreSwitchPicks(picks);
+  layRoute(buildNetwork(R, leadStart, n, two ? { R2, slip, slip2, crossover } : null));
+  const laid = layAt(state.pos, trainMid);
+  if (laid !== null) state.s = laid + consist.leadAhead;
+  else {
+    // (on a piece this layout lacks: back at the home station on the usual path)
+    layoutRebuilt();
+    state.pos = { on: 'lead', track: 1, b: 0, rev: false };
+    state.s = posToS(state.pos);
+  }
+  alignSwitches();
+  builtLeadAhead = consist.leadAhead;
+  if (DEBUG.has('red-rail')) world.add(track(buildRedRails(R, leadStart, two ? { R2, links } : null)));
 
   // Home station: on the far side of the lead-in, platform facing the track
   const home = makeStation(homeName(), HOME_COLOR, 1);
@@ -217,9 +239,9 @@ export function buildWorld(): void {
     // Each track's rail on the side away from its platforms: with one track outside the ring
     // and inside the lead-in (the home platform beyond it); with two, both between the tracks
     if (two) {
-      world.add(buildThirdRail(R, leadStart, 1, -1, lines, homeX));
-      world.add(buildThirdRail(R2, leadStart, -1, 1, lines, homeX));
-    } else world.add(buildThirdRail(R, leadStart, 1, 1, lines, homeX));
+      world.add(track(buildThirdRail(R, leadStart, 1, -1, lines, homeX)));
+      world.add(track(buildThirdRail(R2, leadStart, -1, 1, lines, homeX)));
+    } else world.add(track(buildThirdRail(R, leadStart, 1, 1, lines, homeX)));
   }
 
   // Fit the shadow camera to the layout (the lead-in sticks out to the left)
