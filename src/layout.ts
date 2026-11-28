@@ -3,9 +3,10 @@ import { mod, TAU } from './util';
 import { consist } from './trains/consist';
 import { CARRIAGE_GAP, TRAIN_WIDTH } from './trains/kit/parts';
 import { carriageAxles } from './trains/kit/carriage';
-import { bogieInset } from './trains/kit/units';
+import { bogieInset, UNIT_GAP } from './trains/kit/units';
 import { FLANGEWAY, RAIL_W, TUNNEL_BEND, WALL_DEPTH } from './railway';
 import { state, type Station, type TrainPos } from './state';
+import { apothem, loopLength, loopParts, loopPoint, loopShape, setLoop, STRAIGHT_STATIONS } from './loop';
 
 /**
  * How far the gravel bed reaches from the track's centre line (the platform edges stand at
@@ -14,11 +15,6 @@ import { state, type Station, type TrainPos } from './state';
  * swing outside it (outer). Set by setTrackClearance for the active ring.
  */
 export const CLEARANCE = { inner: 1.743, outer: 1.743, straight: 1.743 };
-/**
- * Length over which the bed narrows from a curve's clearance to the straight's: the longest
- * vehicle, so one partly on the curve still stands over the bed (set by setTrackClearance).
- */
-export let TAPER = 20;
 /** Number of tracks (?tracks=2): a second track runs outside the train's, all the way round and into the tunnel. */
 export const TRACKS = new URLSearchParams(location.search).get('tracks') === '2' ? 2 : 1;
 /** Free space left between the bodies of two trains passing on neighbouring tracks. */
@@ -29,17 +25,16 @@ const BODY_GAP = 1.0;
  * (4.0 m for 3 m wide trains on straight track, as on German main lines). Set by setTrackClearance.
  */
 export let TRACK_SPACING = 0;
-/** The bed's reach either side of the track (inner: towards the curve's centre) at `d` metres along the straight from a curve. */
-export function taperedClearance(d: number): { inner: number; outer: number } {
-  const k = Math.max(0, 1 - d / TAPER);
-  const { inner, outer, straight } = CLEARANCE;
-  return { inner: straight + (inner - straight) * k, outer: straight + (outer - straight) * k };
-}
 
 /** Set by buildWorld: the train's resting spot at the home station, and the tunnel mouth. */
 export let homeStartS = 0;
 export function setHomeStartS(v: typeof homeStartS): void {
   homeStartS = v;
+}
+/** The hill, portal and bore (set by buildWorld): what hides a train inside the tunnel. */
+export let tunnelOccluder: THREE.Object3D | null = null;
+export function setTunnelOccluder(v: typeof tunnelOccluder): void {
+  tunnelOccluder = v;
 }
 export let tunnelMouthX = -Infinity;
 export function setTunnelMouthX(v: typeof tunnelMouthX): void {
@@ -48,8 +43,9 @@ export function setTunnelMouthX(v: typeof tunnelMouthX): void {
 export { TUNNEL_BEND } from './railway';
 /** The tunnel bore's inner and outer walls' radii round its bend: the bed's reach beyond the tracks either side of the train's ring. */
 export function boreRadii(): { inner: number; outer: number } {
-  const c = Math.max(CLEARANCE.inner, CLEARANCE.outer);
-  return { inner: state.radius - c, outer: state.radius + (TRACKS === 2 ? TRACK_SPACING : 0) + c };
+  const [r, r2] = [state.radius, state.radius + (TRACKS === 2 ? TRACK_SPACING : 0)];
+  const c = Math.max(runOffReach(r)(-Infinity).inner, runOffReach(r2)(-Infinity).outer);
+  return { inner: r - c, outer: r2 + c };
 }
 /**
  * How far round the tunnel's bend (an angle) a sight line from outside can reach, looking
@@ -67,7 +63,7 @@ export function setTunnelCurveX(v: typeof tunnelCurveX): void {
   tunnelCurveX = v;
 }
 
-export const circumference = () => TAU * state.radius;
+export const circumference = () => loopLength();
 /** Branch landmarks as track distances of the train's midpoint, for b = −2, −1, 0, 1 (set by buildWorld). */
 let branchMarks = [-60, -40, -20, 0];
 export function setBranchMarks(v: typeof branchMarks): void {
@@ -87,54 +83,61 @@ export function leadAt(d: number, m = leadMarks()): number {
   while (k < 2 && d > m[k + 1]) k++;
   return k - 2 + (d - m[k]) / (m[k + 1] - m[k]);
 }
-/** The angle between neighbouring stations round the ring: n of them and the points share it evenly. */
-const slotAngle = (n = state.names.length) => TAU / (n + 1);
-/** Ring position (see TrainPos) of a ring angle, with n stations. */
-export const ringAt = (a: number, n = state.names.length) => mod(a - JOIN_ANGLE, TAU) / slotAngle(n);
+/** Ring positions' marks as distances round the loop: the points, each station, and the points again (set by ringLayout). */
+let ringMarks = [0, 1];
+/** Ring position (see TrainPos) of a distance round the loop: k at the k-th mark, in proportion between. */
+export function ringAt(d: number): number {
+  const m = ringMarks;
+  const w = mod(d, m.at(-1)!);
+  let k = 0;
+  while (k < m.length - 2 && w >= m[k + 1]) k++;
+  return k + (w - m[k]) / (m[k + 1] - m[k]);
+}
 /**
- * Ring angle of a ring position recorded with n stations, for the stations there are now: up to the
- * last station both have, the same; past it, on to the points, stretched or squeezed to fit (never
- * past the points).
+ * Distance round the loop of a ring position recorded with n stations, for the stations there are
+ * now: up to the last station both have, the same; past it, on to the points, stretched or squeezed
+ * to fit (never past the points).
  */
-export function ringAngle(at: number, n: number): number {
-  const now = state.names.length;
+export function ringDist(at: number, n: number): number {
+  const now = ringMarks.length - 2;
   const m = Math.min(n, now);
-  return JOIN_ANGLE + (at <= m ? at : m + ((at - m) * (now + 1 - m)) / (n + 1 - m)) * slotAngle(now);
+  const a = at <= m ? at : m + ((at - m) * (now + 1 - m)) / (n + 1 - m);
+  const k = THREE.MathUtils.clamp(Math.floor(a), 0, now);
+  return ringMarks[k] + (ringMarks[k + 1] - ringMarks[k]) * (a - k);
 }
 /** A station's ring position: k, the k-th. */
-export const stationAt = (st: Station) => Math.round(ringAt(st.angle));
+export const stationAt = (st: Station) => Math.round(ringAt(st.d));
 
 /** On the usual path (the train's lead-in, then its ring): the track distance of the lead vehicle's centre for a position there. */
 export function posToS(p: TrainPos): number {
-  const mid = p.on === 'ring' ? state.radius * (ringAngle(p.at, p.n) - JOIN_ANGLE) : p.on === 'lead' ? leadDist(p.b) : 0;
+  const mid = p.on === 'ring' ? ringDist(p.at, p.n) : p.on === 'lead' ? leadDist(p.b) : 0;
   return mid + consist.leadAhead;
 }
 /** On the usual path: the position for a track distance of the lead vehicle's centre. */
 export function sToPos(s: number): TrainPos {
   const mid = s - consist.leadAhead;
-  if (mid >= 0) return { on: 'ring', track: 1, at: ringAt(JOIN_ANGLE + mid / state.radius), n: state.names.length, rev: false };
+  if (mid >= 0) return { on: 'ring', track: 1, at: ringAt(mid), n: state.names.length, rev: false };
   return { on: 'lead', track: 1, b: leadAt(mid), rev: false };
 }
 /**
  * Where the train waits before its first run: alongside the home station, which sits a
  * train length back from the junction and clear, from the camera, of the ring stations behind.
  */
-export function startS(R: number, stationS: number[]): number {
-  // (two tracks: clear of the crossover, which is longer than that gap, or of the slip, which starts further back)
-  const crossover = crossoverAt(R);
-  let rightFoot = crossover ? crossover.from - SLEEPER_PITCH - JUNCTION_MARGIN : Math.min(junctionZoneStart(R), slipAt(R)?.from ?? 0) - SLEEPER_PITCH - consist.length;
+export function startS(stationS: number[]): number {
+  // (two tracks: clear of the crossover, which is longer than that gap, or of the slip, which starts
+  // further back; the junction's curve behind the points is the loop's corner)
+  const r = loopShape().corner;
+  const crossover = crossoverAt(r);
+  let rightFoot = crossover ? crossover.from - SLEEPER_PITCH - JUNCTION_MARGIN : Math.min(junctionZoneStart(r), slipAt(r)?.from ?? 0) - SLEEPER_PITCH - consist.length;
   for (const sc of stationS) {
-    const a = JOIN_ANGLE + sc / R;
-    if (Math.sin(a) > -0.7) continue; // only stations on the back of the ring
-    const minX = Math.min(R * Math.cos(a - STATION_HALF() / R), R * Math.cos(a + STATION_HALF() / R));
+    if (Math.cos(loopPoint(sc).psi) < 0.7) continue; // only stations on the back of the loop
+    const minX = Math.min(loopPoint(sc - STATION_HALF()).x, loopPoint(sc + STATION_HALF()).x);
     rightFoot = Math.min(rightFoot, minX - 3.075);
   }
   return rightFoot - STATION_HALF() + consist.leadAhead;
 }
 /** Ring angle of the junction with the lead-in (the point furthest from the camera). */
 export const JOIN_ANGLE = -Math.PI / 2;
-/** Track distance (on the ring) of a given ring angle. */
-export const ringS = (angle: number) => mod(state.radius * (angle - JOIN_ANGLE), circumference());
 
 /** Replaces the layout's track (the fleet page lays its trains on a straight line). */
 let trackOverride: ((s: number) => { x: number; z: number; yaw: number }) | null = null;
@@ -160,8 +163,8 @@ export function trackPose(s: number): { x: number; z: number; yaw: number } {
     return { x: tunnelCurveX + R * Math.cos(phi), z: R * Math.sin(phi), yaw: tangentYaw(phi) };
   }
   if (s < 0) return { x: s, z: -R, yaw: 0 }; // straight, heading +X
-  const a = JOIN_ANGLE + s / R;
-  return { x: R * Math.cos(a), z: R * Math.sin(a), yaw: tangentYaw(a) };
+  const q = loopPoint(s);
+  return { x: q.x, z: q.z, yaw: -q.psi };
 }
 
 /** Rotation that points an object's local +X along the track tangent at angle a. */
@@ -203,7 +206,8 @@ const junctionBack = (R: number) => R * Math.asin(-junctionZoneStart(R) / R) + S
  */
 const MIN_RING_RADIUS = () => {
   const swingRadius = (halfW: number, centreDist: number, gap: number) => (halfW * centreDist) / (gap - 0.1);
-  if (consist.unit) return Math.max(18.45, swingRadius(consist.leadWidth / 2, Math.max(...[...consist.unitCars, ...consist.coaches].map((c) => c.len)), 0.6)); // bodies 0.6 m apart at the joints
+  // (a unit's bodies as far apart at the joints as its type has them: within a unit, and between units)
+  if (consist.unit) return Math.max(18.45, swingRadius(consist.leadWidth / 2, Math.max(...[...consist.unitCars, ...consist.coaches].map((c) => c.len)), Math.min(consist.dim.jointGap, consist.unit.unitGap ?? UNIT_GAP)));
   let r = Math.max(18.45, swingRadius(Math.max(consist.leadWidth, TRAIN_WIDTH) / 2, consist.leadLength / 2 + consist.leadGap + consist.carriageLen / 2, consist.leadGap));
   if (consist.carriageCount > 1) r = Math.max(r, swingRadius(TRAIN_WIDTH / 2, consist.carriageLen + CARRIAGE_GAP, CARRIAGE_GAP));
   return r;
@@ -236,7 +240,7 @@ function slipsRing(R: number): number {
 }
 
 /** Room left between a vehicle's body and the edge of the bed. */
-const CLEARANCE_MARGIN = 0.15;
+export const CLEARANCE_MARGIN = 0.15;
 
 /** A vehicle seen from above: body length, its pivots' distances ahead of and behind its centre, and body width. */
 interface Footprint {
@@ -246,7 +250,7 @@ interface Footprint {
   width: number;
 }
 /** The train's vehicles from above, from the consist (the world is built before the train). */
-function footprints(): Footprint[] {
+export function footprints(): Footprint[] {
   const coachType = consist.type.coaches;
   const coach = (len: number): Footprint => {
     const axles = carriageAxles(len).xs;
@@ -263,6 +267,53 @@ function footprints(): Footprint[] {
 }
 
 /**
+ * The train's bodies in pieces, as far as they can stand out: each body's middle, between its
+ * pivots (it sags inside a curve: set by the pivots' spacing and the width), and its ends beyond
+ * them (they swing outside: set by the spacing, how far the end reaches past its pivot, and the
+ * width); a body is the sum of its pieces, so reaches as far as the furthest of them. A piece is
+ * left out where another always covers it: a middle by a wider one between pivots as far apart, an
+ * end by one at least as long and as wide off pivots as far apart. (Every body runs both ways, so
+ * front and back ends are alike. Pivots spaced differently don't cover each other: further apart
+ * sag further, nearer leave longer ends to swing.)
+ */
+interface OutlinePiece {
+  /** The pivots' spacing. */
+  spacing: number;
+  /** 0: the middle, between them; else an end, reaching this far past the pivot ahead. */
+  end: number;
+  width: number;
+}
+export function outlinePieces(): OutlinePiece[] {
+  const middles = new Map<string, OutlinePiece>();
+  const ends: OutlinePiece[] = [];
+  for (const { len, front, back, width } of footprints()) {
+    const spacing = front + back;
+    const key = spacing.toFixed(6);
+    if ((middles.get(key)?.width ?? -1) < width) middles.set(key, { spacing, end: 0, width });
+    for (const end of [len / 2 - front, len / 2 - back]) if (end > 1e-6) ends.push({ spacing, end, width });
+  }
+  const covers = (b: OutlinePiece, a: OutlinePiece) => Math.abs(a.spacing - b.spacing) < 1e-6 && b.end >= a.end && b.width >= a.width;
+  // (of ends covering each other both ways, identical, the first stays)
+  return [...middles.values(), ...ends.filter((a, i) => !ends.some((b, j) => j !== i && covers(b, a) && (!covers(a, b) || j < i)))];
+}
+/**
+ * A piece's side (+1: to the left going ahead, −1: right), at most `step` apart along it, for its
+ * pivots at a (behind) and b (ahead): visit(x, z) at each point, in order along it.
+ */
+export function pieceSide(piece: OutlinePiece, a: [number, number], b: [number, number], side: 1 | -1, step: number, visit: (x: number, z: number) => void): void {
+  const chord = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (chord < 1e-9) return;
+  const [ux, uz] = [(b[0] - a[0]) / chord, (b[1] - a[1]) / chord];
+  const [t0, t1] = piece.end ? [chord, chord + piece.end] : [0, chord];
+  const n = Math.max(1, Math.ceil((t1 - t0) / step));
+  const w = (side * piece.width) / 2;
+  for (let i = 0; i <= n; i++) {
+    const t = t0 + ((t1 - t0) * i) / n;
+    visit(a[0] + ux * t - uz * w, a[1] + uz * t + ux * w);
+  }
+}
+
+/**
  * The bed's reach (CLEARANCE) for a ring of radius R. A vehicle's body is a chord between its
  * pivots on the curve, so a point x along it (pivots at +front and −back) lies
  * (front − x)(x + back) / 2R inside the track: most at the middle between the pivots, and
@@ -272,22 +323,92 @@ function clearanceFor(R: number) {
   let inner = 0;
   let outer = 0;
   let straight = 0;
-  let taper = 0;
   for (const { len, front, back, width } of footprints()) {
     const end = len / 2;
     straight = Math.max(straight, width / 2);
     inner = Math.max(inner, width / 2 + ((front + back) / 2) ** 2 / (2 * R));
     outer = Math.max(outer, width / 2 + Math.max(0, (end - front) * (end + back), (end - back) * (end + front)) / (2 * R));
-    taper = Math.max(taper, len);
   }
   const reach = { inner: inner + CLEARANCE_MARGIN, outer: outer + CLEARANCE_MARGIN, straight: straight + CLEARANCE_MARGIN };
   const least = outer + inner + BODY_GAP;
-  return { reach, taper, least, spacing: TRACKS === 2 ? slipSpacing(R, least) : 0 };
+  return { reach, least, spacing: TRACKS === 2 ? slipSpacing(R, least) : 0 };
 }
+/**
+ * The bed's reach either side of a track (inner: towards the curve's centre, both with the margin)
+ * where it runs off a curve of radius r onto a straight, at u along the track from the curve's end
+ * (negative: still on the curve, |u| short of its end; −Infinity: deep in it): as far as any
+ * vehicle's body reaches there, running through either way, each a chord between its pivots. Off
+ * the curve a body still angled from it sags inwards between its pivots and swings out beyond
+ * them, less and less the further it is along the straight: a longest vehicle on, the straight's.
+ */
+export function runOffReach(r: number): (u: number) => { inner: number; outer: number } {
+  const table = remember(`run off ${r}`, () => {
+    const STEP = 0.25;
+    const pieces = outlinePieces();
+    const longest = Math.max(...pieces.map((q) => q.spacing + q.end));
+    const n = Math.ceil(longest / STEP);
+    const inner = new Array<number>(2 * n + 1).fill(0);
+    const outer = new Array<number>(2 * n + 1).fill(0);
+    // (the track: the curve, its centre at (0, r), up to its end at the origin, then the straight along x)
+    const at = (s: number): [number, number] => (s >= 0 ? [s, 0] : [r * Math.sin(s / r), r * (1 - Math.cos(s / r))]);
+    /** A point of a body: where along the track it's level with, and how far in from it. */
+    const visit = (x: number, z: number) => {
+      const [along, inward] = x >= 0 ? [x, z] : [r * Math.atan2(x, r - z), r - Math.hypot(x, z - r)];
+      const k = THREE.MathUtils.clamp(Math.round(along / STEP), -n, n) + n;
+      inner[k] = Math.max(inner[k], inward);
+      outer[k] = Math.max(outer[k], -inward);
+    };
+    for (const piece of pieces)
+      // (a middle is the same either way; an end, ahead going either way)
+      for (const dir of piece.end ? [1, -1] : [1])
+        for (let mid = -2 * longest; mid <= 2 * longest; mid += STEP / 2) {
+          const [a, b] = [at(mid - (dir * piece.spacing) / 2), at(mid + (dir * piece.spacing) / 2)];
+          for (const side of [1, -1] as const) pieceSide(piece, a, b, side, STEP / 2, visit);
+        }
+    const straight = Math.max(...pieces.map((q) => q.width / 2));
+    return { STEP, n, inner: inner.map((v) => Math.max(v, straight) + CLEARANCE_MARGIN), outer: outer.map((v) => Math.max(v, straight) + CLEARANCE_MARGIN) };
+  });
+  return (u) => {
+    const { STEP, n, inner, outer } = table;
+    const f = THREE.MathUtils.clamp(u / STEP, -n, n) + n;
+    const [k, w] = [Math.min(Math.floor(f), 2 * n - 1), f - Math.min(Math.floor(f), 2 * n - 1)];
+    return { inner: inner[k] + (inner[k + 1] - inner[k]) * w, outer: outer[k] + (outer[k + 1] - outer[k]) * w };
+  };
+}
+
+/**
+ * The bed's reach round the loop level with d: inside the train's track, and outside the outer one
+ * (the train's, with one track): as far as runOffReach has it for the corners either side.
+ */
+export function loopReach(d: number): { inner: number; outer: number } {
+  const L = loopLength();
+  let [inner, outer] = [0, 0];
+  for (const c of loopParts(0, L).filter((p) => p.r)) {
+    // (how far outside this corner: negative inside it, as far as its nearer end; a whole circle has none)
+    const [w, len] = [mod(d - c.d0, L), c.d1 - c.d0];
+    const u = len >= L - 1e-9 ? -Infinity : w <= len ? -Math.min(w, len - w) : Math.min(w - len, L - w);
+    inner = Math.max(inner, runOffReach(c.r)(u).inner);
+    outer = Math.max(outer, runOffReach(c.r + TRACK_SPACING)(u).outer);
+  }
+  return { inner, outer };
+}
+/** (two tracks) A loop station's platform outside the outer track: its front edge from that track. */
+export let OUTER_PLATFORM_EDGE = CLEARANCE.outer;
+/**
+ * The loop stations' platforms where the bed is widest level with any station's middle: their
+ * front edges there, inside the train's track and outside the outer one, and their back edges a
+ * platform's depth further (each front edge follows the bed's, set back where it widens near a curve).
+ */
+export function setPlatformEdges(stationS: number[]): void {
+  const reach = stationS.map(loopReach);
+  PLATFORM_OUTER = Math.max(...reach.map((c) => c.inner));
+  PLATFORM_INNER = PLATFORM_OUTER + PLATFORM_DEPTH;
+  OUTER_PLATFORM_EDGE = Math.max(...reach.map((c) => c.outer));
+}
+
 export function setTrackClearance(R: number): void {
   const c = clearanceFor(R);
   Object.assign(CLEARANCE, c.reach);
-  TAPER = c.taper;
   TRACK_SPACING = c.spacing;
   PLATFORM_OUTER = CLEARANCE.inner;
   PLATFORM_INNER = CLEARANCE.inner + PLATFORM_DEPTH;
@@ -308,6 +429,11 @@ interface RingLayout {
  * points stay clear of the junction.
  */
 export function ringLayout(n: number): RingLayout {
+  const layout = STRAIGHT_STATIONS ? polygonLayout(n) : circleLayout(n);
+  ringMarks = [0, ...layout.stationS, loopLength()];
+  return layout;
+}
+function circleLayout(n: number): RingLayout {
   const slot = TAU / (n + 1); // angle between neighbouring stations (and either side of the points)
   let R = MIN_RING_RADIUS();
   for (let i = 0; i < 20; i++) {
@@ -321,10 +447,34 @@ export function ringLayout(n: number): RingLayout {
     );
   }
   const stationS = Array.from({ length: n }, (_, i) => (i + 1) * slot * R);
+  setLoop({ sides: 1, straight: 0, corner: R });
   return { R, stationS };
 }
 
+/**
+ * Straight stations: a rounded polygon, each station on a straight of its own, centred, and the
+ * points (with two tracks and the double crossover ahead of them) on another; every corner as tight
+ * as the train can run. Every straight is as long as the longest needs: a station, or the double
+ * crossover. With one track and two or more stations there's no straight for the points: their toe
+ * is at the start of the first station's, longer by the room they need before its ramp.
+ */
+function polygonLayout(n: number): RingLayout {
+  const r = MIN_RING_RADIUS();
+  const ownStraight = TRACKS === 2 || n === 1;
+  const sides = ownStraight ? n + 1 : n;
+  const spare = ownStraight ? 0 : JUNCTION_END + JUNCTION_MARGIN;
+  const straight = Math.max(2 * STATION_HALF() + spare, TRACKS === 2 ? scissorsLength(clearanceFor(r).spacing, r) : 0);
+  setLoop({ sides, straight, corner: r });
+  const pitch = straight + (r * TAU) / sides;
+  const stationS = Array.from({ length: n }, (_, i) => (i + (ownStraight ? 1 : 0)) * pitch + spare + (straight - spare) / 2);
+  return { R: apothem(), stationS };
+}
+
 export const RAMP_LEN = 2.665;
+/** The height of the loop's ballast bed's top. */
+export const BED_TOP = 0.041;
+/** The height of the lead-in's ballast bed's top: a touch above the loop's where they overlap. */
+export const LEAD_BED_TOP = 0.062;
 
 // The lead-in meets the ring at a tangent at x = 0, z = -R: that is the toe of
 // the points. Going back from there (x < 0) the ring curves away from the
@@ -353,7 +503,25 @@ export const JUNCTION_END = 0.82;
  * lead-in tracks short of the diamond (see crossoverAt), or a slip from the train's lead-in onto the
  * outer ring through the diamond (see slipAt), where it fits.
  */
-export const JUNCTION_LINK = 'slip' as 'crossover' | 'slip';
+export const JUNCTION_LINK = (STRAIGHT_STATIONS ? 'scissors' : 'slip') as 'crossover' | 'slip' | 'scissors';
+/**
+ * (straight stations, two tracks) Length of the double crossover on the points' straight: each
+ * diagonal two curves of radius r reversing halfway across tracks s apart.
+ */
+export const scissorsLength = (s: number, r: number) => 2 * Math.sqrt(s * r - (s * s) / 4);
+/** The double crossover's diagonals at their gentlest: a standard 1:12 turnout's radius (their middle diamond then still crosses far more steeply than fixed frogs need). */
+const SCISSORS_MAX_RADIUS = 500;
+/**
+ * (straight stations, two tracks) The double crossover: filling the points' straight, its diagonals
+ * as gentle as that allows (no tighter than the corners, no gentler than SCISSORS_MAX_RADIUS).
+ */
+export function scissors(): { length: number; radius: number } | null {
+  if (TRACKS !== 2 || JUNCTION_LINK !== 'scissors') return null;
+  const { straight, corner } = loopShape();
+  const s = TRACK_SPACING;
+  const radius = Math.min(SCISSORS_MAX_RADIUS, Math.max(corner, straight ** 2 / (4 * s) + s / 4));
+  return { length: scissorsLength(s, radius), radius };
+}
 
 const BLADE_LEN = 4.92;
 /**
@@ -373,7 +541,7 @@ const crossoverLength = (s: number) => 2 * Math.sqrt(s * CROSSOVER_RADIUS - (s *
 /** With two tracks and a crossover: x of its toe on the train's track (from there it leaves outwards) and on the outer track. */
 export function crossoverAt(R: number): { from: number; to: number } | null {
   const s = clearanceFor(R).spacing;
-  if (!s || (JUNCTION_LINK !== 'crossover' && slipsRank(slipsAt(R)))) return null; // (where no slip fits, a crossover)
+  if (!s || JUNCTION_LINK === 'scissors' || (JUNCTION_LINK !== 'crossover' && slipsRank(slipsAt(R)))) return null; // (where no slip fits, a crossover)
   const to = junctionZoneStart(R) - SLEEPER_PITCH;
   return { from: to - crossoverLength(s), to };
 }

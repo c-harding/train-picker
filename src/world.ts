@@ -1,30 +1,60 @@
 import * as THREE from 'three';
 import { assignPillColors } from './sign';
 import { makeTerrain } from './terrain';
-import { disposeTree, indexedGeo, mat, TAU } from './util';
+import { disposeTree, indexedGeo, mat } from './util';
 import { homeName } from './names';
 import { consist } from './trains/consist';
 import { state } from './state';
-import { bladeLength, CLEARANCE, CROSSOVER_RADIUS, crossoverAt, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, startS, STATION_HALF, TAPER, taperedClearance, tangentYaw, TUNNEL_BEND } from './layout';
+import { BED_TOP, LEAD_BED_TOP, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, setPlatformEdges, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startS, STATION_HALF, TUNNEL_BEND } from './layout';
 import { camera, groundMat, scene, sun } from './scene';
 import { resetCamera, setFitPoints, setFogBase, setGroundHeight, setTreeGrid, updateFog } from './camera';
 import { showWeather } from './weather';
 import { DEBUG } from './debug';
 import { makeForest, setForestLeafTiles, WORLD_SCALE } from './forest';
-import { addOuterRingPlatform, addRingPlatform, addStraightPlatform, BOARD, buildingHalfAngle, FIGURE_FROM_BACK, figureDoor, HOME_COLOR, makeStation, refreshStations, setHomePlatform, setHomeStation, setSignScale, setStations, showHomeStation, signCentreY, signHeight, STATION_COLORS, stations } from './stations';
-import { buildNetwork, layAt, layRoute, posAt, route } from './network';
+import { addLoopPlatform, addOuterRingPlatform, addRingPlatform, addStraightPlatform, BOARD, buildingFront, FIGURE_FROM_BACK, figureDoor, HOME_COLOR, makeStation, refreshStations, setHomePlatform, setHomeStation, setSignScale, setStations, showHomeStation, signCentreY, signHeight, STATION_COLORS, stations } from './stations';
+import { buildNetwork, junctionPaths, layAt, layRoute, posAt, route } from './network';
+import { junctionBedGeometry } from './bed';
+import { loopBandGeometry, loopLength, loopNearest, loopPoint, loopRadius, loopShape, loopYaw, STRAIGHT_STATIONS } from './loop';
 import { alignSwitches, layoutRebuilt } from './drive';
-import { buildCatenary, buildJunction, restoreSwitchPicks, switchPicks, buildRedRails, buildSleepers, buildThirdRail, buildTunnelTrack, type CentreLine, crossoverZ, type Link, type LinkEnd } from './track';
+import { buildCatenary, buildCentreRail, buildJunction, restoreSwitchPicks, switchPicks, buildRedRails, buildSleepers, buildThirdRail, buildTunnelTrack, type CentreLine, crossoverZ, type Link, type LinkEnd } from './track';
 
 let world: THREE.Group | null = null;
 /** Marks track (rails, sleepers, the third rail) to be walked over as if not there: the ballast or ground beneath is underfoot. */
 const track = <T extends THREE.Object3D>(o: T): T => ((o.userData.walkThrough = true), o);
+/** The track's geometry when the world was last built (see buildWorld's end). */
+let builtTrack = '';
 /** How far the train's front car was ahead of its middle when the world was last built. */
 let builtLeadAhead = 0;
 
-/** The bed's reach either side of the lead-in at x, between the tunnel's curve (x = leadStart) and the ring's (x = 0). */
+/**
+ * The bed's reach either side of the lead-ins at x (inner: towards +z of the train's, outer: beyond
+ * the outer one's), as vehicles running off the tunnel's curve (at x = leadStart) and the ring's
+ * (the circle, ahead of the points at x = 0) reach (see runOffReach); both curves bend towards +z.
+ */
 function leadReach(x: number, leadStart: number): { inner: number; outer: number } {
-  return taperedClearance(Math.max(0, Math.min(-x, x - leadStart)));
+  const [r, r2] = [state.radius, state.radius + TRACK_SPACING];
+  const curves = [(rr: number) => runOffReach(rr)(x - leadStart), ...(STRAIGHT_STATIONS ? [] : [(rr: number) => runOffReach(rr)(-x)])];
+  return { inner: Math.max(...curves.map((c) => c(r).inner)), outer: Math.max(...curves.map((c) => c(r2).outer)) };
+}
+
+/**
+ * (London's tube trains) Their tunnels: just high enough to clear the body (its roof an arch over
+ * its width, from the shoulders) by TUBE_HEADROOM under a semicircular arch as wide as the bed;
+ * with two tracks a bore round each. Other trains: the usual (none).
+ */
+const TUBE_HEADROOM = 0.3;
+function tubeBore(reach: number, two: boolean): { spring: number; twin: number | null } | null {
+  if (consist.powerSupply !== 'fourRail') return null;
+  const D = consist.dim;
+  const hw = D.width / 2;
+  // (the springing that lets the arch clear the body's top at every place across it)
+  let spring = 0;
+  for (let k = 0; k <= 20; k++) {
+    const z = (hw * k) / 20;
+    const top = D.eaves + D.roofRise * Math.sqrt(Math.max(0, 1 - (z / hw) ** 2)) + TUBE_HEADROOM;
+    spring = Math.max(spring, top - reach * Math.sqrt(Math.max(0, 1 - (z / reach) ** 2)));
+  }
+  return { spring, twin: two ? reach : null };
 }
 
 /**
@@ -38,8 +68,8 @@ function leadBallastGeometry(R: number, leadStart: number, homeEnds: number[], h
   const atHome = (x: number) => x >= h0 && x <= h1;
   const outerAt = (x: number) => (atHome(x) ? HOME_PLATFORM_OUTER : TRACK_SPACING + leadReach(x, leadStart).outer);
   const innerAt = (x: number) => (atHome(x) && homeNear !== null ? homeNear : leadReach(x, leadStart).inner);
-  // (the reach is straight between these: the taper's ends, and either side of the platform's ends)
-  const xs = [leadStart, leadStart + TAPER, -TAPER, 0, h0 - 1e-3, h0, h1, h1 + 1e-3].filter((x) => x >= leadStart && x <= 0).sort((a, b) => a - b);
+  // (every half metre, and either side of the platform's ends)
+  const xs = [...Array.from({ length: Math.ceil(-leadStart / 0.5) + 1 }, (_, i) => Math.min(0, leadStart + i * 0.5)), h0 - 1e-3, h0, h1, h1 + 1e-3].filter((x) => x >= leadStart && x <= 0).sort((a, b) => a - b);
   const pos: number[] = [];
   const idx: number[] = [];
   xs.forEach((x, i) => {
@@ -63,14 +93,14 @@ export function buildWorld(): void {
   scene.add(world);
 
   const n = state.names.length;
-  const prevRadius = state.radius;
   assignPillColors([...state.names, homeName()]);
   const layout = ringLayout(n);
   const R = (state.radius = layout.R);
   setSignScale(Math.max(1, R / 51.25));
-  setTrackClearance(R);
+  setTrackClearance(loopShape().corner);
+  setPlatformEdges(layout.stationS);
 
-  const start = startS(R, layout.stationS);
+  const start = startS(layout.stationS);
   setHomeStartS(start);
 
   // Straight lead-in along z = -R, from the tunnel to the junction at x = 0.
@@ -87,16 +117,20 @@ export function buildWorld(): void {
   const groundSize = Math.max(656, R * 10);
   // (two tracks: one bore round both, centred between them)
   const mid = TRACK_SPACING / 2;
-  const terrain = makeTerrain(-R - mid, slopeStart, groundMat, mid + Math.max(CLEARANCE.inner, CLEARANCE.outer), R + mid, groundSize, groundSize * WORLD_SCALE, mid);
+  // (the bore as wide as the bed round its curve)
+  const tunnelReach = { inner: runOffReach(R)(-Infinity).inner, outer: runOffReach(R + TRACK_SPACING)(-Infinity).outer };
+  const reach = Math.max(tunnelReach.inner, tunnelReach.outer);
+  const terrain = makeTerrain(-R - mid, slopeStart, groundMat, mid + reach, R + mid, groundSize, groundSize * WORLD_SCALE, mid, tubeBore(reach, TRACKS === 2));
   world.add(terrain.group);
   setTunnelMouthX(terrain.portalX);
+  setTunnelOccluder(terrain.group);
   setTunnelCurveX(terrain.curveStartX);
   // Branch landmarks (train midpoint): end of the tunnel bore, tunnel mouth, home station, the points
   setBranchMarks([terrain.curveStartX - TUNNEL_BEND * R, terrain.portalX, homeX, 0]);
   setGroundHeight(terrain.height, terrain.rise);
   const leadStart = terrain.curveStartX; // straight ends behind the portal wall; then the tunnel curve
   const R2 = R + TRACK_SPACING; // a second track's radius, outside the train's
-  world.add(track(buildTunnelTrack(R, leadStart, [R - CLEARANCE.inner, R2 + CLEARANCE.outer])));
+  world.add(track(buildTunnelTrack(R, leadStart, [R - tunnelReach.inner, R2 + tunnelReach.outer])));
   if (TRACKS === 2) world.add(track(buildTunnelTrack(R2, leadStart, null)));
   // The home platform's edge: the bed's reach along its whole length (wider only where the
   // lead-in widens towards a curve)
@@ -108,13 +142,11 @@ export function buildWorld(): void {
   // Ballast beds
   const ballastMat = mat(0x9a8f80, { roughness: 1 });
   ballastMat.visible = !DEBUG.has('no-ballast');
-  const ballast = new THREE.Mesh(new THREE.RingGeometry(R - CLEARANCE.inner, R2 + CLEARANCE.outer, 180), ballastMat);
-  ballast.rotation.x = -Math.PI / 2;
-  ballast.position.y = 0.041;
+  const ballast = new THREE.Mesh(loopBandGeometry((d) => -loopReach(d).inner, (d) => TRACK_SPACING + loopReach(d).outer, BED_TOP), ballastMat);
   ballast.receiveShadow = true;
   world.add(ballast);
   const leadBallast = new THREE.Mesh(leadBallastGeometry(R, leadStart, homeEnds, homeNear), ballastMat);
-  leadBallast.position.y = 0.062; // a touch above the ring's bed where they overlap
+  leadBallast.position.y = LEAD_BED_TOP;
   leadBallast.receiveShadow = true;
   world.add(leadBallast);
 
@@ -140,14 +172,44 @@ export function buildWorld(): void {
     const toe = (-sl.from * (R2 - hg)) / R2;
     return { from: 0, to: -sl.from, z: (x) => (x < -sl.to ? -R : slipZ(sl, -x)), spans: [[0, bladeLength(R)], [toe - sl.blades[0], toe]], ends: ['ring1', 'ring2'] };
   };
-  const links: Link[] = crossover
+  // (the junction built about its corner's centre, its curves there of the corner's radius: see junctionShift)
+  const rc = loopShape().corner;
+  // (straight stations) The double crossover's diagonals: off the train's track outwards, and its
+  // mirror image off the outer one inwards
+  const scissors = scissorsAt();
+  const scissorsLink = ({ length, radius }: { length: number; radius: number }, mirrored: boolean): Link => {
+    const z = (x: number) => crossoverZ(rc, TRACK_SPACING, 0, length, x, radius);
+    const b = bladeLength(radius);
+    return { from: 0, to: length, z: mirrored ? (x) => -2 * rc - TRACK_SPACING - z(x) : z, spans: [[0, b], [length - b, length]], ends: mirrored ? ['ring2', 'ring1'] : ['ring1', 'ring2'] };
+  };
+  const links: Link[] = scissors
+    ? [scissorsLink(scissors, false), scissorsLink(scissors, true)]
+    : crossover
     ? [{ ...crossover, z: (x) => crossoverZ(R, TRACK_SPACING, crossover.from, crossover.to, x), spans: [[crossover.from, crossover.from + bladeLength(CROSSOVER_RADIUS)], [crossover.to - bladeLength(CROSSOVER_RADIUS), crossover.to]], ends: ['lead1', 'lead2'] }]
     : [...(slip ? [slipLink(slip, ['lead1', 'ring2'])] : []), ...(slip2 ? [slipLink(slip2, ['ring2', 'lead1']), mirrorLink(slip2)] : [])];
-  const sleepers = buildSleepers(R, leadStart, two ? { R2, links } : null);
+  const sleepers = buildSleepers(rc, leadStart, two ? { R2: rc + TRACK_SPACING, links } : null);
   world.add(track(sleepers.mesh));
-  world.add(track(buildJunction(R, leadStart, two ? { R2, crossover, slip, slip2 } : null, sleepers.yawAt)));
+  world.add(track(buildJunction(rc, leadStart, two ? { R2: rc + TRACK_SPACING, crossover, slip, slip2, scissors } : null, sleepers.yawAt)));
   restoreSwitchPicks(picks);
-  layRoute(buildNetwork(R, leadStart, n, two ? { R2, slip, slip2, crossover } : null));
+  const net = buildNetwork(R, leadStart, n, two ? { R2, slip, slip2, crossover, scissors } : null);
+  layRoute(net);
+  // The bed beside the switches, where vehicles running through them stand out beyond the tracks' beds
+  // (on a bed: the loop's, the lead-ins', or round the tunnel's curve; within 3 cm, where a
+  // body's reach is what set the bed's edge)
+  const onBed = (x: number, z: number) => {
+    const near = loopNearest(x, z);
+    const loop = loopReach(near.d);
+    if (near.o >= -loop.inner - 0.03 && near.o <= TRACK_SPACING + loop.outer + 0.03) return true;
+    if (x < leadStart) return Math.hypot(x - leadStart, z) >= R - tunnelReach.inner - 0.03 && Math.hypot(x - leadStart, z) <= R2 + tunnelReach.outer + 0.03;
+    const lead = leadReach(x, leadStart);
+    return x <= 0 && z >= -R2 - lead.outer - 0.03 && z <= -R + lead.inner + 0.03;
+  };
+  const junctionBed = junctionBedGeometry(junctionPaths(net, Math.max(...footprints().map((f) => f.len)) + 5), onBed, 0.052);
+  if (junctionBed) {
+    const m = new THREE.Mesh(junctionBed, ballastMat);
+    m.receiveShadow = true;
+    world.add(m);
+  }
   const laid = layAt(state.pos, trainMid);
   if (laid !== null) state.s = laid + consist.leadAhead;
   else {
@@ -189,59 +251,72 @@ export function buildWorld(): void {
   // Stations, inside the ring, platforms facing out towards the track
   setStations(state.names.map((name, i) => {
     const st = makeStation(name, STATION_COLORS[i % STATION_COLORS.length], -1);
-    st.angle = JOIN_ANGLE + layout.stationS[i] / R;
-    // The building's front sits on the straight part of the platform's back edge (a chord)
-    const r = (R - PLATFORM_INNER) * Math.cos(buildingHalfAngle(R));
-    st.group.position.set(r * Math.cos(st.angle), 0, r * Math.sin(st.angle));
-    st.group.rotation.y = tangentYaw(st.angle) + Math.PI;
+    st.d = layout.stationS[i];
+    // (the loop's radius there, and its curvature: 0 on a straight)
+    const r = loopRadius(st.d);
+    const k = r ? 1 / r : 0;
+    const at = (u: number, o: number) => {
+      const q = loopPoint(st.d + u, o);
+      return st.group.worldToLocal(new THREE.Vector3(q.x, 0, q.z));
+    };
+    // The building's front sits on the straight part of the platform's back edge (a chord on a curve)
+    const front = buildingFront(r);
+    const q = loopPoint(st.d, -front.inset);
+    st.group.position.set(q.x, 0, q.z);
+    st.group.rotation.y = loopYaw(st.d) + Math.PI;
     world!.add(st.group);
-    addRingPlatform(world!, R, st.angle);
-    if (TRACKS === 2) addOuterRingPlatform(world!, R2, R2 + CLEARANCE.outer, st.angle);
-    // Name boards: on the curve, just behind the platform's back edge, facing the track,
-    // halfway (in angle) between the building's ends and the platform's ends
-    const boardR = R - PLATFORM_INNER - BOARD.behind;
-    const boardA = (buildingHalfAngle(R) + consist.length / 2 / R) / 2;
+    if (r) addRingPlatform(world!, R, JOIN_ANGLE + st.d / R);
+    else addLoopPlatform(world!, st.d, -1, (u) => loopReach(st.d + u).inner, PLATFORM_INNER);
+    if (TRACKS === 2) {
+      if (r) addOuterRingPlatform(world!, R2, R2 + OUTER_PLATFORM_EDGE, JOIN_ANGLE + st.d / R);
+      else addLoopPlatform(world!, st.d, 1, (u) => TRACK_SPACING + loopReach(st.d + u).outer, TRACK_SPACING + OUTER_PLATFORM_EDGE + PLATFORM_INNER - PLATFORM_OUTER);
+    }
+    // Name boards: just behind the platform's back edge, facing the track, halfway (along it)
+    // between the building's ends and the platform's ends
+    const boardO = -(PLATFORM_INNER + BOARD.behind);
+    const boardU = (front.half + consist.length / 2) / 2;
     st.group.updateMatrixWorld();
     st.boards.forEach((b, i) => {
-      const da = (i ? 1 : -1) * boardA;
-      // Local −x is +angle: the group faces back along the ring
-      const ba = st.angle - da;
-      b.position.copy(st.group.worldToLocal(new THREE.Vector3(boardR * Math.cos(ba), 0, boardR * Math.sin(ba))));
-      b.rotation.y = da;
+      // (local −x is ahead: the group faces back along the loop)
+      const u = (i ? -1 : 1) * boardU;
+      b.position.copy(at(u, boardO));
+      b.rotation.y = -u * k;
     });
     // (two tracks) The opposite platform's three: just beyond its back edge, at its middle and a
     // third of a platform either side, facing the track (inwards: turned round)
     if (TRACKS === 2) {
-      const r = R2 + CLEARANCE.outer + (PLATFORM_INNER - PLATFORM_OUTER) + BOARD.behind;
+      const o = TRACK_SPACING + OUTER_PLATFORM_EDGE + (PLATFORM_INNER - PLATFORM_OUTER) + BOARD.behind;
       st.oppositeBoards.forEach((b, i) => {
-        const da = ((i - 1) * consist.length) / 3 / R2;
-        const ba = st.angle - da;
-        b.position.copy(st.group.worldToLocal(new THREE.Vector3(r * Math.cos(ba), 0, r * Math.sin(ba))));
-        b.rotation.y = da + Math.PI;
+        // (a third of a platform along the outer track: less along the train's)
+        const u = -((i - 1) * consist.length) / 3 / (1 + TRACK_SPACING * k);
+        b.position.copy(at(u, o));
+        b.rotation.y = -u * k + Math.PI;
         b.visible = true;
       });
     }
-    // The waiting figure at its door, measured along the curve (the train runs towards +angle)
+    // The waiting figure at its door, measured along the track (the train runs towards +d)
     // and a fixed distance in from the back edge, so it doesn't drift towards the track.
-    const figR = R - PLATFORM_INNER + FIGURE_FROM_BACK;
-    const figA = st.angle + figureDoor(boardA * R) / R;
-    st.figure.position.copy(st.group.worldToLocal(new THREE.Vector3(figR * Math.cos(figA), 0, figR * Math.sin(figA))));
+    st.figure.position.copy(at(figureDoor(boardU), -(PLATFORM_INNER - FIGURE_FROM_BACK)));
     st.figure.position.y = consist.platformHeight;
     return st;
   }));
 
   // Every track's centre line, for keeping masts and third rails clear of the other tracks
-  const lines: CentreLine[] = [{ ring: R }, { lead: -R }];
-  if (two) lines.push({ ring: R2 }, { lead: -R2 });
-  for (const l of links) lines.push({ pts: Array.from({ length: Math.ceil(l.to - l.from) + 1 }, (_, i) => Math.min(l.to, l.from + i)).map((x) => [x, l.z(x)] as [number, number]) });
+  const lines: CentreLine[] = [{ loop: 0 }, { lead: -R }];
+  if (two) lines.push({ loop: TRACK_SPACING }, { lead: -R2 });
+  // (the links' centre lines in the junction's frame: moved to the loop)
+  for (const l of links) lines.push({ pts: Array.from({ length: Math.ceil(l.to - l.from) + 1 }, (_, i) => Math.min(l.to, l.from + i)).map((x) => [x, l.z(x) + rc - R] as [number, number]) });
   if (consist.powerSupply === 'overhead') world.add(buildCatenary(R, terrain, homeX, two && homeNear !== null ? { s: TRACK_SPACING, lines, homeNear } : null));
-  if (consist.powerSupply === 'thirdRail') {
-    // Each track's rail on the side away from its platforms: with one track outside the ring
-    // and inside the lead-in (the home platform beyond it); with two, both between the tracks
+  if (consist.powerSupply === 'thirdRail' || consist.powerSupply === 'fourRail') {
+    // Each track's rail (London's positive one: contact on top) on the side away from its platforms:
+    // with one track outside the ring and inside the lead-in (the home platform beyond it); with
+    // two, both between the tracks. London's negative rail runs down each track's middle.
+    const contact = consist.powerSupply === 'fourRail' ? 'top' : 'under';
     if (two) {
-      world.add(track(buildThirdRail(R, leadStart, 1, -1, lines, homeX)));
-      world.add(track(buildThirdRail(R2, leadStart, -1, 1, lines, homeX)));
-    } else world.add(track(buildThirdRail(R, leadStart, 1, 1, lines, homeX)));
+      world.add(track(buildThirdRail(R, leadStart, 1, -1, lines, homeX, contact, sleepers.nearest)));
+      world.add(track(buildThirdRail(R2, leadStart, -1, 1, lines, homeX, contact, sleepers.nearest)));
+    } else world.add(track(buildThirdRail(R, leadStart, 1, 1, lines, homeX, contact, sleepers.nearest)));
+    if (consist.powerSupply === 'fourRail') world.add(track(buildCentreRail(lines, leadStart, two ? [R, R2] : [R], sleepers.nearest)));
   }
 
   // Fit the shadow camera to the layout (the lead-in sticks out to the left)
@@ -257,10 +332,10 @@ export function buildWorld(): void {
     new THREE.Vector3(left, 0, -R),
     new THREE.Vector3(left, signTop, -R - HOME_PLATFORM_INNER), // home station's sign
     new THREE.Vector3(0, signTop, -R + PLATFORM_INNER), // sign of a station at the back
-    // The whole ring, ballast included
+    // The whole loop, ballast included
     ...Array.from({ length: 48 }, (_, i) => {
-      const a = (i / 48) * TAU;
-      return new THREE.Vector3((R2 + 2.46) * Math.cos(a), 0, (R2 + 2.46) * Math.sin(a));
+      const q = loopPoint((i / 48) * loopLength(), TRACK_SPACING + 2.46);
+      return new THREE.Vector3(q.x, 0, q.z);
     }),
   ]);
 
@@ -277,7 +352,10 @@ export function buildWorld(): void {
   const winnerName = state.winner?.name;
   state.winner = stations.find((st) => st.name === winnerName) ?? null;
   refreshStations();
-  // If the ring changed size, the camera goes back to its default view: the close-up
-  // of the picked station if that's what was showing, otherwise the overview
-  if (prevRadius !== R || !camera.position.lengthSq()) resetCamera();
+  // If the track moved (the loop's shape, the tracks' spacing, the links between them, where the
+  // lead-in curves into the tunnel; not the ballast's shape), the camera goes back to its default
+  // view: the close-up of the picked station if that's what was showing, otherwise the overview
+  const trackNow = JSON.stringify([loopShape(), R, TRACK_SPACING, slip?.from, slip2?.from, crossover?.from, scissors, leadStart]);
+  if (trackNow !== builtTrack || !camera.position.lengthSq()) resetCamera();
+  builtTrack = trackNow;
 }

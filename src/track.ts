@@ -2,14 +2,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type Terrain, trackShade, tunnelFog } from './terrain';
 import { arcSlabGeometry, box, mat, mesh, mod, TAU } from './util';
-import { CONTACT_WIRE_Y, FLANGEWAY, RAIL_H, RAIL_TOP, RAIL_W, RAIL_Y, THIRD_RAIL } from './railway';
+import { CENTRE_RAIL, CONTACT_WIRE_Y, POSITIVE_RAIL, FLANGEWAY, RAIL_H, RAIL_TOP, RAIL_W, RAIL_Y, THIRD_RAIL } from './railway';
 import { wireStagger } from './trains/kit/pantograph';
 import { consist } from './trains/consist';
 import { state } from './state';
 import { STILL } from './scene';
-import { bladeLength, type Slip, slipZ, CLEARANCE, HOME_PLATFORM_INNER, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, JUNCTION_END, junctionStart, sharedTimbersFrom, RAMP_LEN, SLEEPER_PITCH, tangentYaw, CROSSOVER_RADIUS, TUNNEL_BEND } from './layout';
+import { bladeLength, loopReach, OUTER_PLATFORM_EDGE, type Slip, slipZ, CLEARANCE, HOME_PLATFORM_INNER, TRACKS, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, JUNCTION_END, junctionStart, sharedTimbersFrom, RAMP_LEN, SLEEPER_PITCH, tangentYaw, CROSSOVER_RADIUS, TUNNEL_BEND } from './layout';
 import { BUILDING, stations } from './stations';
 import { DEBUG } from './debug';
+import { loopDAt, loopLength, loopNearest, loopOut, loopParts, loopPoint, loopRadius, loopShape, loopSlabGeometry, loopTrackLength, STRAIGHT_STATIONS } from './loop';
 import { type JunctionRail, layJunction } from './junction';
 
 type V = [number, number];
@@ -21,17 +22,30 @@ const railArc = (r: number, a0: number, a1: number) =>
 const BLADE_THROW = 0.226;
 
 /**
- * Sleepers for the ring (radial), the lead-in and the junction, for the train's track (ring
- * radius R, lead-in along z = −R) and, with two tracks, the outer one (radius R2, along z = −R2)
- * with the slip between the train's lead-in and the outer ring. Along the lead-in and through the
- * junction they're square to the straight, and tracks that come within a sleeper's length of
- * each other share one long timber.
+ * The junction is built about the centre of the loop's corner behind the points (the circle's
+ * centre): its tracks' curves there are circles about the origin, radius R for the train's track,
+ * and its lead-ins run along z = −R. Ahead of the toe (x > 0) the loop is a straight along the
+ * lead-in's line with straight stations. The junction's frame is moved by this much in z, to
+ * where the loop is.
+ */
+const junctionShift = (R: number) => R - state.radius;
+/** z of a loop track of radius r (in the junction's frame) at x near the toe: on its corner behind it, ahead the corner or the straight. */
+const ringZ = (r: number, x: number) => (x > 0 && STRAIGHT_STATIONS ? -r : -Math.sqrt(r * r - x * x));
+/** How far (x, z) is from that track, near the toe. */
+const ringGap = (r: number, x: number, z: number) => (x > 0 && STRAIGHT_STATIONS ? Math.abs(z + r) : Math.abs(Math.hypot(x, z) - r));
+
+/**
+ * Sleepers for the loop (square to it), the lead-in and the junction, for the train's track
+ * (corner radius R, lead-in along z = −R, in the junction's frame) and, with two tracks, the
+ * outer one (radius R2, along z = −R2) with the slip between the train's lead-in and the outer
+ * ring. Along the lead-in and through the junction they're square to the straight, and tracks
+ * that come within a sleeper's length of each other share one long timber.
  */
 /** A sleeper's width along the track, and the least gap between two (closer, they're merged). */
 const SLEEPER_W = 0.451;
 const SLEEPER_GAP = 0.205;
 
-export function buildSleepers(R: number, leadStart: number, outer: { R2: number; links: Link[] } | null): { mesh: THREE.InstancedMesh; yawAt: (x: number, z: number) => number } {
+export function buildSleepers(R: number, leadStart: number, outer: { R2: number; links: Link[] } | null): { mesh: THREE.InstancedMesh; yawAt: (x: number, z: number) => number; nearest: SleeperAt } {
   const L = consist.sleeperLen;
   const links = outer?.links ?? [];
   const dummy = new THREE.Object3D();
@@ -74,7 +88,7 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
   // there (the mirrored slip), until they're a sleeper's length (and a gap) apart
   const onward = links.find((l) => l.ends[0] === 'ring1');
   let ringTo = JUNCTION_END;
-  if (onward) while (ringTo < R && onward.z(ringTo) + Math.sqrt(R * R - ringTo * ringTo) > -L - SLEEPER_GAP) ringTo += 0.05;
+  if (onward) while (ringTo < R && onward.z(ringTo) - ringZ(R, ringTo) > -L - SLEEPER_GAP) ringTo += 0.05;
   const rings = [{ r: R, from: junctionStart(R), to: lastSquare(ringTo) }, ...(outer ? [{ r: outer.R2, from: sharedTimbersFrom(outer.R2, R), to: xLast }] : [])];
   // A link within a sleeper's length (and a gap) of a ring and of another track (a lead-in, or the
   // other ring) shares their timbers: the rings there are on the square ones too (else each would
@@ -83,19 +97,22 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
   for (const l of links) {
     for (let x = firstSquare(l.from); x < l.to; x += SLEEPER_PITCH) {
       const z = l.z(x);
-      const near = rings.filter(({ r }) => Math.abs(Math.hypot(x, z) - r) < reach);
+      const near = rings.filter(({ r }) => ringGap(r, x, z) < reach);
       const nearLead = x < xLast + 1e-6 && [R, outer?.R2 ?? NaN].some((r) => Math.abs(z + r) < reach);
       if (near.length > 1 || (near.length && nearLead)) for (const ring of near) [ring.from, ring.to] = [Math.min(ring.from, x), Math.max(ring.to, x)];
     }
   }
+  // (straight stations: the double crossover's diagonals run between the tracks all the way, so
+  // both are on square timbers to its far end)
+  if (STRAIGHT_STATIONS) for (const l of links) for (const ring of rings) ring.to = Math.max(ring.to, lastSquare(l.to));
   /** Whether a link at (x, z) is on a ring's own (radial) sleepers there, outside its square ones. */
-  const onRingSleepers = (x: number, z: number) => rings.some(({ r, from, to }) => (x < firstSquare(from) - 1e-6 || x > to + 1e-6) && Math.abs(Math.hypot(x, z) - r) < L + SLEEPER_GAP);
+  const onRingSleepers = (x: number, z: number) => rings.some(({ r, from, to }) => (x < firstSquare(from) - 1e-6 || x > to + 1e-6) && ringGap(r, x, z) < L + SLEEPER_GAP);
 
   // Lead-in and junction: at each sleeper, the tracks' centres, merged where their sleepers would touch
   for (let x = lastSquare(Math.max(JUNCTION_END, ...links.map((l) => l.to))); x > leadStart + 0.205; x -= SLEEPER_PITCH) {
     const zs = x < xLast + 1e-6 ? [-R, ...(outer ? [-outer.R2] : [])] : [];
     for (const l of links) if (x > l.from && x < l.to && !onRingSleepers(x, l.z(x))) zs.push(l.z(x));
-    for (const { r, from, to } of rings) if (x > from - 1e-6 && x < to + 1e-6) zs.push(-Math.sqrt(r * r - x * x)); // (x is stepped there: allow for rounding)
+    for (const { r, from, to } of rings) if (x > from - 1e-6 && x < to + 1e-6) zs.push(ringZ(r, x)); // (x is stepped there: allow for rounding)
     if (!zs.length) continue;
     zs.sort((a, b) => a - b);
     let lo = zs[0] - L / 2;
@@ -113,33 +130,41 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
     }
   }
 
-  // Rings: radial sleepers, except where the junction's square ones take over
+  // Round the loop: square to it, except where the junction's square ones take over
+  const dz = junctionShift(R);
   for (const { r, from, to } of rings) {
-    const rightLimit = to + SLEEPER_PITCH;
-    const leftLimit = firstSquare(from) - SLEEPER_PITCH;
-    const count = Math.round((TAU * r) / SLEEPER_PITCH);
-    const step = TAU / count;
-    /** The far side's angle (π..2π, z < 0) at x. */
-    const angleAt = (x: number) => (3 * Math.PI) / 2 + Math.asin(x / r);
-    const [aL, aR] = [angleAt(leftLimit), angleAt(Math.min(rightLimit, r))];
-    // The ring's evenly spaced sleepers don't line up with the junction's: the last few each side
-    // are spread evenly up to a pitch from its square ones, turning from radial to square, so the
-    // spacing stays about a pitch along both rails (each turned at most 5° from the last)
-    const span = (a: number) => step * Math.max(3, Math.ceil(Math.abs((3 * Math.PI) / 2 - a) / THREE.MathUtils.degToRad(5)));
-    const [nearL, nearR] = [span(aL), span(aR)];
-    const angles: number[] = [];
+    // (along this track, o out from the train's, from the toe round to it again)
+    const o = r - R;
+    const C = loopTrackLength(0, loopLength(), o);
+    const count = Math.round(C / SLEEPER_PITCH);
+    const step = C / count;
+    /** How far along the track from the toe at x near it (behind it, round to it from the far end). */
+    const along = (x: number) => mod(x > 0 && STRAIGHT_STATIONS ? x : r * Math.asin(x / r), C);
+    /** A sleeper's turn from square to the lead-in's line, square to the track t along it. */
+    const turn = (t: number) => mod(-loopPoint(loopDAt(t, o)).psi + Math.PI, TAU) - Math.PI;
+    const place = (t: number, yaw: number) => {
+      const q = loopPoint(loopDAt(t, o), o);
+      addRing(q.x, q.z - dz, yaw);
+    };
+    const [tL, tR] = [along(firstSquare(from) - SLEEPER_PITCH), along(STRAIGHT_STATIONS ? to + SLEEPER_PITCH : Math.min(to + SLEEPER_PITCH, r))];
+    // The loop's evenly spaced sleepers don't line up with the junction's: the last few each side
+    // are spread evenly up to a pitch from its square ones, turning to square, so the spacing
+    // stays about a pitch along both rails (each turned at most 5° from the last)
+    const span = (t: number) => step * Math.max(3, Math.ceil(Math.abs(turn(t)) / THREE.MathUtils.degToRad(5)));
+    const [nearL, nearR] = [span(tL), span(tR)];
+    const ts: number[] = [];
     for (let i = 0; i < count; i++) {
-      const a = (i / count) * TAU;
-      if (a > aL - nearL && a < aR + nearR) continue;
-      angles.push(a);
+      const t = i * step;
+      if (t > tL - nearL || t < tR + nearR) continue;
+      ts.push(t);
     }
-    for (const a of angles) addRing(r * Math.cos(a), r * Math.sin(a), tangentYaw(a));
-    for (const [from, to] of [[aL - nearL, aL], [aR + nearR, aR]]) {
-      const anchor = angles.reduce((p, a) => (Math.abs(a - from) < Math.abs(p - from) ? a : p));
+    for (const t of ts) place(t, turn(t));
+    for (const [from, to] of [[tL - nearL, tL], [tR + nearR, tR]]) {
+      const anchor = ts.reduce((p, t) => (Math.abs(t - from) < Math.abs(p - from) ? t : p));
       const n = Math.max(1, Math.round(Math.abs(to - anchor) / step));
       for (let k = 1; k <= n; k++) {
-        const a = anchor + ((to - anchor) * k) / n;
-        addRing(r * Math.cos(a), r * Math.sin(a), (1 - k / (n + 1)) * ((3 * Math.PI) / 2 - a)); // (radial: 3π/2 − a here; the one by the square ones already turned a step)
+        const t = anchor + ((to - anchor) * k) / n;
+        place(t, (1 - k / (n + 1)) * turn(t)); // (the one by the square ones already turned a step)
       }
     }
   }
@@ -148,10 +173,18 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
   matrices.forEach((m, i) => sleepers.setMatrixAt(i, m));
   sleepers.castShadow = true;
   sleepers.receiveShadow = true;
+  sleepers.position.z = dz;
   sleepers.computeBoundingSphere();
   const yawAt = (x: number, z: number) => laid.reduce((p, s) => (Math.hypot(s[0] - x, s[1] - z) < Math.hypot(p[0] - x, p[1] - z) ? s : p))[2];
-  return { mesh: sleepers, yawAt };
+  /** The sleeper nearest (x, z) (in the world, not the junction's frame): its middle and the way it lies across the track. */
+  const nearest: SleeperAt = (x, z) => {
+    const s = laid.reduce((p, q) => (Math.hypot(q[0] - x, q[1] + dz - z) < Math.hypot(p[0] - x, p[1] + dz - z) ? q : p));
+    return [s[0], s[1] + dz, Math.sin(s[2]), Math.cos(s[2])];
+  };
+  return { mesh: sleepers, yawAt, nearest };
 }
+/** The sleeper nearest a point: its middle (x, z) and its length's direction (ux, uz). */
+export type SleeperAt = (x: number, z: number) => [number, number, number, number];
 
 const railMatOnce = () => polishedTops(plainRailMat());
 /** The rails' steel without the bright top. */
@@ -299,14 +332,22 @@ export function restoreSwitchPicks(picks: Partial<Record<SwitchId, number | null
   for (const f of switchListeners) f();
 }
 /** (debug) Each set of points by name, with its routes' names (0, then 1); a gang shows as its first. */
-const POINTS_NAMES: Partial<Record<SwitchId, [string, string, string]>> = {
-  main: ['main', 'lead-in', 'ring'],
-  mirror: ['mirror', 'curve', 'ring'],
-  slipLead: ['slips', 'straight', 'slips'],
-  main2: ['outer main', 'lead-in', 'ring'],
-  xoLead: ['crossover (inner)', 'straight', 'crossover'],
-  xoLead2: ['crossover (outer)', 'straight', 'crossover'],
-};
+const POINTS_NAMES: Partial<Record<SwitchId, [string, string, string]>> = STRAIGHT_STATIONS
+  ? {
+      // (the double crossover: each diagonal's pair thrown together)
+      main: ['main', 'lead-in', 'ring'],
+      main2: ['outer main', 'lead-in', 'ring'],
+      mirror: ['scissors (outwards)', 'straight', 'diagonal'],
+      xoLead2: ['scissors (inwards)', 'straight', 'diagonal'],
+    }
+  : {
+      main: ['main', 'lead-in', 'ring'],
+      mirror: ['mirror', 'curve', 'ring'],
+      slipLead: ['slips', 'straight', 'slips'],
+      main2: ['outer main', 'lead-in', 'ring'],
+      xoLead: ['crossover (inner)', 'straight', 'crossover'],
+      xoLead2: ['crossover (outer)', 'straight', 'crossover'],
+    };
 /** (debug) How each set of points is set: its route, and whether thrown (away from rest: not for the train's main points, whose rest follows the train), moving or locked. */
 export function pointsSummary(): string {
   return layoutSwitches
@@ -452,7 +493,7 @@ const crossingX = (r: number) => -Math.sqrt((r + consist.halfGauge) ** 2 - (r - 
  * and the crossover between the lead-ins. Where rails meet they're laid by layJunction; elsewhere
  * as plain rails.
  */
-export function buildJunction(R: number, leadStart: number, outer: { R2: number; crossover: { from: number; to: number } | null; slip: Slip | null; slip2: Slip | null } | null, yawAt: (x: number, z: number) => number = () => 0): THREE.Group {
+export function buildJunction(R: number, leadStart: number, outer: { R2: number; crossover: { from: number; to: number } | null; slip: Slip | null; slip2: Slip | null; scissors: { length: number; radius: number } | null } | null, yawAt: (x: number, z: number) => number = () => 0): THREE.Group {
   const hg = consist.halfGauge;
   const g = new THREE.Group();
   const railMat = railMatOnce();
@@ -469,6 +510,8 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   const line = (z: number) => () => z;
   /** A circle about (cx, cz), its side towards −z (below) or +z. */
   const circle = (cx: number, cz: number, r: number, below: boolean) => (x: number) => cz + (below ? -1 : 1) * Math.sqrt(r * r - (x - cx) ** 2);
+  /** A loop track of radius r near the toe. */
+  const ring = (r: number) => (x: number) => ringZ(r, x);
   // The stretch laid as a junction: from far enough before each crossing for its guards
   const margin = 5;
   const ringFrom = (r: number, crossing: number) => Math.max(crossing - margin, -0.9 * (r - hg));
@@ -490,8 +533,14 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   // The inner slip mirrored across the toe (see mirrorLink): x = −x of the inner slip's; to the ring
   // where its rails touch the ring's, and the rings on far enough for its points there
   const mirror = slip2 && { to: -slip2.to, ring: onRingOf(-slip2.from), centre: -slip2.centre[0] };
-  const xEnd1 = mirror ? Math.max(xEnd, -crossingX(R) + margin) : xEnd;
-  const xEnd2 = mirror ? mirror.ring[1] + xEnd : xEnd;
+  // (straight stations: the double crossover on the straight ahead of the toes, the tracks on past it)
+  const sc = outer?.scissors?.length ?? 0;
+  const Rd = outer?.scissors?.radius ?? R;
+  const bx = bladeLength(Rd);
+  const xEnd1 = mirror ? Math.max(xEnd, -crossingX(R) + margin) : sc ? sc + xEnd : xEnd;
+  const xEnd2 = mirror ? mirror.ring[1] + xEnd : sc ? sc + xEnd : xEnd;
+  /** The scissors' blades on the tracks' rails facing the other track: at its toes, and where the diagonals join. */
+  const scBlades: [number, number][] = sc ? [[0, bx], [sc - bx, sc]] : [];
   const Rc = CROSSOVER_RADIUS;
   const bc = bladeLength(Rc);
 
@@ -499,7 +548,7 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   const centres = (x: number) => [
     -R,
     ...(outer ? [-R2] : []),
-    ...[R, R2].filter((r) => Math.abs(x) < r).map((r) => circle(0, 0, r, true)(x)),
+    ...[R, R2].filter((r) => Math.abs(x) < r).map((r) => ringZ(r, x)),
     ...[slip, slip2].flatMap((sl) => (sl && x > sl.from && x < sl.to ? [slipZ(sl, x)] : [])),
     ...(slip2 && x > -slip2.to && x < -slip2.from ? [slipZ(slip2, -x)] : []),
   ];
@@ -529,24 +578,43 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   const A1 = add(lead(hg), xw, mirror ? mirror.ring[0] : 0, -1, [[-b1, 0], ...(slip2 ? [[slip2.to - slip2.blades[1], slip2.to], [0, b1]] as [number, number][] : [])]);
   const link = crossover ?? slip;
   const S1 = add(lead(-hg), xw, mirror ? mirror.ring[1] : 0, 1, [...(link ? [[link.from, link.from + (slip ? bs : bc)]] as [number, number][] : []), ...(mirror ? [[mirror.ring[1] - slip2!.blades[0], mirror.ring[1]]] as [number, number][] : [])]);
-  const O1 = add(circle(0, 0, R + hg, true), xr1, xEnd1, 1, [[-b1, 0], ...(mirror ? [[0, b1]] as [number, number][] : [])]);
-  const I1 = add(circle(0, 0, R - hg, true), xr1, xEnd1, -1);
+  const O1 = add(ring(R + hg), xr1, xEnd1, 1, [[-b1, 0], ...(mirror ? [[0, b1]] as [number, number][] : []), ...scBlades]);
+  const I1 = add(ring(R - hg), xr1, xEnd1, -1);
   pair(A1, S1);
   pair(O1, I1);
-  const switches: (ReturnType<typeof buildSwitch> & { rest: () => number; slip?: boolean; mirror?: boolean; id: SwitchId })[] = [{ ...buildSwitch(A1, O1, 0, -1, TRACKS === 2 ? 1 : -1, b1, railMat), rest: pointsTarget, id: 'main' }];
+  const switches: (ReturnType<typeof buildSwitch> & { rest: () => number; slip?: boolean; mirror?: boolean; xo?: boolean; id: SwitchId })[] = [{ ...buildSwitch(A1, O1, 0, -1, TRACKS === 2 ? 1 : -1, b1, railMat), rest: pointsTarget, id: 'main' }];
   const plain: { z: number }[] = [{ z: -R + hg }, { z: -R - hg }];
   const rings = [R + hg, R - hg].map((r) => ({ r, from: xr1, to: xEnd1 }));
   if (outer) {
     const b2 = bladeLength(R2);
     const A2 = add(line(-R2 + hg), xw, 0, -1, [[-b2, 0], ...(crossover ? [[crossover.to - bc, crossover.to] as [number, number]] : [])]);
     const S2 = add(line(-R2 - hg), xw, 0, 1);
-    const O2 = add(circle(0, 0, R2 + hg, true), xr2, xEnd2, 1, [[-b2, 0], ...(slip ? [[onRing(slip.to)[1] - bsFar, onRing(slip.to)[1]] as [number, number]] : [])]);
-    const I2 = add(circle(0, 0, R2 - hg, true), xr2, xEnd2, -1, slip2 ? [[onRing(slip2.from)[0], onRing(slip2.from)[0] + slip2.blades[0]], [mirror!.ring[0] - slip2.blades[0], mirror!.ring[0]]] : []);
+    const O2 = add(ring(R2 + hg), xr2, xEnd2, 1, [[-b2, 0], ...(slip ? [[onRing(slip.to)[1] - bsFar, onRing(slip.to)[1]] as [number, number]] : [])]);
+    const I2 = add(ring(R2 - hg), xr2, xEnd2, -1, slip2 ? [[onRing(slip2.from)[0], onRing(slip2.from)[0] + slip2.blades[0]], [mirror!.ring[0] - slip2.blades[0], mirror!.ring[0]]] : scBlades);
     pair(A2, S2);
     pair(O2, I2);
     switches.push({ ...buildSwitch(A2, O2, 0, -1, -1, b2, railMat), rest: () => 1, id: 'main2' });
     plain.push({ z: -R2 + hg }, { z: -R2 - hg });
     rings.push(...[R2 + hg, R2 - hg].map((r) => ({ r, from: xr2, to: xEnd2 })));
+    if (sc) {
+      // The double crossover: a diagonal off each track at the toes (x = 0), outwards from the
+      // train's and inwards from the outer one, onto the other at x = sc; each two curves of radius
+      // Rd reversing halfway, the second the first's mirror image across the
+      // middle between the tracks (so its rails swap sides). Each diagonal's switches are thrown together
+      const rail = (o: number) => (x: number) => (x < sc / 2 ? circle(0, -R - Rd, Rd + o, false)(x) : circle(sc, -R2 + Rd, Rd - o, true)(x));
+      const mirrored = (o: number) => (x: number) => -(R + R2) - rail(o)(x);
+      const Ap = add(rail(hg), 0, sc, -1, [[0, bx]]);
+      const Am = add(rail(-hg), 0, sc, 1, [[sc - bx, sc]]);
+      const Bm = add(mirrored(hg), 0, sc, 1, [[0, bx]]);
+      const Bp = add(mirrored(-hg), 0, sc, -1, [[sc - bx, sc]]);
+      pair(Ap, Am);
+      pair(Bm, Bp);
+      linkReds.push([Ap, Am, bx, sc - bx], [Bm, Bp, bx, sc - bx]);
+      switches.push({ ...buildSwitch(O1, Ap, 0, 1, 1, bx, railMat), rest: () => 0, mirror: true, id: 'mirror' });
+      switches.push({ ...buildSwitch(I2, Am, sc, -1, -1, bx, railMat), rest: () => 0, mirror: true, id: 'mirrorRing' });
+      switches.push({ ...buildSwitch(I2, Bm, 0, 1, -1, bx, railMat), rest: () => 0, xo: true, id: 'xoLead2' });
+      switches.push({ ...buildSwitch(O1, Bp, sc, -1, 1, bx, railMat), rest: () => 0, xo: true, id: 'xoLead' });
+    }
     if (crossover) {
       // Two curves reversing halfway: leaving the train's track outwards, arriving on the outer one
       const { from, to } = crossover;
@@ -607,11 +675,19 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   if (slipGang.length > 1) for (const sw of slipGang) sw.gang = slipGang;
   const mirrorGang = layoutSwitches.filter((_, i) => switches[i].mirror);
   if (mirrorGang.length > 1) for (const sw of mirrorGang) sw.gang = mirrorGang;
+  const xoGang = layoutSwitches.filter((_, i) => switches[i].xo);
+  if (xoGang.length > 1) for (const sw of xoGang) sw.gang = xoGang;
   const laid = layJunction(rails, switches.flatMap((s) => s.sweep));
   g.add(mesh(laid.rails, railMat), mesh(laid.guards, guardRailMat()), mesh(laid.plates, railMat));
   // Elsewhere: the lead-ins up to the junction, and the rings round from it
   if (xw > leadStart) for (const { z } of plain) g.add(box(xw - leadStart, RAIL_H, RAIL_W, railMat, (leadStart + xw) / 2, RAIL_Y, z));
-  for (const { r, from, to } of rings) g.add(mesh(railArc(r, -Math.acos(to / r), -Math.acos(from / r) + TAU), railMat));
+  // (round the loop: from where the junction's rails end past the toe, to where they start behind it)
+  const dz = junctionShift(R);
+  for (const { r, from, to } of rings) {
+    const [d0, d1] = [to > 0 && STRAIGHT_STATIONS ? to : R * Math.asin(to / r), loopLength() + R * Math.asin(from / r)];
+    for (const geo of loopSlabGeometry(d0, d1, r - R - RAIL_W / 2, r - R + RAIL_W / 2, RAIL_H, RAIL_Y - RAIL_H / 2)) g.add(mesh(geo.translate(0, 0, -dz), railMat));
+  }
+  g.position.z = dz;
   g.traverse((c) => {
     c.castShadow = true;
     c.receiveShadow = true;
@@ -620,8 +696,7 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
 }
 
 /** z of the crossover's centre line at x (from ≤ x ≤ to): leaving the track at z = −R on one curve, reversing halfway onto another into the track s further out. */
-export function crossoverZ(R: number, s: number, from: number, to: number, x: number): number {
-  const Rc = CROSSOVER_RADIUS;
+export function crossoverZ(R: number, s: number, from: number, to: number, x: number, Rc = CROSSOVER_RADIUS): number {
   return x < (from + to) / 2 ? -R - Rc + Math.sqrt(Rc * Rc - (x - from) ** 2) : -R - s + Rc - Math.sqrt(Rc * Rc - (x - to) ** 2);
 }
 
@@ -668,16 +743,20 @@ export function buildRedRails(R: number, leadStart: number, outer: { R2: number;
   const line = (z: number, x0: number, x1: number) =>
     new THREE.Mesh(mergeGeometries([-d, d].map((o) => new THREE.BoxGeometry(x1 - x0, H, W).translate((x0 + x1) / 2, bottom + H / 2, z + o)))!, material);
   /**
-   * Both red rails round the ring of radius r from x = x0 forwards (round the ring) to x = x1, both
-   * on its far side: each ending at the angle of its rail's point at that x (a blade's section,
-   * set off from the rail along its normal, takes over there: on a circle that keeps the angle).
+   * Both red rails round the loop track whose lead-in is along z = −r, from x = x0 forwards (round
+   * the loop) to x = x1, both near the points: each ending level with its rail's point at that x
+   * (a blade's section, set off from the rail along its normal, takes over there: on a curve that
+   * keeps the angle). Near the points the loop is its corner behind them, and the corner or (straight
+   * stations) a straight ahead.
    */
+  const rc = loopShape().corner;
   const ring = (r: number, x0: number, x1: number) =>
     new THREE.Mesh(
-      mergeGeometries([-d, d].map((o) => {
-        const at = (x: number) => JOIN_ANGLE + Math.asin(x / (r + Math.sign(o) * consist.halfGauge));
-        const a0 = at(x0);
-        return arcSlabGeometry(r + o - W / 2, r + o + W / 2, a0, at(x1) + (at(x1) <= a0 ? TAU : 0), H, bottom);
+      mergeGeometries([-d, d].flatMap((o) => {
+        const rr = rc + r - R + Math.sign(o) * consist.halfGauge;
+        const at = (x: number) => mod(x > 0 && STRAIGHT_STATIONS ? x : rc * Math.asin(x / rr), loopLength());
+        const d0 = at(x0);
+        return loopSlabGeometry(d0, at(x1) + (at(x1) <= d0 ? loopLength() : 0), r - R + o - W / 2, r - R + o + W / 2, H, bottom);
       }))!,
       material,
     );
@@ -836,12 +915,12 @@ export function buildTunnelTrack(R: number, x0: number, bed: [number, number] | 
   return g;
 }
 
-/** A track's centre line, for keeping a third rail clear of it: a ring of radius r, a lead-in along z (x ≤ 0), or a polyline. */
-export type CentreLine = { ring: number } | { lead: number } | { pts: [number, number][] };
+/** A track's centre line, for keeping a third rail clear of it: a loop track (o out from the train's), a lead-in along z (x ≤ 0), or a polyline. */
+export type CentreLine = { loop: number } | { lead: number } | { pts: [number, number][] };
 
 /** Distance from (x, z) to a centre line. */
 function distanceTo(line: CentreLine, x: number, z: number): number {
-  if ('ring' in line) return Math.abs(Math.hypot(x, z) - line.ring);
+  if ('loop' in line) return Math.abs(loopNearest(x, z).o - line.loop);
   if ('lead' in line) return x <= 0 ? Math.abs(z - line.lead) : Math.hypot(x, z - line.lead);
   let d = Infinity;
   for (let i = 1; i < line.pts.length; i++) {
@@ -860,16 +939,22 @@ function distanceTo(line: CentreLine, x: number, z: number): number {
  * side round the tunnel's curve). It stops wherever it would come near another track's
  * centre line (`others`, its own other branch included): where the lines meet or cross.
  */
-export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide: 1 | -1, others: CentreLine[], homeX: number): THREE.Group {
+export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide: 1 | -1, others: CentreLine[], homeX: number, contact: 'under' | 'top' = 'under', sleeper: SleeperAt | null = null): THREE.Group {
   const g = new THREE.Group();
-  const T = THIRD_RAIL;
-  const steel = mat(0x8a9097, { metalness: 0.6, roughness: 0.45 });
+  // Contact underneath (Munich, Berlin): under a cover, held from above on brackets; on top (London's
+  // positive rail): bare, on insulators
+  const covered = contact === 'under';
+  const T = covered ? THIRD_RAIL : { ...POSITIVE_RAIL, bottom: POSITIVE_RAIL.top - POSITIVE_RAIL.h };
+  const steel = covered ? mat(0x8a9097, { metalness: 0.6, roughness: 0.45 }) : polishedTops(plainRailMat());
   const coverMat = mat(0xb9b4a4, { roughness: 0.7 });
-  const bracketMat = mat(0x4a4e52, { roughness: 0.7 });
+  const bracketMat = covered ? mat(0x4a4e52, { roughness: 0.7 }) : mat(0x6e5a48, { roughness: 0.6 });
   const top = T.bottom + T.h;
   const coverY = top + 0.03;
   const posts: THREE.Matrix4[] = [];
   const arms: THREE.Matrix4[] = [];
+  /** (bare) Its lengths, and the insulators under them. */
+  const bare: THREE.BufferGeometry[] = [];
+  const insulators: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
   const postAt = (x: number, z: number, yaw: number, out: THREE.Vector3) => {
     // A post outside the rail, and an arm over its top holding it, under the cover
@@ -888,7 +973,7 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
   const arc = (cx: number, r: number, a0: number, a1: number, s: number, dark: boolean) => {
     const geos = [
       [arcSlabGeometry(r - T.w / 2, r + T.w / 2, a0, a1, T.h, T.bottom), steel],
-      [arcSlabGeometry(Math.min(r - s * 0.06, r + s * 0.2), Math.max(r - s * 0.06, r + s * 0.2), a0, a1, 0.025, coverY), coverMat],
+      ...(covered ? [[arcSlabGeometry(Math.min(r - s * 0.06, r + s * 0.2), Math.max(r - s * 0.06, r + s * 0.2), a0, a1, 0.025, coverY), coverMat] as const] : []),
     ] as const;
     for (const [geo0, m0] of geos) {
       const geo = geo0.translate(cx, 0, 0);
@@ -904,7 +989,10 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
   };
   // Clear of the other tracks: the rail by more than its own offset from them (beside its own
   // track it's T.off from the centre, so nearer than that means it would be in another's way)
-  const clear = (x: number, z: number, own: (l: CentreLine) => boolean) => others.every((l) => own(l) || distanceTo(l, x, z) > T.off + 0.5);
+  // (bare, London's: only clear of the other tracks' running rails and their flangeways, so through
+  // points it carries on along the side away from the other route)
+  const room = covered ? T.off + 0.5 : consist.halfGauge + RAIL_W / 2 + FLANGEWAY + T.w / 2 + 0.1;
+  const clear = (x: number, z: number, own: (l: CentreLine) => boolean) => others.every((l) => own(l) || distanceTo(l, x, z) > room);
   /** The runs of parameter t in [t0, t1] (sampled every `step`) where `ok(t)`. */
   const runs = (t0: number, t1: number, step: number, ok: (t: number) => boolean) => {
     const out: [number, number][] = [];
@@ -926,24 +1014,114 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
   // Each side's rail where it's clear; where the usual side's isn't, the other side's, if that is
   // and no platform is beside the track there (stations keep theirs on the usual side)
   const station = consist.length / 2 + RAMP_LEN + 1;
-  // Round the ring
-  const ownRing = (l: CentreLine) => 'ring' in l && l.ring === R;
-  const ringClear = (s: number) => (a: number) => clear((R + s * T.off) * Math.cos(a), (R + s * T.off) * Math.sin(a), ownRing);
-  const atStation = (a: number) => stations.some((st) => Math.abs(mod(a - st.angle + Math.PI, TAU) - Math.PI) < station / R);
-  for (const s of [ringSide, -ringSide]) {
-    const rr = R + s * T.off;
-    const ok = s === ringSide ? ringClear(s) : (a: number) => !ringClear(ringSide)(a) && ringClear(s)(a) && !atStation(a);
-    for (const [a0, a1] of runs(-Math.PI / 2, (3 * Math.PI) / 2, 0.25 / rr, ok)) if ((a1 - a0) * rr >= MIN_RUN) arc(0, rr, a0, a1, s, false);
-  }
-  // The lead-in: straight, from the tunnel's curve up to the junction
+  // Round the loop (this track o out from the train's), and along the lead-in from the tunnel's
+  // curve to the junction (straight)
+  const o = R - state.radius;
+  const ownRing = (l: CentreLine) => 'loop' in l && Math.abs(l.loop - o) < 1e-6;
+  const ringClear = (s: number) => (d: number) => {
+    const q = loopPoint(d, o + s * T.off);
+    return clear(q.x, q.z, ownRing);
+  };
   const ownLead = (l: CentreLine) => 'lead' in l && l.lead === -R;
   const leadClear = (s: number) => (x: number) => clear(x, -R + s * T.off, ownLead);
+  const atStation = (d: number) =>
+    stations.some((st) => {
+      // (a station's length along this track: less along the train's, round a curve further out)
+      const r = loopRadius(st.d);
+      return Math.abs(mod(d - st.d + loopLength() / 2, loopLength()) - loopLength() / 2) < station / (1 + (r ? o / r : 0));
+    });
+  // Each side's rail where it's clear; where the usual side's isn't, the other side's, if that is and
+  // no platform is beside the track there. (Bare, London's: the other side's starts and ends far
+  // enough beyond the usual side's for each to be at full height where the other slopes, so a shoe
+  // always has one.)
+  const swap = covered ? 0 : (2 * (POSITIVE_RAIL.top - RAIL_TOP + 0.03)) / RAMP_SLOPE + 0.5;
+  const blockedNear = (clearAt: (t: number) => boolean) => (t: number) => !clearAt(t) || [-1, -0.5, 0.5, 1].some((k) => swap > 0 && !clearAt(t + k * swap));
+  const ringOk = (s: number) => (s === ringSide ? ringClear(s) : (d: number) => blockedNear(ringClear(ringSide))(d) && ringClear(s)(d) && !atStation(d));
+  const leadOk = (s: number) => (s === leadSide ? leadClear(s) : (x: number) => blockedNear(leadClear(leadSide))(x) && leadClear(s)(x) && Math.abs(x - homeX) > station);
+  /**
+   * (bare, London's) Each side's lengths along a track from t0 to t1 (sampled every step): the usual
+   * side's where it's clear; but near anywhere it isn't (within BRANCH: a junction), the other
+   * side's, so through points the rail keeps to the side of each branch away from the other, as it
+   * came from the shared track; back on the usual side once that's clear for BRANCH, the two
+   * overlapping by `swap` where it changes.
+   */
+  const BRANCH = 15;
+  const bareRuns = (t0: number, t1: number, step: number, usualClear: (t: number) => boolean, otherClear: (t: number) => boolean) => {
+    const n = Math.max(1, Math.ceil((t1 - t0) / step));
+    const ts = Array.from({ length: n + 1 }, (_, i) => t0 + ((t1 - t0) * i) / n);
+    const blocked = ts.map((t) => (usualClear(t) ? 0 : 1));
+    const sums = [0];
+    for (const b of blocked) sums.push(sums.at(-1)! + b);
+    const blockedWithin = (i: number, reach: number) => {
+      const k = Math.round(reach / step);
+      return sums[Math.min(n + 1, i + k + 1)] - sums[Math.max(0, i - k)] > 0;
+    };
+    const asRuns = (on: boolean[]) => {
+      const out: [number, number][] = [];
+      let start: number | null = null;
+      on.forEach((v, i) => {
+        if (v) start ??= ts[i];
+        if ((!v || i === n) && start !== null) {
+          out.push([start, v ? ts[i] : ts[i - 1]]);
+          start = null;
+        }
+      });
+      return out.filter(([a, b]) => b > a);
+    };
+    return {
+      usual: asRuns(ts.map((_, i) => !blocked[i] && !blockedWithin(i, BRANCH - swap))),
+      other: asRuns(ts.map((t, i) => blockedWithin(i, BRANCH) && otherClear(t))),
+    };
+  };
+  const ringBare = covered ? null : bareRuns(0, loopLength(), 0.25, ringClear(ringSide), (d) => ringClear(-ringSide)(d) && !atStation(d));
+  const leadBare = covered ? null : bareRuns(x0, 0, 0.25, leadClear(leadSide), (x) => leadClear(-leadSide)(x) && Math.abs(x - homeX) > station);
+  /** (bare) A side's lengths: the usual or the other. */
+  const bareOf = (b: NonNullable<typeof ringBare>, s: number, usual: number) => (s === usual ? b.usual : b.other);
+  // (at the toe the lead-in runs straight on into the loop: its −z side is the loop's outside, so a
+  // bare rail carrying on across it there stays level)
+  const reaches = (rs: [number, number][], t: number) => rs.some(([a, b]) => a - 0.3 <= t && t <= b + 0.3);
+  const acrossToe = {
+    ring: (s: number) => (leadBare ? reaches(bareOf(leadBare, -s, leadSide), 0) : leadOk(-s)(-0.05)),
+    lead: (s: number) => (ringBare ? reaches(bareOf(ringBare, -s, ringSide), 0) : ringOk(-s)(0.05)),
+  };
+  for (const s of [ringSide, -ringSide]) {
+    const ro = o + s * T.off;
+    const step = (0.25 * loopShape().corner) / (loopShape().corner + ro); // (a quarter metre along the rail round a corner)
+    for (const [d0, d1] of ringBare ? bareOf(ringBare, s, ringSide) : runs(0, loopLength(), step, ringOk(s))) {
+      const len = loopTrackLength(d0, d1, ro);
+      if (len < MIN_RUN) continue;
+      if (!covered) {
+        // (bare, its ends sloping down: see rampedRail)
+        const n = Math.max(2, Math.ceil(len / 0.25));
+        const pts = Array.from({ length: n + 1 }, (_, i) => loopPoint(d0 + ((d1 - d0) * i) / n, ro)).map((q) => [q.x, q.z] as [number, number]);
+        const geo = rampedRail(pts, POSITIVE_RAIL, insulators, sleeper!, [!(d0 < 0.01 && acrossToe.ring(s)), true]);
+        if (geo) bare.push(geo);
+        continue;
+      }
+      for (const geo of loopSlabGeometry(d0, d1, ro - T.w / 2, ro + T.w / 2, T.h, T.bottom)) g.add(mesh(geo, steel));
+      for (const geo of loopSlabGeometry(d0, d1, Math.min(ro - s * 0.06, ro + s * 0.2), Math.max(ro - s * 0.06, ro + s * 0.2), 0.025, coverY)) g.add(mesh(geo, coverMat));
+      const n = Math.max(1, Math.floor(len / 4));
+      for (let i = 0; i <= n; i++) {
+        const d = d0 + ((d1 - d0) * i) / n;
+        const q = loopPoint(d, ro);
+        const [ox, oz] = loopOut(d);
+        postAt(q.x, q.z, -q.psi, new THREE.Vector3(ox, 0, oz).multiplyScalar(s));
+      }
+    }
+  }
   for (const s of [leadSide, -leadSide]) {
     const z = -R + s * T.off;
-    const ok = s === leadSide ? leadClear(s) : (x: number) => !leadClear(leadSide)(x) && leadClear(s)(x) && Math.abs(x - homeX) > station;
-    for (const [xa, xb] of runs(x0, 0, 0.25, ok)) {
+    for (const [xa, xb] of leadBare ? bareOf(leadBare, s, leadSide) : runs(x0, 0, 0.25, leadOk(s))) {
       const len = xb - xa;
       if (len < MIN_RUN) continue;
+      if (!covered) {
+        // (an end running on into the tunnel's curve, or across the toe, stays level)
+        const n = Math.max(2, Math.ceil(len / 0.25));
+        const pts = Array.from({ length: n + 1 }, (_, i) => [xa + (len * i) / n, z] as [number, number]);
+        const geo = rampedRail(pts, POSITIVE_RAIL, insulators, sleeper!, [xa > x0 + 0.01, !(xb > -0.01 && acrossToe.lead(s))]);
+        if (geo) bare.push(geo);
+        continue;
+      }
       g.add(box(len, T.h, T.w, steel, (xa + xb) / 2, T.bottom + T.h / 2, z));
       g.add(box(len, 0.025, 0.26, coverMat, (xa + xb) / 2, coverY + 0.0125, z + s * 0.07));
       for (let x = xa + 2; x < xb; x += 4) postAt(x, z, 0, new THREE.Vector3(0, 0, s));
@@ -951,12 +1129,210 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
   }
   // Round the tunnel's curve (its centre towards +z: +z of the lead-in is its inside)
   arc(x0, R - leadSide * T.off, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2, -leadSide as 1 | -1, true);
-  for (const [list, geo] of [[posts, new THREE.BoxGeometry(0.08, coverY - 0.006 - 0.1, 0.08)], [arms, new THREE.BoxGeometry(0.08, 0.02, 0.2)]] as const) {
+  if (bare.length) {
+    const geo = mergeGeometries(bare)!;
+    geo.computeVertexNormals();
+    g.add(mesh(geo, steel));
+  }
+  for (const [list, geo] of [[posts, new THREE.BoxGeometry(0.08, coverY - 0.006 - 0.1, 0.08)], [arms, new THREE.BoxGeometry(0.08, 0.02, 0.2)], [insulators, INSULATOR]] as const) {
     if (!list.length) continue;
     const im = new THREE.InstancedMesh(geo, bracketMat, list.length);
     list.forEach((m, i) => im.setMatrixAt(i, m));
     // Spread round the whole ring, so not culled by the geometry's small bounds; too thin to
     // cast a steady shadow
+    im.frustumCulled = false;
+    im.castShadow = false;
+    g.add(im);
+  }
+  return g;
+}
+
+/** London's conductor rails' ends (contact on top): sloping down at 5° to the horizontal, as the DTUP train specification's shoe gear tests have them. */
+const RAMP_SLOPE = Math.tan(THREE.MathUtils.degToRad(5));
+/** Its insulators at most this far apart (London: about 4.3 m). */
+const INSULATOR_PITCH = 4;
+/** An insulator under a conductor rail, a unit tall (scaled to each). */
+const INSULATOR = new THREE.CylinderGeometry(0.045, 0.055, 1, 10);
+/**
+ * A length of top-contact conductor rail (its top, height and width) along the points pts ([x, z],
+ * a quarter metre or so apart), swept as a rectangle; each end sloping down at RAMP_SLOPE from its top
+ * to below the running rails' top, unless it runs on there (ends: false). Insulators under its
+ * full height (not its sloping ends), each on a sleeper (`sleeper`), INSULATOR_PITCH or less apart,
+ * added to pots. None if under 2 m long.
+ */
+function rampedRail(pts: [number, number][], rail: { top: number; h: number; w: number }, pots: THREE.Matrix4[], sleeper: SleeperAt, ends: [boolean, boolean] = [true, true]): THREE.BufferGeometry | null {
+  if (pts.length < 2) return null;
+  const at = [0];
+  for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const total = at.at(-1)!;
+  if (total < 2) return null;
+  const drop = rail.top - RAIL_TOP + 0.03;
+  const ramp = drop / RAMP_SLOPE;
+  const top = (s: number) => rail.top - drop * Math.max(0, 1 - Math.min(ends[0] ? s : Infinity, ends[1] ? total - s : Infinity) / ramp);
+  const pos: number[] = [];
+  const idx: number[] = [];
+  pts.forEach(([x, z], i) => {
+    const [a, b] = [pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)]];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const [nx, nz] = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+    const t = top(at[i]);
+    const w = rail.w / 2;
+    // (four corners round the section: top left, top right, bottom right, bottom left)
+    pos.push(x + nx * w, t, z + nz * w, x - nx * w, t, z - nz * w, x - nx * w, t - rail.h, z - nz * w, x + nx * w, t - rail.h, z + nz * w);
+    if (i) {
+      const [p, q] = [4 * (i - 1), 4 * i];
+      // (its top, sides and underside)
+      for (const [u, v] of [[0, 1], [1, 2], [2, 3], [3, 0]]) idx.push(p + u, q + u, p + v, p + v, q + u, q + v);
+    }
+  });
+  // A plate across each end, facing out along it
+  const last = 4 * (pts.length - 1);
+  idx.push(0, 1, 2, 0, 2, 3, last, last + 2, last + 1, last, last + 3, last + 2);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  // Insulators along its full height, each moved to where a sleeper crosses under it
+  const sleeperTop = 0.144 + 0.205 / 2;
+  const dummy = new THREE.Object3D();
+  const [s0, s1] = [ends[0] ? ramp + 0.3 : 0.3, total - (ends[1] ? ramp + 0.3 : 0.3)];
+  const n = Math.max(1, Math.ceil((s1 - s0) / (INSULATOR_PITCH - SLEEPER_PITCH)));
+  const used = new Set<string>();
+  for (let k = 0; k <= n && s1 > s0; k++) {
+    const i0 = Math.max(0, at.findIndex((v) => v >= s0 + ((s1 - s0) * k) / n));
+    const [cx, cz, ux, uz] = sleeper(...pts[i0]);
+    if (used.has(`${cx},${cz}`)) continue;
+    // (the point along it nearest the sleeper's middle line, not onto a slope)
+    let best = { i: -1, off: 0.25 };
+    for (let i = Math.max(0, i0 - 8); i <= Math.min(pts.length - 1, i0 + 8); i++) {
+      const off = Math.abs((pts[i][0] - cx) * uz - (pts[i][1] - cz) * ux);
+      if (off < best.off && at[i] >= s0 - 0.25 && at[i] <= s1 + 0.25) best = { i, off };
+    }
+    if (best.i < 0) continue;
+    used.add(`${cx},${cz}`);
+    const [x, z] = pts[best.i];
+    dummy.position.set(x, (sleeperTop + rail.top - rail.h) / 2, z);
+    dummy.scale.set(1, rail.top - rail.h - sleeperTop, 1);
+    dummy.updateMatrix();
+    pots.push(dummy.matrix.clone());
+  }
+  return geo.toNonIndexed();
+}
+
+/**
+ * (four-rail) The negative rail down the middle of every track (each centre line in `lines`: the
+ * loop tracks, the lead-ins, the links between them) and round the tunnel's curves (`tunnels`: their
+ * radii about (x0, 0)), bare on insulators. It's broken wherever another track's running rail would
+ * cross it (its flangeway too), or another track's middle rail would meet it at an angle (a
+ * diamond). Where two routes run together (through points, from the toe until they part) each
+ * keeps its own, the two overlapping: so through points it runs on between the blades from the toe,
+ * and stops only where the other route's rail crosses the middle on its way to the crossing. Each
+ * length's ends slope down, so a shoe rides off and on gently, except where the track runs on (a
+ * lead-in into its loop at the toe, the loop round past it).
+ */
+export function buildCentreRail(lines: CentreLine[], x0: number, tunnels: number[], sleeper: SleeperAt): THREE.Group {
+  const g = new THREE.Group();
+  const C = CENTRE_RAIL;
+  const hg = consist.halfGauge;
+  // (its top worn bright by the shoes, as the running rails' are by the wheels)
+  const steel = polishedTops(plainRailMat());
+  const potMat = mat(0x6e5a48, { roughness: 0.6 });
+  const STEP = 0.25;
+  /** Room a rail and its flangeway need beside it, and two middle rails beside each other. */
+  const railRoom = RAIL_W / 2 + FLANGEWAY + C.w / 2 + 0.03;
+  const middleRoom = C.w + 0.1;
+  /** How far either side a route must stay within this track's rails to be running together with it (not crossing it). */
+  const TOGETHER = 3;
+  /**
+   * How far (x, z) is from a line, only along its length (Infinity beyond its ends: a lead-in stops at
+   * the toe, where its loop takes over; a link where it leaves or joins a track).
+   */
+  const within = (l: CentreLine, x: number, z: number): number => {
+    if ('lead' in l) return x > 0 ? Infinity : Math.abs(z - l.lead);
+    if ('loop' in l) return distanceTo(l, x, z);
+    let d = Infinity;
+    // (along each segment, its own ends included give or take rounding; round each bend, for a point
+    // off its corner, past one segment and short of the next)
+    const ts = l.pts.slice(1).map(([bx, bz], i) => {
+      const [ax, az] = l.pts[i];
+      const t = ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2);
+      if (t > -1e-6 && t < 1 + 1e-6) d = Math.min(d, Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az)));
+      return t;
+    });
+    for (let i = 1; i < ts.length; i++) if (ts[i - 1] >= 1 && ts[i] <= 0) d = Math.min(d, Math.hypot(x - l.pts[i][0], z - l.pts[i][1]));
+    return d;
+  };
+  /** Whether a point p on a line is clear of the other lines; back and ahead: its points TOGETHER either side along it. */
+  const clear = (own: CentreLine, p: [number, number], back: [number, number], ahead: [number, number]) =>
+    lines.every((l) => {
+      if (l === own) return true;
+      const d = within(l, ...p);
+      // (running together where it's inside this track's rails either side, or not there at all)
+      const inside = (q: [number, number]) => within(l, ...q) < hg - railRoom || within(l, ...q) === Infinity;
+      if (d < hg - railRoom && inside(back) && inside(ahead)) return true;
+      return Math.abs(d - hg) > railRoom && d > middleRoom;
+    });
+  const parts: THREE.BufferGeometry[] = [];
+  const pots: THREE.Matrix4[] = [];
+  /**
+   * The lengths along a centre line, sampled as points(i) for i up to n (`spacing` apart), where it's
+   * clear; a length reaching the line's start or end stays level there if the track runs on (runsOn).
+   */
+  const runs = (own: CentreLine, n: number, point: (i: number) => [number, number], spacing = STEP, runsOn: [boolean, boolean] = [false, false]) => {
+    let run: [number, number][] = [];
+    let from = 0;
+    const k = Math.max(1, Math.round(TOGETHER / spacing));
+    const lay = (to: number) => {
+      const geo = rampedRail(run, C, pots, sleeper, [!(from === 0 && runsOn[0]), !(to === n && runsOn[1])]);
+      if (geo) parts.push(geo);
+    };
+    for (let i = 0; i <= n; i++) {
+      const p = point(i);
+      if (clear(own, p, point(Math.max(0, i - k)), point(Math.min(n, i + k)))) {
+        if (!run.length) from = i;
+        run.push(p);
+      } else if (run.length) {
+        lay(i - 1);
+        run = [];
+      }
+    }
+    if (run.length) lay(n);
+  };
+  for (const l of lines) {
+    if ('loop' in l) {
+      const n = Math.ceil(loopLength() / STEP);
+      // (from the toe round to it again: a length across the toe joins up there)
+      runs(
+        l,
+        n,
+        (i) => {
+          const q = loopPoint((i / n) * loopLength(), l.loop);
+          return [q.x, q.z];
+        },
+        STEP,
+        [true, true],
+      );
+    } else if ('lead' in l) {
+      const n = Math.ceil(-x0 / STEP);
+      // (on into the tunnel's curve behind, into its loop at the toe)
+      runs(l, n, (i) => [x0 + (-x0 * i) / n, l.lead], STEP, [true, true]);
+    } else {
+      const pts = l.pts;
+      runs(l, pts.length - 1, (i) => pts[i], 1); // (its points a metre apart)
+    }
+  }
+  const geo = mergeGeometries(parts);
+  if (geo) {
+    geo.computeVertexNormals();
+    g.add(mesh(geo, steel));
+  }
+  // Round the tunnel's curves, nothing else there: dark, as the tunnel is
+  for (const r of tunnels) {
+    const arc = arcSlabGeometry(r - C.w / 2, r + C.w / 2, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2, C.h, C.top - C.h).translate(x0, 0, 0);
+    g.add(mesh(darkenInTunnel(arc, x0, r), tunnelFog(new THREE.MeshBasicMaterial({ color: steel.color, vertexColors: true }))));
+  }
+  if (pots.length) {
+    const im = new THREE.InstancedMesh(INSULATOR, potMat, pots.length);
+    pots.forEach((m, i) => im.setMatrixAt(i, m));
     im.frustumCulled = false;
     im.castShadow = false;
     g.add(im);
@@ -1057,10 +1433,13 @@ export function buildCatenary(
 
   // Where masts may not stand
   const nearLeadIn = (x: number, z: number) => Math.abs(z + R) < MAST_OFFSET - 0.4 && x > terrain.portalX - 2 && x < 3;
-  const nearRing = (x: number, z: number) => Math.abs(Math.hypot(x, z) - R) < MAST_OFFSET - 0.4;
+  const nearRing = (x: number, z: number) => Math.abs(loopNearest(x, z).o) < MAST_OFFSET - 0.4;
   const onHill = (x: number, z: number) => terrain.height(x, z) > 0.3;
-  const onRingPlatform = (a: number, r: number) =>
-    stations.some((st) => Math.abs(mod(a - st.angle + Math.PI, TAU) - Math.PI) < (consist.length / 2 + RAMP_LEN + 1.5) / r);
+  /** How far from d to d0 round the loop, either way. */
+  const apart = (d: number, d0: number) => Math.abs(mod(d - d0 + loopLength() / 2, loopLength()) - loopLength() / 2);
+  /** Whether level with d, a track o out from the train's has a platform beside it (a station's length along that track: less along the train's, round a curve further out). */
+  const onRingPlatform = (d: number, o: number) =>
+    stations.some((st) => apart(d, st.d) < (consist.length / 2 + RAMP_LEN + 1.5) / (1 + (loopRadius(st.d) ? o / loopRadius(st.d) : 0)));
   const atHome = (x: number) => Math.abs(x - homeX) < consist.length / 2 + RAMP_LEN + 1.5;
   const onHomePlatform = (x: number, z: number) => atHome(x) && z < -R && z > -R - HOME_PLATFORM_INNER - BUILDING.d - 1;
   /** (two tracks) Clear of every track. */
@@ -1068,7 +1447,7 @@ export function buildCatenary(
   /** On the ballast: the ring's bed (between the tracks too, with two) or the lead-in's. */
   const outerR = R + (two?.s ?? 0);
   const onBed = (x: number, z: number) =>
-    (Math.hypot(x, z) > R - CLEARANCE.inner && Math.hypot(x, z) < outerR + CLEARANCE.outer) ||
+    ((n) => n.o > -loopReach(n.d).inner && n.o < outerR - R + loopReach(n.d).outer)(loopNearest(x, z)) ||
     (x > terrain.curveStartX && x < 0 && z > -outerR - CLEARANCE.outer && z < -R + CLEARANCE.inner);
   /**
    * Where a portal's post can stand from (x, z) out along (ux, uz): beyond every track within
@@ -1088,13 +1467,13 @@ export function buildCatenary(
 
   // A mast that would stand in front of a station building moves to its nearer side, so spans
   // are planned a little shorter than the limit
-  const keepClear = (BUILDING.w / 2 + 1.5) / R;
-  const clearOfStations = (a: number) => {
+  const keepClear = BUILDING.w / 2 + 1.5;
+  const clearOfStations = (d: number) => {
     for (const st of stations) {
-      const d = mod(a - st.angle + Math.PI, TAU) - Math.PI;
-      if (Math.abs(d) < keepClear) return st.angle + (d >= 0 ? keepClear : -keepClear);
+      const off = mod(d - st.d + loopLength() / 2, loopLength()) - loopLength() / 2;
+      if (Math.abs(off) < keepClear) return st.d + (off >= 0 ? keepClear : -keepClear);
     }
-    return a;
+    return d;
   };
 
   /**
@@ -1105,43 +1484,56 @@ export function buildCatenary(
    * ring and towards −z of the lead-in, −1 the other way), on the platforms at stations.
    */
   const trackWire = (r: number, side: 1 | -1 | null) => {
-    // Ring: as few supports as the curve allows, the wire pulled outwards at each
-    const ringN = Math.ceil((TAU * r) / (curveSpan(r) * 0.75));
-    /** Where a mast for the support at angle a can stand, if anywhere. */
-    const ringMast = (a: number): [number, number] | null => {
-      const at = (mr: number): [number, number] => [mr * Math.cos(a), mr * Math.sin(a)];
+    // Round the loop (this track o out from the train's): round each corner as few supports as
+    // the curve allows, the wire pulled outwards at each; along each straight long spans, an even
+    // number, the wire zigzagging either side of the centre (outwards at the corners' supports)
+    const o = r - R;
+    const ringSupports = loopParts(0, loopLength()).flatMap(({ d0, d1, r: rc }) => {
+      const len = loopTrackLength(d0, d1, o);
+      const n = rc ? Math.ceil(len / (curveSpan(rc + o) * 0.75)) : 2 * Math.ceil(len / MAX_SPAN / 2);
+      const nudge = rc ? (0.1 * curveSpan(rc + o) * rc) / (rc + o) : 0.1 * MAX_SPAN;
+      return Array.from({ length: n }, (_, k) => ({ d: d0 + ((d1 - d0) * k) / n, out: rc || k % 2 === 0 ? 1 : -1, nudge }));
+    });
+    /** Where a mast for the support level with d can stand, if anywhere. */
+    const ringMast = (d: number): [number, number] | null => {
+      const at = (mo: number): [number, number] => {
+        const q = loopPoint(d, mo);
+        return [q.x, q.z];
+      };
       if (side === null) {
-        const out = at(r + MAST_OFFSET);
+        const out = at(o + MAST_OFFSET);
         if (!nearLeadIn(...out) && !onHill(...out)) return out;
-        const inside = at(r - MAST_OFFSET);
-        return !nearLeadIn(...inside) && !onRingPlatform(a, r) ? inside : null;
+        const inside = at(o - MAST_OFFSET);
+        return !nearLeadIn(...inside) && !onRingPlatform(d, o) ? inside : null;
       }
-      const platform = onRingPlatform(a, r) ? (side > 0 ? CLEARANCE.outer : PLATFORM_OUTER) + backDepth : null;
-      const m = at(r + side * (platform ?? MAST_OFFSET));
+      const platform = onRingPlatform(d, o) ? (side > 0 ? OUTER_PLATFORM_EDGE : PLATFORM_OUTER) + backDepth : null;
+      const m = at(o + side * (platform ?? MAST_OFFSET));
       return clearOfTracks(...m) && !onHill(...m) ? m : null;
     };
     /** Failing that, a portal: a post each side, as near as one can stand, and a beam between. */
-    const ringPortal = (a: number): [[number, number], [number, number]] | null => {
-      const [c, s] = [Math.cos(a), Math.sin(a)];
-      const [p0, p1] = [postOut(r * c, r * s, c, s), postOut(r * c, r * s, -c, -s)];
+    const ringPortal = (d: number): [[number, number], [number, number]] | null => {
+      const q = loopPoint(d, o);
+      const [c, s] = loopOut(d);
+      const [p0, p1] = [postOut(q.x, q.z, c, s), postOut(q.x, q.z, -c, -s)];
       return p0 && p1 ? [p0, p1] : null;
     };
     // A support whose mast can't stand there moves along to the nearest place it can (the wire
     // only bends at a support), else is carried by a portal
-    const nudge = (0.1 * curveSpan(r)) / r;
     const ringPts: THREE.Vector3[] = [];
-    const wireAt = (a: number) => v((r + wireStagger()) * Math.cos(a), CONTACT_WIRE_Y, (r + wireStagger()) * Math.sin(a));
-    for (let k = 0; k < ringN; k++) {
-      const a0 = JOIN_ANGLE + (k / ringN) * TAU;
-      const a = [0, 1, -1, 2, -2, 3, -3].map((j) => clearOfStations(a0 + j * nudge)).find((a) => ringMast(a));
-      if (a !== undefined) {
-        ringPts.push(wireAt(a));
-        mast(...ringMast(a)!, ringPts[ringPts.length - 1]);
+    const wireAt = (d: number, out: number) => {
+      const q = loopPoint(d, o + out * wireStagger());
+      return v(q.x, CONTACT_WIRE_Y, q.z);
+    };
+    for (const { d: d0, out, nudge } of ringSupports) {
+      const d = [0, 1, -1, 2, -2, 3, -3].map((j) => clearOfStations(d0 + j * nudge)).find((d) => ringMast(d));
+      if (d !== undefined) {
+        ringPts.push(wireAt(d, out));
+        mast(...ringMast(d)!, ringPts[ringPts.length - 1]);
         continue;
       }
-      const portal = ringPortal(clearOfStations(a0));
+      const portal = ringPortal(clearOfStations(d0));
       if (!portal) continue;
-      ringPts.push(wireAt(clearOfStations(a0)));
+      ringPts.push(wireAt(clearOfStations(d0), out));
       portals.push(portal);
     }
     wires.push([ringPts, true, true]);
@@ -1311,13 +1703,12 @@ export function buildCatenary(
       masts.some(([mx, mz]) => Math.hypot(mx - x, mz - z) < 2) || portals.some((ends) => ends.some(([px, pz]) => Math.hypot(px - x, pz - z) < 2));
     for (const [k, [mx, mz]] of supports.entries()) {
       if (carried.has(inside[k])) continue;
-      // (square to the wire there: across the line between its neighbours)
-      const [p, q] = [xoPts[k], xoPts[k + 2]];
-      const len = Math.hypot(q.x - p.x, q.z - p.z);
-      const [nx, nz] = [-(q.z - p.z) / len, (q.x - p.x) / len];
+      // (square to the tracks there: to the loop's, or to the lead-ins' where they're nearer)
+      const near = loopNearest(mx, mz);
+      const [nx, nz] = Math.abs(near.o) < Math.min(Math.abs(mz + R), Math.abs(mz + outerR)) ? loopOut(near.d) : [0, 1];
       const [p0, p1] = [postOut(mx, mz, nx, nz), postOut(mx, mz, -nx, -nz)];
-      const near = [p0, p1].find((m) => m && Math.hypot(m[0] - mx, m[1] - mz) < MAST_OFFSET + 0.1);
-      if (near && !crowded(near)) mast(...near, inner[k]);
+      const beside = [p0, p1].find((m) => m && Math.hypot(m[0] - mx, m[1] - mz) < MAST_OFFSET + 0.1);
+      if (beside && !crowded(beside)) mast(...beside, inner[k]);
       else if (p0 && p1) portals.push([p0, p1]);
     }
   }

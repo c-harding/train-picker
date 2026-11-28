@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Terrain } from './terrain';
 import { mat, mulberry32, TAU } from './util';
-import { CLEARANCE, HOME_PLATFORM_INNER, PLATFORM_INNER, PLATFORM_OUTER, TRACK_SPACING, TRACKS } from './layout';
+import { OUTER_PLATFORM_EDGE, HOME_PLATFORM_INNER, PLATFORM_INNER, PLATFORM_OUTER, TRACK_SPACING, TRACKS } from './layout';
 import { snowWhite } from './scene';
 import { fogBase, overviewDistance, setTreeGrid, TREE_CELL, treeGrid } from './camera';
 import { BUILDING } from './stations';
+import { loopNearest } from './loop';
 
 /**
  * Lowest angle above the horizontal the camera looks at its focus from (controls.maxPolarAngle):
@@ -65,18 +66,19 @@ export function makeForest(R: number, terrain: Terrain): THREE.Group {
   // (two tracks: the outer one, R2 and along z = −R2, is the nearer)
   const R2 = R + TRACK_SPACING;
   const toTrack = (x: number, z: number) => {
-    const ring = Math.abs(Math.hypot(x, z) - R2);
+    const ring = Math.abs(loopNearest(x, z).o - TRACK_SPACING);
     if (x < terrain.portalX) return ring;
     return Math.min(ring, Math.hypot(x - Math.min(x, 0), z + R2));
   };
   // The strip kept clear outside the ring: with two tracks, past the outer platforms
-  const outerClear = TRACKS === 2 ? Math.max(OUTER_TRACK_CLEAR, CLEARANCE.outer + PLATFORM_INNER - PLATFORM_OUTER + 1) : OUTER_TRACK_CLEAR;
+  const outerClear = TRACKS === 2 ? Math.max(OUTER_TRACK_CLEAR, OUTER_PLATFORM_EDGE + PLATFORM_INNER - PLATFORM_OUTER + 1) : OUTER_TRACK_CLEAR;
   const blocked = (x: number, z: number, top: number, radius: number) => {
-    const r = Math.hypot(x, z);
-    // Ring and inner stations, and a strip just outside the track
-    if (r > R - PLATFORM_INNER - BUILDING.d - 3.075 && r < R2 + outerClear) return true;
-    // Outside the ring: under the view cone, measured to the tree's nearest edge
-    if (r >= R && top > coneSlope * Math.max(0, toTrack(x, z) - radius)) return true;
+    // (how far out from the train's loop track: negative inside it)
+    const o = loopNearest(x, z).o;
+    // Loop and inner stations, and a strip just outside the track
+    if (o > -PLATFORM_INNER - BUILDING.d - 3.075 && o < TRACK_SPACING + outerClear) return true;
+    // Outside the loop: under the view cone, measured to the tree's nearest edge
+    if (o >= 0 && top > coneSlope * Math.max(0, toTrack(x, z) - radius)) return true;
     // lead-in, home station and the cutting (wide near the portal, where the cutting is deepest)
     // (centred between two tracks, and as much wider, near the portal)
     const mid = TRACK_SPACING / 2;

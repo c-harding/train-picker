@@ -26,6 +26,7 @@ const STOCK_GROUPS: [string, LocoKind[]][] = [
   ['ubahn', ['ubahna', 'ubahn']],
   ['austria', ['railjet', 'rjkiss', 'kiss', 'desiro']],
   ['swiss', ['allegra']],
+  ['london', ['tube73']],
 ];
 const FLEET_KINDS: LocoKind[] = STOCK_GROUPS.flatMap(([, kinds]) => kinds);
 const FLEET_COUNTS = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -142,7 +143,7 @@ export function startFleet(): void {
     labels.replaceChildren(
       ...rowInfo.map((r) => {
         const el = document.createElement('div');
-        el.textContent = `${kindName(r.loco)} · ${r.carriages} × ${r.carLen} m · ${r.len.toFixed(1)} m`;
+        el.textContent = `${kindName(r.loco)} · ${r.carriages} × ${+r.carLen.toFixed(2)} m · ${r.len.toFixed(1)} m`;
         // Above the train, right-aligned to its front, so it never runs off the page's edge
         const p = new THREE.Vector3(0, r.y + 5.2, 0).project(cam);
         el.style.left = `${((p.x + 1) / 2) * w}px`;

@@ -98,6 +98,7 @@
       "austria": "Österreich (ÖBB)",
       "deLong": "Deutschland Fernverkehr",
       "deRegional": "Deutschland Regionalverkehr",
+      "london": "London Underground",
       "sbahn": "S-Bahn",
       "steam": "Dampf",
       "swiss": "Schweiz",
@@ -116,6 +117,7 @@
     "taurus": "Taurus (BR 182)",
     "title": "Rollmaterial",
     "train": "Zug",
+    "tube73": "London Underground 1973 Stock",
     "ubahn": "Münchner U-Bahn C2",
     "ubahna": "Münchner U-Bahn A"
   }

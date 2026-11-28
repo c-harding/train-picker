@@ -5,10 +5,11 @@ import { DEFAULT_NAMES, homeName, ME_KEY, myName, parseNames, randInt, saveNames
 import { DEFAULT_EMBLEM, DEFAULT_LETTERING, type LocoKind, parseStock, type RollingStock, setStock, stock } from './stock';
 import { deriveStock, loadTrainType, stockCarriages, stockLength, TRAINS } from './trains/registry';
 import { state, type TrainPos } from './state';
-import { CROSSOVER_RADIUS, crossoverAt, slip2At, slipAt, TRACK_SPACING, TRACKS } from './layout';
+import { CROSSOVER_RADIUS, crossoverAt, scissors, slip2At, slipAt, TRACK_SPACING, TRACKS } from './layout';
+import { loopShape, STRAIGHT_STATIONS } from './loop';
 import * as THREE from 'three';
 import { camera, CAMERA_NEAR, controls, moduleListeners, renderer, setCameraNear } from './scene';
-import { cameraView, leanBackThen, parseCameraView, resetCamera, setCameraView, setDriverLean, setLeanBackThen, skipAnimation } from './camera';
+import { cameraView, leanBackThen, parseCameraView, resetCamera, safeInsets, setCameraView, setDriverLean, setLeanBackThen, skipAnimation } from './camera';
 import { parseWeather, setWeather, showWeather, weather } from './weather';
 import { drawSign, homeStation, refreshStations, showHomeStation, stations } from './stations';
 import { buildWorld } from './world';
@@ -161,7 +162,11 @@ if (DEBUG_PANEL) {
     const R = state.radius;
     const [slip, slip2] = [slipAt(R), slip2At(R)];
     const link = slip ? `slips ${slip.radius.toFixed(1)} m (outer)${slip2 ? `, ${slip2.radius.toFixed(1)} m (inner)` : ''}` : crossoverAt(R) ? `crossover ${CROSSOVER_RADIUS} m` : null;
-    const text = [`ring ${R.toFixed(1)} m${TRACKS === 2 ? `, outer ${(R + TRACK_SPACING).toFixed(1)} m (tracks ${TRACK_SPACING.toFixed(2)} m apart)` : ''}`, ...(link ? [link] : [])].join('\n');
+    const shape = loopShape();
+    const ring = STRAIGHT_STATIONS
+      ? `loop: ${shape.sides} straights ${shape.straight.toFixed(1)} m, corners ${shape.corner.toFixed(1)} m${TRACKS === 2 ? ` (tracks ${TRACK_SPACING.toFixed(2)} m apart), scissors ${scissors()?.length.toFixed(1)} m (radius ${scissors()?.radius.toFixed(0)} m)` : ''}`
+      : `ring ${R.toFixed(1)} m${TRACKS === 2 ? `, outer ${(R + TRACK_SPACING).toFixed(1)} m (tracks ${TRACK_SPACING.toFixed(2)} m apart)` : ''}`;
+    const text = [ring, ...(link ? [link] : [])].join('\n');
     radii = { key, text };
     return text;
   };
@@ -203,9 +208,12 @@ if (DEBUG_PANEL) {
     };
     showLines(readout, [...radiiText().split('\n'), `speed ${v.toFixed(1)} m/s (${(v * 3.6).toFixed(0)} km/h)`]);
     showLines(settings, [
-      `train ${stock.loco}, ${stockCarriages(stock)} × ${stockLength(stock)} m${stock.carriages === null && stock.length === null ? ' (defaults)' : ''}`,
-      `tracks ${TRACKS}, ${state.names.length} names${myName ? ' plus me' : ''}`,
+      `train ${stock.loco}, ${stockCarriages(stock)} × ${+stockLength(stock).toFixed(2)} m${stock.carriages === null && stock.length === null ? ' (defaults)' : ''}`,
+      `tracks ${TRACKS}${STRAIGHT_STATIONS ? ', straight stations' : ''}, ${state.names.length} names${myName ? ' plus me' : ''}`,
       `camera ${cameraView}, weather ${weather}, ${getLang()}${state.drive ? ', driving' : ''}`,
+      // (the safe area's size in CSS pixels, clear of notches and rounded corners, and the pixel ratio:
+      // to frame a view the same way again)
+      ((s) => `screen ${innerWidth - s.l - s.r} × ${innerHeight - s.t - s.b} at ${devicePixelRatio}× (safe area)`)(safeInsets()),
       // Where the train is (along its route, on which piece of track; its front car's middle) and the camera
       `at s ${state.s.toFixed(1)} on ${route?.span(state.s, state.s)[0]?.id ?? '?'}${state.offRoute ? ' (off the usual path)' : ''}${trainReversed() ? ', reversed' : ''}`,
       `middle ${posText(state.pos)}`,
@@ -272,9 +280,8 @@ async function applyStock(next: RollingStock): Promise<boolean> {
   showTrain();
   if (reversed && canReverse()) setTrainReversed(true, true);
   if (state.drive) state.drive.dir = trainReversed() ? -1 : 1;
-  buildWorld(); // places the train from state.pos
+  buildWorld(); // places the train from state.pos; the camera back to its default view if the track moved
   placeTrain(train);
-  resetCamera(); // the default view, or the picked station's close-up
   syncStockUrl();
   return true;
 }
@@ -311,7 +318,7 @@ function syncStockUrl(): void {
   // (left empty, each field takes the train type's default, shown greyed)
   const showLengthDefault = () => {
     const entry = TRAINS[locoSelect.value as LocoKind];
-    lengthInput.placeholder = String(entry?.length ?? 9);
+    lengthInput.placeholder = String(+(entry?.length ?? 9).toFixed(2)); // (to the centimetre)
     carriagesInput.placeholder = String(entry?.carriages ?? 1);
   };
   locoSelect.addEventListener('change', showLengthDefault);

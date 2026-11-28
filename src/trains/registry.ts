@@ -50,6 +50,8 @@ export const TRAINS: Record<LocoKind, TrainEntry> = {
   },
   ubahn: { length: 18.8, carriages: 3, topSpeed: 80, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_C2 })) },
   ubahna: { length: 18.0, carriages: 4, topSpeed: 80, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_A })) },
+  // (a car's body 17.676 m and 232 mm to the next; London's standard platform height for tube stock, below its floor)
+  tube73: { length: 17.676 + 0.232, carriages: 6, topSpeed: 72, platform: 0.52, signs: 'lu', load: () => import('./units/tube73').then((m) => ({ traction: m.TUBE_1973 })) },
   s481: { length: 18.05, carriages: 4, topSpeed: 100, platform: 0.95, load: () => import('./units/s481').then((m) => ({ traction: m.S481 })) },
   ice2: { length: 26.4, carriages: 2, topSpeed: 280, platform: 0.76, load: () => import('./units/ice2').then((m) => ({ traction: m.ICE2 })) },
   icel: { length: 13.72, carriages: 6, topSpeed: 230, platform: 0.76, load: () => import('./units/icel').then((m) => ({ traction: m.ICEL })) },

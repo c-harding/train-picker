@@ -147,8 +147,12 @@ export interface Rod {
 
 /** A multiple unit's car before it's placed in the train. */
 export type CarSpec = Omit<UnitCar, 'offset'>;
-/** What the line must provide for a train's traction: an overhead line, a third rail, or nothing (steam, diesel). */
-export type PowerSupply = 'overhead' | 'thirdRail' | null;
+/**
+ * What the line must provide for a train's traction: an overhead line, a third rail (contact on its
+ * underside, as in Munich and Berlin), London's four rails (a positive rail beside the track and a
+ * negative one in its middle, both contact on top), or nothing (steam, diesel).
+ */
+export type PowerSupply = 'overhead' | 'thirdRail' | 'fourRail' | null;
 interface TractionBase {
   /** What the line must provide for it. */
   powerSupply: PowerSupply;
@@ -193,6 +197,8 @@ export interface UnitType extends TractionBase {
   endWheelbase?: number;
   /** Two-car units with a shunting end instead of a second cab (paired off so the train's ends are cabs). */
   shuntingEnds?: boolean;
+  /** Units with a cab at one end only, the other a plain car end (no cab), coupled back to back in pairs; a unit left over has a cab at each end. */
+  pairedUnits?: boolean;
   /** Gap between coupled units, and before a hauled coach (default UNIT_GAP). */
   unitGap?: number;
   build: (c: UnitCar, index: number) => Car;
@@ -255,7 +261,7 @@ export interface TrainType extends TrainVehicles {
   /** Platform height above the rails (rounded to 5 cm). */
   platform: number;
   /** The station boards' style (default DB's). */
-  signs?: 'mvg';
+  signs?: 'mvg' | 'lu';
   /** Track gauge and sleeper length, if not standard. */
   gauge?: number;
   sleeper?: number;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { box, mat } from '../../util';
-import { RAIL_TOP, THIRD_RAIL } from '../../railway';
+import { CENTRE_RAIL, POSITIVE_RAIL, RAIL_TOP, THIRD_RAIL } from '../../railway';
 import type { Car, CarEnds, CarSpec, CoachCar, CoachType, DoorCar, Lead, Panto, UnitCar, UnitType } from '../types';
 import { consist } from '../consist';
 import { addWheels } from './wheels';
@@ -74,6 +74,12 @@ export const EMU_SPECS = {
   // U-Bahn A: the cab's face 0.225 m beyond the 18.0 m car, bogie centres 12 m apart; the front
   // upright, rounded only at its corners in plan
   ubahna: { dim: { bodyBottom: RAIL_TOP + 0.55, eaves: RAIL_TOP + 3.2, roofRise: 0.35, planRound: 0.45, nose: 0.02, jointGap: 0.6, width: 2.9 }, cabExtra: 0.225, endBogie: 18.225 - 3.4 - 12 },
+  // 1973 tube stock (from its general arrangement drawings): 2.629 m wide over the body panels and
+  // 2.888 m tall, the sides 2.19 m up to the shoulders and the roof arching over from there; the
+  // driving motor car's body 17.473 m over its ends, the others' 17.676 m, 232 mm between cars (a
+  // car's length reaching halfway across: its body's and half that at each gangway); its cab end's
+  // bogie centre 3.073 m in from its face; the front upright, its corners a little rounded in plan
+  tube73: { dim: { bodyBottom: RAIL_TOP + 0.67, eaves: RAIL_TOP + 2.19, roofRise: 2.888 - 2.19, planRound: 0.12, nose: 0.02, jointGap: 0.232, width: 2.629 }, cabExtra: 17.473 - 17.676 - 0.232 / 2, endBogie: 3.073 },
   // 481: each car's end bogie 14.30 m from the shared one; the fronts nearly upright, rounded at the corners
   s481: { dim: { bodyBottom: RAIL_TOP + 0.85, eaves: RAIL_TOP + 3.48, roofRise: 0.1 /* a flat roof, only its edges rounded */, planRound: 0.35, nose: 0.45, jointGap: 0.6, width: 3.14 }, cabExtra: 0, endBogie: 18.05 - 14.3 },
   // ICE 2: a long nose sloping up from a low tip, rounded in plan
@@ -107,13 +113,19 @@ export function unitCars(units: number[], L: number): CarSpec[] {
     return fromBack % 2 === 0 ? 'front' : 'rear';
   };
   const pantos = consist.powerSupply === 'overhead' ? u.pantos : undefined;
+  /** Whether the ui-th unit has its cabs at its front and its rear: both, unless coupled back to back in a pair (see pairedUnits). */
+  const cabsOf = (ui: number): [boolean, boolean] => {
+    if (!u.pairedUnits || (units.length % 2 === 1 && ui === units.length - 1)) return [true, true];
+    return ui % 2 === 0 ? [true, false] : [false, true];
+  };
   return units.flatMap((m, ui) =>
     Array.from({ length: m }, (_, i) => {
       const [pantoFront, pantoRear] = pantos?.(i, m) ?? [null, null];
+      const [cabFront, cabRear] = [i === 0 && cabsOf(ui)[0], i === m - 1 && cabsOf(ui)[1]];
       return {
-        len: L + (i === 0 ? consist.cabExtra : 0) + (i === m - 1 ? consist.cabExtra : 0),
-        cabFront: i === 0,
-        cabRear: i === m - 1,
+        len: L + (cabFront ? consist.cabExtra : 0) + (cabRear ? consist.cabExtra : 0),
+        cabFront,
+        cabRear,
         flatFront: !!u.shuntingEnds && m === 2 && i === 0 && pairFlat(ui) === 'front',
         flatRear: !!u.shuntingEnds && m === 2 && i === m - 1 && pairFlat(ui) === 'rear',
         pantoFront,
@@ -217,8 +229,21 @@ export function unitRunningGear(g: THREE.Group, c: UnitCar, dark: THREE.Material
   const bolster = (cx: number) => {
     if (bb - frameTop > 0.02) g.add(box(0.8, bb - frameTop + 0.02, 2 * frameZ + 0.14, dark, cx, (frameTop + bb) / 2, 0));
   };
-  // Third rail: a collector shoe each side of each bogie or single axle, pressing up against its underside
+  // Third rail: a collector shoe each side of each bogie or single axle, pressing up against its
+  // underside (London's positive rail: riding on its top)
   const shoe = (cx: number, side: number) => {
+    if (consist.powerSupply === 'fourRail') {
+      const P = POSITIVE_RAIL;
+      const z0 = frameZ + 0.07;
+      const z1 = P.off + 0.04;
+      g.add(box(0.08, 0.05, z1 - z0, dark, cx, P.top + 0.06, (side * (z0 + z1)) / 2));
+      g.add(box(0.32, 0.03, 0.12, mat(0x55595d, { metalness: 0.5, roughness: 0.5 }), cx, P.top + 0.015, side * P.off));
+      // hung from the bogie: up from the beam's inner end to the frame's underside, and down from the beam to the shoe
+      const frameBottom = RAIL_TOP + UNIT_WHEEL_R + 0.12 - 0.21;
+      g.add(box(0.08, frameBottom - (P.top + 0.035) + 0.01, 0.06, dark, cx, (P.top + 0.035 + frameBottom) / 2, side * (z0 + 0.03)));
+      g.add(box(0.06, 0.03, 0.06, dark, cx, P.top + 0.03 + 0.005, side * P.off));
+      return;
+    }
     const T = THIRD_RAIL;
     const z0 = frameZ + 0.07;
     const z1 = T.off - 0.04;
@@ -228,12 +253,22 @@ export function unitRunningGear(g: THREE.Group, c: UnitCar, dark: THREE.Material
     const frameBottom = RAIL_TOP + UNIT_WHEEL_R + 0.12 - 0.21;
     if (frameBottom > T.bottom) g.add(box(0.08, frameBottom - T.bottom + 0.01, 0.06, dark, cx, (T.bottom + frameBottom) / 2, side * (z0 + 0.03)));
   };
+  // Centre rail (four-rail): a shoe under the bogie's middle riding on its top, hung from a beam
+  // across between the frames
+  const centreShoe = (cx: number) => {
+    const top = CENTRE_RAIL.top;
+    const beamY = RAIL_TOP + UNIT_WHEEL_R + 0.12 - 0.21 - 0.03;
+    g.add(box(0.32, 0.03, 0.12, mat(0x55595d, { metalness: 0.5, roughness: 0.5 }), cx, top + 0.015, 0));
+    g.add(box(0.08, 0.06, 2 * frameZ, dark, cx, beamY, 0));
+    if (beamY - 0.03 > top + 0.03) g.add(box(0.06, beamY - 0.03 - (top + 0.03), 0.06, dark, cx, (beamY - 0.03 + top + 0.03) / 2, 0));
+  };
   const bogie = (cx: number, wheelbase: number) => {
     xs.push(cx + wheelbase / 2, cx - wheelbase / 2);
     for (const side of [-1, 1]) {
       g.add(box(wheelbase + 0.9, 0.42, 0.14, dark, cx, RAIL_TOP + UNIT_WHEEL_R + 0.12, side * frameZ));
-      if (consist.powerSupply === 'thirdRail') shoe(cx, side);
+      if (consist.powerSupply === 'thirdRail' || consist.powerSupply === 'fourRail') shoe(cx, side);
     }
+    if (consist.powerSupply === 'fourRail') centreShoe(cx);
     bolster(cx);
   };
   // A single axle: an axle box each side with a spring and a hanger up to the body
@@ -247,7 +282,7 @@ export function unitRunningGear(g: THREE.Group, c: UnitCar, dark: THREE.Material
         g.add(box(1.2, 0.12, 0.14, dark, x, hub + 0.24, side * frameZ));
         if (bb - hub - 0.3 > 0.02) g.add(box(0.12, bb - hub - 0.3 + 0.02, 0.14, dark, x, (hub + 0.3 + bb) / 2, side * frameZ));
       }
-      if (consist.powerSupply === 'thirdRail') shoe(x, side);
+      if (consist.powerSupply === 'thirdRail' || consist.powerSupply === 'fourRail') shoe(x, side);
     }
   };
   // ownBogies: not articulated, a bogie near each end of every car

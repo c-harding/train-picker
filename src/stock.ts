@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const LOCO_KINDS = ['compact', 'full', 'taurus', 'railjet', 's423', 'flirt', 'lint', 'desiro', 'kiss', 'rjkiss', 'allegra', 'ubahn', 'ubahna', 's481', 'ice2', 'icel'] as const;
+const LOCO_KINDS = ['compact', 'full', 'taurus', 'railjet', 's423', 'flirt', 'lint', 'desiro', 'kiss', 'rjkiss', 'allegra', 'ubahn', 'ubahna', 'tube73', 's481', 'ice2', 'icel'] as const;
 export type LocoKind = (typeof LOCO_KINDS)[number];
 /** Rolling stock: which train type, how many carriages, and how long they are. */
 export interface RollingStock {

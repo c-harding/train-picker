@@ -4,7 +4,10 @@ import { mod } from './util';
 import { neverPicked, randInt } from './names';
 import { consist, driverLeanX } from './trains/consist';
 import { type Run, state, type Station } from './state';
-import { circumference, homeStartS, posToS, ringS, stationAt, sToPos, tunnelCurveX, tunnelHiddenAngle } from './layout';
+import * as THREE from 'three';
+import { circumference, homeStartS, posToS, stationAt, sToPos, trackPose, tunnelCurveX, tunnelHiddenAngle, tunnelOccluder } from './layout';
+import { camera } from './scene';
+import { RAIL_TOP } from './railway';
 import { cameraView, driverLean, flyCamera, frameCamera, inStationView, setInStationView, setLeanBackThen, setUserMovedCamera, stationView } from './camera';
 import { refreshStations, stations } from './stations';
 import { burstConfetti } from './effects';
@@ -69,7 +72,7 @@ function tripDistance(st: Station, laps: number): number {
   const onRing = Math.max(state.s, 0);
   const leadIn = onRing - state.s; // distance still to go on the straight, if any
   // Stop with the train's midpoint level with the station, so it fills the platform.
-  const target = ringS(st.angle) + consist.leadAhead;
+  const target = st.d + consist.leadAhead;
   return leadIn + mod(target - onRing, C) + laps * C;
 }
 
@@ -208,9 +211,50 @@ export function tunnelStartS(): number {
   return tunnelCurveX - tunnelHiddenAngle() * state.radius - lead;
 }
 
+/**
+ * Where the train starts its opening run: in the driver's view as tunnelStartS; else just far enough
+ * into the tunnel that none of it shows from where the camera is: its front's corners, top to
+ * bottom, hidden behind the hill, the portal or the bore's bend, searched between tunnelStartS (out
+ * of sight from anywhere) and the home station.
+ */
+function spawnS(): number {
+  const deepest = tunnelStartS();
+  if (cameraView === 'driver' || !tunnelOccluder) return deepest;
+  const occluder = tunnelOccluder;
+  occluder.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster();
+  const eye = camera.position.clone();
+  const hw = consist.dim.width / 2 + 0.1;
+  const tops = [RAIL_TOP + 0.4, consist.dim.eaves, consist.dim.eaves + consist.dim.roofRise];
+  const hidden = (s: number) => {
+    for (const back of [0, 3]) {
+      const { x, z, yaw } = trackPose(s + consist.front - back);
+      // (across the track: square to its heading)
+      const [ax, az] = [Math.sin(yaw), Math.cos(yaw)];
+      for (const side of [-1, 1])
+        for (const h of tops) {
+          const p = new THREE.Vector3(x + side * hw * ax, h, z + side * hw * az);
+          const dist = eye.distanceTo(p);
+          ray.set(eye, p.clone().sub(eye).normalize());
+          ray.far = dist - 0.05;
+          if (!ray.intersectObject(occluder, true).length) return false;
+        }
+    }
+    return true;
+  };
+  let [lo, hi] = [deepest, homeStartS];
+  if (hidden(hi)) return hi;
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (hidden(mid)) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /** The train comes out of the tunnel and brakes to a stop at the home station (not after a hot reload). */
 export function startOpeningRun(): void {
-  const from = tunnelStartS();
+  const from = spawnS();
   const delta = homeStartS - from;
   state.s = from;
   state.pos = sToPos(from);

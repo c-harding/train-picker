@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { letterFont, letterGeometry } from '../../wallLetters';
 import { box, flatOn, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
@@ -492,7 +493,33 @@ export function makeDesiroCar(c: UnitCar, index: number): Car {
     geo.computeBoundingBox();
     geo.translate(0, -Math.min(0, geo.boundingBox!.min.y), 0);
     // in front of the bands and the windows' surrounds, so it never flickers against them
-    addSideLetters(g, geo, mat(color, { roughness: 0.5 }), cx, bottom, W / 2 + WIN_OUT + 0.012);
+    const out = WIN_OUT + 0.012;
+    addSideLetters(g, L.archedRoof ? onRoofCurve(geo, bottom, out) : geo, mat(color, { roughness: 0.5 }), cx, bottom, W / 2 + out);
+  };
+  /**
+   * Lettering standing `bottom` up, moved onto the arched roof where it reaches above the eaves:
+   * each point (finely divided, so the faces follow the curve) the same distance out from the arch
+   * along its normal as from the flat side (out, plus its depth), still relative to the flat side.
+   */
+  const onRoofCurve = (flat: THREE.BufferGeometry, bottom: number, out: number) => {
+    const geo = new TessellateModifier(0.02, 8).modify(flat);
+    flat.dispose();
+    const p = geo.getAttribute('position') as THREE.BufferAttribute;
+    const [hw, rise] = [W / 2, D.roofRise];
+    for (let i = 0; i < p.count; i++) {
+      const h = bottom + p.getY(i);
+      if (h <= D.eaves) continue;
+      const k = Math.min((h - D.eaves) / rise, 1);
+      const z = hw * Math.sqrt(1 - k * k);
+      // (the arch's outward normal there)
+      const [nz, ny] = [z / hw ** 2, (h - D.eaves) / rise ** 2];
+      const nl = Math.hypot(nz, ny);
+      const off = out + p.getZ(i);
+      p.setY(i, h + (ny / nl) * off - bottom);
+      p.setZ(i, z + (nz / nl) * off - (hw + out));
+    }
+    geo.computeVertexNormals();
+    return geo;
   };
   // as wide as the stretch between the doors allows, not just the strip's windows
   const t0 = doors[0] + dHalf + 0.25;

@@ -1,4 +1,5 @@
-import { CROSSOVER_RADIUS, JOIN_ANGLE, leadAt, leadDist, leadMarks, posToS, ringAngle, ringAt, setTrackPath, type Slip, slipZ, TRACK_SPACING, TUNNEL_BEND } from './layout';
+import { CROSSOVER_RADIUS, JOIN_ANGLE, leadAt, leadDist, leadMarks, posToS, ringAt, ringDist, setTrackPath, type Slip, slipZ, TRACK_SPACING, TUNNEL_BEND } from './layout';
+import { loopLength, loopParts, loopPoint } from './loop';
 import { onSwitchChange, type SwitchId, switchRoute } from './track';
 import { state, type TrainPos } from './state';
 import { consist } from './trains/consist';
@@ -16,15 +17,18 @@ interface Piece {
   id: string;
   len: number;
   at: (u: number) => Pose;
+  /** A piece of a loop track: level with d0 to d1 round the loop (on the train's track), o outwards from it. */
+  ring?: { d0: number; d1: number; o: number };
 }
 /** One end of a piece: its start (0) or its end (1). */
 type End = `${string}:${0 | 1}`;
-/** A switch: the end at its toe (trunk), and those of its two routes (a: route 0, b: route 1). */
+/** A switch: the end at its toe (trunk), and those of its two routes (a: route 0, b: route 1); the route it rests at, for the usual path, if not as restRoute has it. */
 interface Junction {
   id: SwitchId;
   trunk: End;
   a: End;
   b: End;
+  rest?: 0 | 1;
 }
 
 const yawOf = (dx: number, dz: number) => Math.atan2(-dz, dx);
@@ -65,17 +69,18 @@ interface Network {
 /**
  * The layout's network: for each track its tunnel curve (centred on (tunnelX, 0)), its straight
  * lead-in (z = −r, up to the points at x = 0) and its ring; with two tracks, the slips (the
- * inner one's mirror past the points) or the crossover between them. Pieces are split at each
+ * inner one's mirror past the points) or the crossover between them, or (straight stations) the
+ * double crossover of that length on the straight ahead of the points. Pieces are split at each
  * switch's toe (its centre line's).
  */
-export function buildNetwork(R: number, tunnelX: number, stations: number, two: { R2: number; slip: Slip | null; slip2: Slip | null; crossover: { from: number; to: number } | null } | null): Network {
+export function buildNetwork(R: number, tunnelX: number, stations: number, two: { R2: number; slip: Slip | null; slip2: Slip | null; crossover: { from: number; to: number } | null; scissors: { length: number; radius: number } | null } | null): Network {
   const pieces = new Map<string, Piece>();
   const joins = new Map<End, End>();
   const junctions: Junction[] = [];
   const add = (p: Piece) => (pieces.set(p.id, p), p);
   const join = (a: End, b: End) => (joins.set(a, b), joins.set(b, a));
-  /** A ring's angle (from its join, anticlockwise) at x on its far side (z < 0). */
-  const ringAngle = (r: number, x: number) => mod(Math.atan2(-Math.sqrt(r * r - x * x), x) - JOIN_ANGLE, 2 * Math.PI) + JOIN_ANGLE;
+  /** (the circle) How far round from its join a ring of radius r is level with x on its far side (z < 0), on the train's ring. */
+  const ringD = (r: number, x: number) => R * mod(Math.atan2(-Math.sqrt(r * r - x * x), x) - JOIN_ANGLE, 2 * Math.PI);
   /** A track's tunnel curve, then its lead-in split at the given x: their ids in order. */
   const track = (name: string, r: number, splits: number[]) => {
     add(arc(`${name}.tunnel`, tunnelX, 0, r, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2));
@@ -85,11 +90,28 @@ export function buildNetwork(R: number, tunnelX: number, stations: number, two: 
     join(`${name}.tunnel:1`, `${ids[0]}:0`);
     return ids;
   };
-  /** A ring split at the given angles: its pieces' ids in order from its join, and those starting and ending at an angle. */
-  const ring = (name: string, r: number, angles: number[]) => {
-    const as = [JOIN_ANGLE, ...angles.sort((u, v) => u - v), JOIN_ANGLE + 2 * Math.PI];
-    const ids = as.slice(1).map((a, i) => add(arc(`${name}${i}`, 0, 0, r, as[i], a)).id);
-    return { ids, from: (a: number) => ids[as.indexOf(a)], to: (a: number) => ids[as.indexOf(a) - 1] };
+  /**
+   * A loop track o outwards from the train's, as a piece for each straight and corner, split also
+   * level with the given distances round the loop: its pieces' ids in order from its join, and
+   * those starting and ending at one of those distances.
+   */
+  const ring = (name: string, o: number, splits: number[]) => {
+    const parts = loopParts(0, loopLength()).flatMap(({ d0, d1, r }) => {
+      const ds = [d0, ...splits.filter((d) => d > d0 && d < d1).sort((u, v) => u - v), d1];
+      return ds.slice(1).map((d, i) => ({ d0: ds[i], d1: d, r }));
+    });
+    const cuts = parts.map((q) => q.d0);
+    const ids = parts.map(({ d0, d1, r }, i) => {
+      const a = loopPoint(d0, o);
+      const b = loopPoint(d1, o);
+      // (a corner round its centre, in from the track by its radius there)
+      const [cx, cz] = [a.x - (r + o) * Math.sin(a.psi), a.z + (r + o) * Math.cos(a.psi)];
+      const p = r ? arc(`${name}${i}`, cx, cz, r + o, a.psi - Math.PI / 2, a.psi - Math.PI / 2 + (d1 - d0) / r) : line(`${name}${i}`, a.x, a.z, b.x, b.z);
+      return add({ ...p, ring: { d0, d1, o } }).id;
+    });
+    // (each piece runs into the next, except at the splits: those are switches' toes, which join them)
+    for (let i = 1; i < ids.length; i++) if (!splits.includes(cuts[i])) join(`${ids[i - 1]}:1`, `${ids[i]}:0`);
+    return { ids, from: (d: number) => ids[cuts.indexOf(d)], to: (d: number) => ids[cuts.indexOf(d) - 1] };
   };
   /** A slip's curve as an arc, from x0 to x1 (x increasing). */
   const slipArc = (id: string, sl: Slip, x0: number, x1: number) => {
@@ -105,7 +127,9 @@ export function buildNetwork(R: number, tunnelX: number, stations: number, two: 
   const sl2 = two?.slip2 ?? null;
   const xo = two?.crossover ?? null;
   const lead1 = track('t1', R, [...(sl ? [sl.from] : []), ...(sl2 ? [sl2.to] : []), ...(xo ? [xo.from] : [])]);
-  const ring1 = ring('r1', R, []).ids;
+  const sc = two?.scissors?.length ?? 0;
+  const loop1 = ring('r1', 0, sc ? [sc] : []);
+  const ring1 = loop1.ids;
   // The train's points at x = 0, their routes back towards −x: the lead-in (a) and the ring's end (b);
   // with the mirror, toe to toe with its points, whose routes run on: the mirror (a) and the ring (b)
   if (sl2) {
@@ -118,17 +142,42 @@ export function buildNetwork(R: number, tunnelX: number, stations: number, two: 
     add(arc('m.curve', -cx, cz, sl2.radius, ang(-sl2.to), ang(-sl2.from)));
     join('m.straight:1', 'm.curve:0');
     junctions.push({ id: 'mirror', trunk: 'j:1', a: 'm.straight:0', b: `${ring1[0]}:0` });
+  } else if (sc) {
+    // (the double crossover's facing switch on the train's track, toe to toe with its points)
+    add(joint('j', 0, -R));
+    junctions.push({ id: 'main', trunk: 'j:0', a: `${lead1.at(-1)}:1`, b: `${ring1.at(-1)}:1` });
+    junctions.push({ id: 'mirror', trunk: 'j:1', a: `${ring1[0]}:0`, b: 'xA1:0', rest: 0 });
   } else junctions.push({ id: 'main', trunk: `${ring1[0]}:0`, a: `${lead1.at(-1)}:1`, b: `${ring1.at(-1)}:1` });
 
   if (two) {
     const { R2 } = two;
     const lead2 = track('t2', R2, xo ? [xo.to] : []);
     // The outer ring, split where the slips (and the mirror) touch it
-    const toes = { slip: sl && ringAngle(R2, sl.to), slip2: sl2 && ringAngle(R2, sl2.from), mirror: sl2 && ringAngle(R2, -sl2.from) };
-    const ring2 = ring('r2', R2, Object.values(toes).filter((a): a is number => a !== null));
-    // (the piece starting (0) or ending (1) at angle a)
-    const ringAt = (a: number, end: 0 | 1) => (end ? ring2.to(a) : ring2.from(a));
-    junctions.push({ id: 'main2', trunk: `${ring2.ids[0]}:0`, a: `${lead2.at(-1)}:1`, b: `${ring2.ids.at(-1)}:1` });
+    const toes = { slip: sl && ringD(R2, sl.to), slip2: sl2 && ringD(R2, sl2.from), mirror: sl2 && ringD(R2, -sl2.from) };
+    const ring2 = ring('r2', R2 - R, [...Object.values(toes).filter((d): d is number => d !== null), ...(sc ? [sc] : [])]);
+    // (the piece starting (0) or ending (1) level with d)
+    const ringAt = (d: number, end: 0 | 1) => (end ? ring2.to(d) : ring2.from(d));
+    if (sc) {
+      // The double crossover: toe to toe with each track's points, a diagonal off each, outwards
+      // from the train's track and inwards from the outer one, each two arcs of the same radius
+      // reversing halfway; they cross in the middle, and join the other track at x = sc
+      add(joint('j2', 0, -R2));
+      junctions.push({ id: 'main2', trunk: 'j2:0', a: `${lead2.at(-1)}:1`, b: `${ring2.ids.at(-1)}:1` });
+      junctions.push({ id: 'xoLead2', trunk: 'j2:1', a: `${ring2.ids[0]}:0`, b: 'xB1:0' });
+      const Rc = two.scissors!.radius;
+      const mid = sc / 2;
+      const zMid = -R - Rc + Math.sqrt(Rc * Rc - mid * mid);
+      add(arc('xA1', 0, -R - Rc, Rc, Math.PI / 2, Math.atan2(zMid + R + Rc, mid)));
+      add(arc('xA2', sc, -R2 + Rc, Rc, Math.atan2(zMid + R2 - Rc, mid - sc), -Math.PI / 2));
+      join('xA1:1', 'xA2:0');
+      // (the other: its mirror image across the middle between the tracks)
+      const zMidB = -(R + R2) - zMid;
+      add(arc('xB1', 0, -R2 + Rc, Rc, -Math.PI / 2, Math.atan2(zMidB + R2 - Rc, mid)));
+      add(arc('xB2', sc, -R - Rc, Rc, Math.atan2(zMidB + R + Rc, mid - sc), Math.PI / 2));
+      join('xB1:1', 'xB2:0');
+      junctions.push({ id: 'mirrorRing', trunk: `${ring2.from(sc)}:0`, a: `${ring2.to(sc)}:1`, b: 'xA2:1' });
+      junctions.push({ id: 'xoLead', trunk: `${loop1.from(sc)}:0`, a: `${loop1.to(sc)}:1`, b: 'xB2:1' });
+    } else junctions.push({ id: 'main2', trunk: `${ring2.ids[0]}:0`, a: `${lead2.at(-1)}:1`, b: `${ring2.ids.at(-1)}:1` });
     if (sl && toes.slip !== null) {
       // Leaving the train's lead-in at sl.from (its routes on towards +x), onto the outer ring at
       // sl.to (its routes back towards −x)
@@ -159,6 +208,53 @@ export function buildNetwork(R: number, tunnelX: number, stations: number, two: 
   return { pieces, joins, junctions, start: 't1.tunnel', ring: ring1[0], tunnelX, stations };
 }
 
+/**
+ * Every way through the switches: for each switch and each of its routes, the track from `reach`
+ * back beyond its toe to `reach` along that route (every way on, both ways at a facing switch), as
+ * points every `step` along it.
+ */
+export function junctionPaths(net: Network, reach: number, step = 0.5): [number, number][][] {
+  type Run = { p: Piece; rev: boolean; upTo: number }[];
+  /** The ways on from entering a piece at `end`, as far as `dist` (only so far along the last piece). */
+  const enter = (end: End, dist: number): Run[] => {
+    const [id, k] = end.split(':');
+    const p = net.pieces.get(id)!;
+    const seg = { p, rev: k === '1', upTo: Math.min(p.len, dist) };
+    if (p.len >= dist) return [[seg]];
+    const on = beyond(`${id}:${k === '1' ? 0 : 1}`, dist - p.len);
+    return on.length ? on.map((run) => [seg, ...run]) : [[seg]];
+  };
+  /** The ways on beyond leaving a piece at `out`. */
+  const beyond = (out: End, dist: number): Run[] => {
+    const plain = net.joins.get(out);
+    if (plain) return enter(plain, dist);
+    for (const j of net.junctions) {
+      if (j.trunk === out) return [...enter(j.a, dist), ...enter(j.b, dist)];
+      if (j.a === out || j.b === out) return enter(j.trunk, dist);
+    }
+    return [];
+  };
+  /** A run's points every step, from where it starts. */
+  const points = (run: Run): [number, number][] =>
+    run.flatMap(({ p, rev, upTo }) => {
+      const n = Math.max(1, Math.ceil(upTo / step));
+      return Array.from({ length: n }, (_, i) => {
+        const q = p.at(rev ? p.len - (upTo * i) / n : (upTo * i) / n);
+        return [q.x, q.z] as [number, number];
+      });
+    });
+  const paths: [number, number][][] = [];
+  for (const j of net.junctions)
+    for (const route of [j.a, j.b])
+      for (const back of enter(j.trunk, reach))
+        for (const on of enter(route, reach)) {
+          // (each point once: pieces meet end to end, and a joint between switches has no length)
+          const pts = [...points(back).reverse(), ...points(on)];
+          paths.push(pts.filter((q, i) => !i || Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) > 1e-6));
+        }
+  return paths;
+}
+
 /** A switch passed on entering a segment (going forwards): which, whether facing (choosing a route) or trailing, and the route taken. */
 type Passage = { id: SwitchId; facing: boolean; route: 0 | 1 };
 /** Where leaving a piece at end `out` leads: the end of the next piece entered there, and any switch passed. */
@@ -167,7 +263,7 @@ function follow(net: Network, out: End, rest = false): { into: End; passage: Pas
   if (plain) return { into: plain, passage: null };
   for (const j of net.junctions) {
     if (j.trunk === out) {
-      const route = rest ? (j.id === 'main' ? 1 : restRoute(j.id)) : switchRoute(j.id);
+      const route = rest ? (j.rest ?? (j.id === 'main' ? 1 : restRoute(j.id))) : switchRoute(j.id);
       const into = route ? j.b : j.a;
       // (toe to toe: through the joint into the next switch)
       return { into, passage: { id: j.id, facing: true, route } };
@@ -277,9 +373,9 @@ const trackRadius = (track: 1 | 2) => state.radius + (track === 2 ? TRACK_SPACIN
 export function posAt(s: number): TrainPos {
   const { p, rev, u } = route!.locate(s);
   const ring = RING.exec(p.id);
-  if (ring) {
-    const q = p.at(u);
-    return { on: 'ring', track: ring[1] === '2' ? 2 : 1, at: ringAt(Math.atan2(q.z, q.x), route!.network.stations), n: route!.network.stations, rev };
+  if (ring && p.ring) {
+    const { d0, d1 } = p.ring;
+    return { on: 'ring', track: ring[1] === '2' ? 2 : 1, at: ringAt(d0 + ((d1 - d0) * u) / p.len), n: route!.network.stations, rev };
   }
   const lead = LEAD.exec(p.id);
   if (lead) {
@@ -307,13 +403,12 @@ export function layAt(pos: TrainPos, s: number): number | null {
   if (pos.on === 'ring') {
     const ofTrack = (t: number) => pieces.filter((p) => RING.exec(p.id)?.[1] === String(t));
     const ring = ofTrack(pos.track).length ? ofTrack(pos.track) : ofTrack(1);
-    const a = ringAngle(pos.at, pos.n);
+    const d = ringDist(pos.at, pos.n);
     for (const p of ring) {
-      // (each a piece of the ring anticlockwise from where it starts)
-      const q = p.at(0);
-      const u = Math.hypot(q.x, q.z) * mod(a - Math.atan2(q.z, q.x), 2 * Math.PI);
-      if (u > p.len + 1e-9) continue;
-      r.placeOn(p, Math.min(u, p.len), pos.rev, s);
+      const { d0, d1 } = p.ring!;
+      const k = mod(d - d0, loopLength());
+      if (k > d1 - d0 + 1e-9) continue;
+      r.placeOn(p, Math.min((k / (d1 - d0)) * p.len, p.len), pos.rev, s);
       return s;
     }
     return null;

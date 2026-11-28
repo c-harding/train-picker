@@ -8,7 +8,8 @@ import { myName } from './names';
 import { consist, driverLeanX } from './trains/consist';
 import { unitDoors } from './trains/kit/units';
 import { state, type Station } from './state';
-import { HOME_PLATFORM_INNER, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, RAMP_LEN } from './layout';
+import { BED_TOP, LEAD_BED_TOP, HOME_PLATFORM_INNER, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, RAMP_LEN } from './layout';
+import { loopPoint } from './loop';
 import { snowWhite } from './scene';
 
 export const HOME_COLOR = 0x8e44ad;
@@ -259,7 +260,7 @@ export function makeStation(name: string, color: number, travelDir: 1 | -1): Sta
     return m;
   });
 
-  const st: Station = { name, angle: 0, group: g, figure, accentMat, sign, wallLabel, sideLabels, boards, oppositeBoards, color, mode: null };
+  const st: Station = { name, d: 0, group: g, figure, accentMat, sign, wallLabel, sideLabels, boards, oppositeBoards, color, mode: null };
   drawSign(st, 'normal');
   return st;
 }
@@ -339,27 +340,100 @@ export function addOuterRingPlatform(parent: THREE.Object3D, R: number, rFront: 
 }
 
 /** Angle either side of the station's centre covered by the building's front, on the platform's back edge. */
-export const buildingHalfAngle = (R: number) => Math.asin(BUILDING.w / 2 / (R - PLATFORM_INNER));
+const buildingHalfAngle = (R: number) => Math.asin(BUILDING.w / 2 / (R - PLATFORM_INNER));
+/**
+ * The building's front, along the platform's back edge either side of the station's middle, for a
+ * station where the loop's radius is r (0: straight): how far that reaches along the train's track,
+ * and how far in from it the front stands (straight, so on a curve along a chord of the back edge).
+ */
+export function buildingFront(r: number): { half: number; inset: number } {
+  if (!r) return { half: BUILDING.w / 2, inset: PLATFORM_INNER };
+  const a = buildingHalfAngle(r);
+  return { half: r * a, inset: r - (r - PLATFORM_INNER) * Math.cos(a) };
+}
+
+/**
+ * (straight stations) A platform beside a straight of the loop, centred level with d: one train
+ * long with a ramp off each end, on the side towards the loop's centre (−1) or away from it (1).
+ * Its front edge is front(u) from the train's track at u along it (set back where the bed widens
+ * near a curve), its back edge `back`. Each ramp slopes down to the bed's top, which reaches its
+ * front edge (lower, it would sink below the bed), with an end face down to the ground.
+ */
+export function addLoopPlatform(parent: THREE.Object3D, d: number, side: 1 | -1, front: (u: number) => number, back: number): void {
+  const H = consist.platformHeight;
+  const half = consist.length / 2;
+  const end = half + RAMP_LEN;
+  /** The top's height at u: the platform's, sloping to the bed's top down each ramp. */
+  const top = (u: number) => BED_TOP + (H - BED_TOP) * THREE.MathUtils.clamp((end - Math.abs(u)) / RAMP_LEN, 0, 1);
+  const n = Math.ceil((2 * end) / 0.5);
+  const us = Array.from({ length: n + 1 }, (_, i) => -end + (2 * end * i) / n);
+  for (const u of [-half, half]) if (!us.includes(u)) us.push(u);
+  us.sort((a, b) => a - b);
+  const at = (u: number, o: number, y: number) => {
+    const q = loopPoint(d + u, side * o);
+    return new THREE.Vector3(q.x, y, q.z);
+  };
+  // Each face a strip of quads, wound to face the way it should
+  const pos: number[] = [];
+  const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, e: THREE.Vector3, facing: THREE.Vector3) => {
+    const flip = b.clone().sub(a).cross(c.clone().sub(a)).dot(facing) < 0;
+    for (const v of flip ? [a, c, b, a, e, c] : [a, b, c, a, c, e]) pos.push(v.x, v.y, v.z);
+  };
+  const up = new THREE.Vector3(0, 1, 0);
+  const out = (u: number, o: number) => at(u, o + 1, 0).sub(at(u, o, 0)); // (away from the track)
+  for (let i = 1; i < us.length; i++) {
+    const [u0, u1] = [us[i - 1], us[i]];
+    const [f0, f1] = [front(u0), front(u1)];
+    quad(at(u0, f0, top(u0)), at(u1, f1, top(u1)), at(u1, back, top(u1)), at(u0, back, top(u0)), up); // top
+    quad(at(u0, f0, 0), at(u1, f1, 0), at(u1, f1, top(u1)), at(u0, f0, top(u0)), out(u0, f0).negate()); // front face
+    quad(at(u0, back, 0), at(u1, back, 0), at(u1, back, top(u1)), at(u0, back, top(u0)), out(u0, back)); // back face
+  }
+  // (each ramp's foot: the step from the bed's top down to the ground, facing on along the loop)
+  for (const u of [-end, end]) {
+    const on = at(u + Math.sign(u), front(u), 0).sub(at(u, front(u), 0));
+    quad(at(u, front(u), 0), at(u, back, 0), at(u, back, BED_TOP), at(u, front(u), BED_TOP), on);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  const slab = mesh(geo, platformMat());
+  parent.add(slab);
+  // The yellow safety line, painted flush, following the front edge along the platform
+  const line: number[] = [];
+  const flat = us.filter((u) => Math.abs(u) <= half + 1e-9);
+  for (let i = 1; i < flat.length; i++) {
+    const [u0, u1] = [flat[i - 1], flat[i]];
+    const y = H + 0.0015;
+    const [a, b, c, e] = [at(u0, front(u0) + 0.041, y), at(u1, front(u1) + 0.041, y), at(u1, front(u1) + 0.287, y), at(u0, front(u0) + 0.287, y)];
+    const flip = b.clone().sub(a).cross(c.clone().sub(a)).y < 0;
+    for (const v of flip ? [a, c, b, a, e, c] : [a, b, c, a, c, e]) line.push(v.x, v.y, v.z);
+  }
+  const lineGeo = new THREE.BufferGeometry();
+  lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(line, 3));
+  lineGeo.computeVertexNormals();
+  parent.add(mesh(lineGeo, edgeMat()));
+}
 
 /**
  * Ramp continuing a curved platform (between radii rIn and rOut) round the ring from angle
- * `start`, in direction `dir` (+1 / -1), sloping from platform height to the ground over
- * RAMP_LEN of track (radius R).
+ * `start`, in direction `dir` (+1 / -1), sloping from platform height over RAMP_LEN of track
+ * (radius R) down to the bed's top, which reaches its front edge (lower, it would sink below the
+ * bed), with an end face down to the ground.
  */
 function curvedRamp(R: number, start: number, dir: 1 | -1, rIn: number, rOut: number): THREE.Mesh {
   const sweep = RAMP_LEN / R;
   const steps = 12;
   const p = (r: number, i: number, top: boolean) => {
     const a = start + dir * (i / steps) * sweep;
-    const y = top ? consist.platformHeight * (1 - i / steps) : 0;
+    const y = top ? consist.platformHeight - (consist.platformHeight - BED_TOP) * (i / steps) : 0;
     return [r * Math.cos(a), y, r * Math.sin(a)];
   };
   // Each surface (slope, inner side, outer side) is curved, so it's smooth-shaded on
   // its own: flat-shaded facets would show as diagonal stripes along the triangle
   // splits. Separate surfaces keep crisp edges between them.
-  const surface = (quads: (i: number) => number[][]) => {
+  const surface = (quads: (i: number) => number[][], n = steps) => {
     const tris: number[] = [];
-    for (let i = 0; i < steps; i++) {
+    for (let i = 0; i < n; i++) {
       const [a, b, c, d] = quads(i);
       tris.push(...a, ...b, ...c, ...b, ...d, ...c);
     }
@@ -373,6 +447,7 @@ function curvedRamp(R: number, start: number, dir: 1 | -1, rIn: number, rOut: nu
     surface((i) => [p(rIn, i, true), p(rOut, i, true), p(rIn, i + 1, true), p(rOut, i + 1, true)]), // slope
     surface((i) => [p(rIn, i, false), p(rIn, i, true), p(rIn, i + 1, false), p(rIn, i + 1, true)]), // inner side
     surface((i) => [p(rOut, i, false), p(rOut, i, true), p(rOut, i + 1, false), p(rOut, i + 1, true)]), // outer side
+    surface(() => [p(rIn, steps, false), p(rOut, steps, false), p(rIn, steps, true), p(rOut, steps, true)], 1), // foot
   ])!;
   const m = mesh(geo, mat(0xd8d2c4, { side: THREE.DoubleSide }));
   // Double-sided, so casting would put its back faces into the shadow map and it
@@ -404,14 +479,16 @@ export function addStraightPlatform(parent: THREE.Object3D, R: number, x: number
 }
 
 /**
- * Wedge sloping from platform height down to the ground. Placed at the middle of
- * a platform end; yaw points its local +X (downhill) away from the platform.
+ * Wedge sloping from platform height down to the lead-in's bed top, which reaches its front edge,
+ * with an end face down to the ground. Placed at the middle of a platform end; yaw points its
+ * local +X (downhill) away from the platform.
  */
 function platformRamp(x: number, z: number, yaw: number): THREE.Mesh {
   const depth = PLATFORM_INNER - PLATFORM_OUTER;
   const shape = new THREE.Shape();
   shape.moveTo(0, 0);
   shape.lineTo(RAMP_LEN, 0);
+  shape.lineTo(RAMP_LEN, LEAD_BED_TOP);
   shape.lineTo(0, consist.platformHeight);
   shape.closePath();
   const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);

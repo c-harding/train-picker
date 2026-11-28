@@ -534,7 +534,7 @@ button.strong:not(:disabled):hover {
   stroke-linecap: round;
 }
 .drive-speedo .needle {
-  stroke: #ffb020;
+  stroke: #ff3b30;
   stroke-width: 3;
   stroke-linecap: round;
 }
@@ -549,31 +549,82 @@ button.strong:not(:disabled):hover {
   color: #b7bcc3;
 }
 .drive-lever {
+  /* the thumb's size: its centre runs from half of it below the top to half of it above the bottom */
+  --thumb: 16px;
   margin-top: auto;
   height: 50%;
   display: flex;
   gap: 6px;
 }
-.drive-lever .notches {
+/* The notches' names (left) and the speeds they level off at (right): each label centred on the
+   thumb's centre at its notch (zero-height rows spread evenly between the thumb's end positions) */
+.drive-lever ol {
   margin: 0;
-  padding: 0;
+  padding: calc(var(--thumb) / 2) 0;
   list-style: none;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: #b7bcc3;
-  text-align: right;
+}
+.drive-lever li {
+  height: 0;
+  display: flex;
+  align-items: center;
+}
+.drive-lever .notches li {
+  justify-content: flex-end;
 }
 .drive-lever .notches li:last-child {
   color: #ff5a4f;
 }
+/* The lever and, up its right side, the speed on its scale (--at: how far along, as the lever's --fill) */
+.drive-lever .lever-track {
+  position: relative;
+}
+.drive-lever .speed-mark {
+  --at: 0;
+  position: absolute;
+  left: calc(50% + var(--thumb) / 2 + 1px);
+  bottom: calc(var(--thumb) / 2 + var(--at) * (100% - var(--thumb)) - 1px);
+  width: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: #ff3b30;
+  pointer-events: none;
+}
+/* The lever: drawn here rather than by the browser, so the thumb is the same size everywhere; the
+   track lit from the bottom up to the thumb's centre (--fill: how far along, set as it moves) */
 .drive-lever input {
+  --fill: 0.5;
+  appearance: none;
   writing-mode: vertical-lr;
   direction: rtl;
+  width: var(--thumb);
   height: 100%;
   margin: 0;
-  accent-color: #ffb020;
+  background: linear-gradient(to top, #ffb020 calc(var(--thumb) / 2 + var(--fill) * (100% - var(--thumb))), #5a6068 0) center / 6px 100% no-repeat;
+  border-radius: 3px;
+}
+.drive-lever input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  border-radius: 50%;
+  background: #ffb020;
+}
+.drive-lever input::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: none;
+  border-radius: 50%;
+  background: #ffb020;
+}
+.drive-lever input:focus-visible {
+  outline: 2px solid #ffd27a;
+  outline-offset: 2px;
 }
 
 /* Behind which the train goes back to the start through the tunnel */

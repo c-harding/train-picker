@@ -1,13 +1,17 @@
 // Station name boards in the style of DB station signs: a dark blue board with
 // the name in white and the lines serving it as coloured pills on the right (or, for
-// the U-Bahn, MVG's: white, the name in dark grey).
+// the U-Bahn, MVG's: white, the name in dark grey; for the London Underground, its blue,
+// the name in white capitals).
 
 import '@fontsource/fira-sans/600.css';
 import '@fontsource/fira-sans/700.css';
 import '@fontsource/atkinson-hyperlegible/700.css';
+import '@fontsource/cabin/600.css';
+import '@fontsource/cabin/700.css';
+import { LU_BLUE } from './trains/liveries';
 
-/** An open stand-in for DB's signage typeface, and MVG's board font (bold only: its one heavy weight). */
-const FONTS = { db: 'Fira Sans', mvg: 'Atkinson Hyperlegible' };
+/** An open stand-in for DB's signage typeface, MVG's board font (bold only: its one heavy weight), and London's. */
+const FONTS = { db: 'Fira Sans', mvg: 'Atkinson Hyperlegible', lu: 'Cabin' };
 let FONT_FAMILY = FONTS.db;
 
 export async function loadSignFonts(): Promise<void> {
@@ -24,12 +28,16 @@ const font = (weight: number, px: number) => `${FONT_FAMILY === FONTS.mvg ? 700 
 const PALETTES = {
   db: { board: '#0c1a63', text: '#f2f2f2', doneBoard: '#4b5263', doneText: '#aab0bc', highlight: '#ffd800' },
   mvg: { board: '#eceeee', text: '#2b2d30', doneBoard: '#b9bdc2', doneText: '#7b8088', highlight: '#ffd800' },
+  lu: { board: `#${LU_BLUE.toString(16).padStart(6, '0')}`, text: '#f2f2f2', doneBoard: '#4b5470', doneText: '#aab0bc', highlight: '#ffd800' },
 };
 let COLORS = PALETTES.db;
+/** Whether names are in capitals (London's). */
+let CAPITALS = false;
 /** Which operator's boards to draw (set before drawing them). */
 export function setSignStyle(style: keyof typeof PALETTES): void {
   COLORS = PALETTES[style];
   FONT_FAMILY = FONTS[style];
+  CAPITALS = style === 'lu';
 }
 
 // Pill colours: well separated hues that all carry white text and stand out
@@ -116,7 +124,9 @@ const MAX_W = 1400;
 
 /** Draws a board for the given station name, sized to fit its text. */
 export function drawSignCanvas(raw: string, mode: SignMode): HTMLCanvasElement {
-  const { title, pills } = parseLabel(raw);
+  const label = parseLabel(raw);
+  const title = CAPITALS ? label.title.toLocaleUpperCase() : label.title;
+  const { pills } = label;
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d')!;
 

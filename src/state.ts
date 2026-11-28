@@ -4,7 +4,8 @@ import { loadNames } from './names';
 
 export interface Station {
   name: string;
-  angle: number;
+  /** How far round the loop it stands (its middle; see loop.ts). */
+  d: number;
   group: THREE.Group;
   figure: THREE.Group;
   accentMat: THREE.MeshStandardMaterial;

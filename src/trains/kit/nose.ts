@@ -305,7 +305,8 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
   if (cutSpec) cutX = surfRaw(tAtY(0, cutY), 0).x;
   const patch = (t0: (u: number) => number, t1: (u: number) => number, u0: number, u1: number, out: number, material: THREE.Material) => {
     const nt = 24;
-    const nu = 24;
+    // (across as finely as any roof's arch, so the nose's top edge covers the roof's end at the shoulders)
+    const nu = 64;
     const th0 = Math.acos(THREE.MathUtils.clamp(u0, -1, 1));
     const th1 = Math.acos(THREE.MathUtils.clamp(u1, -1, 1));
     const pos: number[] = [];

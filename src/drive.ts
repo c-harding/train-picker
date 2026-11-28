@@ -1,6 +1,7 @@
 import { t } from './i18n';
 import { boreRadii, sToPos, tunnelHiddenAngle, TUNNEL_BEND } from './layout';
 import { route } from './network';
+import { loopLength } from './loop';
 import { moduleListeners, setReservedRight } from './scene';
 import { cameraView, setDriverLook } from './camera';
 import { freezeSwitches, releaseSwitches, setSwitch, setSwitchLock, type SwitchId, switchRoute } from './track';
@@ -70,7 +71,7 @@ strip.innerHTML = `
   <div class="drive-speedo"><svg viewBox="-50 -50 100 100" aria-hidden="true"><path class="dial" /><line class="needle" x1="0" y1="0" x2="0" y2="-38" /></svg><output></output><span class="unit"></span></div>
   <button class="drive-reverse" type="button"><span class="facing"></span> ⇄</button>
   <p class="drive-note" role="status"></p>
-  <div class="drive-lever"><ol class="notches"></ol><input type="range" min="${EMERGENCY_NOTCH}" max="4" step="any" value="0" /></div>`;
+  <div class="drive-lever"><ol class="notches"></ol><div class="lever-track"><input type="range" min="${EMERGENCY_NOTCH}" max="4" step="any" value="0" /><span class="speed-mark" aria-hidden="true"></span></div><ol class="speeds" aria-hidden="true"></ol></div>`;
 document.body.append(strip);
 moduleListeners.signal.addEventListener('abort', () => strip.remove());
 const lever = strip.querySelector('input')!;
@@ -116,6 +117,40 @@ lever.addEventListener('input', () => {
   lever.value = String(state.drive.notch);
 }, { signal: moduleListeners.signal });
 
+/** The speed (km/h) each power notch levels off at, and coasting (0): where its pull just balances the resistance. */
+function notchSpeeds(): number[] {
+  const { pull, power, drag } = model();
+  return [4, 3, 2, 1, 0].map((notch) => {
+    let [lo, hi] = [0, consist.type.topSpeed / 3.6];
+    for (let i = 0; i < 40; i++) {
+      const v = (lo + hi) / 2;
+      if ((notch / 4) * Math.min(pull, power / v) > ROLLING + drag * v * v) lo = v;
+      else hi = v;
+    }
+    return Math.round(lo * 3.6);
+  });
+}
+/**
+ * Where on the lever the speed v (m/s) is: the power that levels off at it (as the marks beside the
+ * power notches; not evenly, as power falls off with speed and drag grows with it), standing at 0.
+ */
+function leverForSpeed(v: number): number {
+  if (v <= 0) return 0;
+  const { pull, power, drag } = model();
+  return Math.min(4, (4 * (ROLLING + drag * v * v)) / Math.min(pull, power / v));
+}
+/** Beside the lever, against each power notch, the speed it levels off at (for this train). */
+const speedMarks = strip.querySelector('.speeds')!;
+/** The speed on the lever's scale: a red mark up its right side, level with the power that would hold it. */
+const speedMark = strip.querySelector<HTMLElement>('.speed-mark')!;
+let markedFor: unknown = null;
+function showNotchSpeeds(): void {
+  if (markedFor === consist.type) return;
+  markedFor = consist.type;
+  const speeds = notchSpeeds();
+  speedMarks.innerHTML = Array.from({ length: 4 - EMERGENCY_NOTCH + 1 }, (_, i) => `<li>${speeds[i] ?? ''}</li>`).join('');
+}
+
 let couldReverse: boolean | null = null;
 /** Shows the speed and the lever's notch. */
 function showGauges(): void {
@@ -126,6 +161,11 @@ function showGauges(): void {
   const scale = Math.ceil(consist.type.topSpeed / 20) * 20;
   needle.setAttribute('transform', `rotate(${((Math.min(kmh / scale, 1) - 0.5) * DIAL * 180) / Math.PI})`);
   lever.value = String(d.notch);
+  /** How far along the lever (0 the emergency brake, 1 full power) a notch is. */
+  const along = (notch: number) => String((notch - EMERGENCY_NOTCH) / (4 - EMERGENCY_NOTCH));
+  lever.style.setProperty('--fill', along(d.notch));
+  speedMark.style.setProperty('--at', along(leverForSpeed(d.v)));
+  showNotchSpeeds();
   reverseBtn.querySelector('.facing')!.textContent = trainReversed() ? '◀' : '▶';
   reverseBtn.setAttribute('aria-disabled', String(!canReverse() || d.v > 0));
   // (a train that can't change direction says so all along, from the moment it's driven)
@@ -427,7 +467,7 @@ function pickWhileDriving(choose: () => { winner: Station; laps: number } | null
     // (on in at its cruise, without braking: back to the start where it's due to at that speed,
     // and on past there while it fades)
     const toEnd = (depth: number) => t.entrance + dir * depth - leadingEnd();
-    const duration = tripDuration(toEnd(tunnelLimit(t, 0)), 2 * Math.PI * state.radius, 0);
+    const duration = tripDuration(toEnd(tunnelLimit(t, 0)), loopLength(), 0);
     const cruise = (Math.abs(toEnd(tunnelLimit(t, 0))) / duration) * (1 / (1 - 0.15));
     const back = tunnelLimit(t, cruise);
     const fadeOn = cameraView === 'driver' ? cruise * (FADE_MS / 1000) : 0;
@@ -438,17 +478,21 @@ function pickWhileDriving(choose: () => { winner: Station; laps: number } | null
   }
   // Each time the midpoint comes level with the station, round that ring: the laps-th of those
   const ring = onRing.id.slice(0, 2);
-  const r = Math.hypot(route.pose(onRing.s0).x, route.pose(onRing.s0).z);
-  const C = 2 * Math.PI * r;
+  const pieces = route.network.pieces;
+  // (its length: the loop's, and a turn's worth more for each metre out from the train's track)
+  const C = loopLength() + 2 * Math.PI * (pieces.get(onRing.id)!.ring?.o ?? 0);
   const far = mid + dir * (trip.laps + 2) * C + dir * 500;
   const stops: number[] = [];
   for (const g of route.span(Math.min(mid, far), Math.max(mid, far)).sort((u, w) => dir * (u.s0 - w.s0))) {
-    if (!g.id.startsWith(ring)) continue;
-    const q = route.pose(g.s0);
-    const a0 = Math.atan2(q.z, q.x);
-    // (anticlockwise along the piece unless run backwards)
-    const u = r * (((((g.rev ? -1 : 1) * (trip.winner.angle - a0)) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI));
-    for (let s = g.s0 + u; s <= g.s1; s += C) if (dir * (s - mid) > 1) stops.push(s);
+    const p = pieces.get(g.id)!;
+    if (!g.id.startsWith(ring) || !p.ring) continue;
+    // (level with the station on this piece, if it is: so far along it its own way, unless run backwards)
+    const { d0, d1 } = p.ring;
+    const k = (((trip.winner.d - d0) % loopLength()) + loopLength()) % loopLength();
+    if (k > d1 - d0) continue;
+    const own = (k / (d1 - d0)) * p.len;
+    const s = g.s0 + (g.rev ? p.len - own : own);
+    if (dir * (s - mid) > 1) stops.push(s);
   }
   stops.sort((u, w) => dir * (u - w));
   const stop = stops[Math.min(trip.laps, stops.length - 1)];

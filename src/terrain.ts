@@ -12,8 +12,8 @@ const CUT_FLOOR_HALF = 3.28; // flat floor either side of the track centre line
 const CUT_SLOPE = 1.4; // rise per unit across the cutting sides
 const CUT_ROUND = 2; // how far (in height) the cutting's top edge is rounded off
 
-/** Height of the arch's straight sides: high enough that the arch clears the roof near the train's sides. */
-const ARCH_SPRING = 4.408;
+/** Height of the arch's straight sides (by default): high enough that the arch clears the roof near the train's sides, and an overhead wire. */
+const ARCH_SPRING_DEFAULT = 4.408;
 
 /**
  * Brightness inside the tunnel, by distance in from the portal's front face. Shadows only
@@ -93,15 +93,32 @@ export function makeTerrain(
   outerSize = 0,
   /** How much wider the cutting's floor is either side (half the distance between two tracks). */
   floorWiden = 0,
+  /**
+   * (a tube) The arch's straight sides' height, if lower than the usual (no overhead wire to clear);
+   * and with two tracks, a bore of this half-width round each (twin tunnels), not one round both.
+   */
+  tube: { spring: number; twin: number | null } | null = null,
 ): Terrain {
   const floorHalf = CUT_FLOOR_HALF + floorWiden;
-  const ARCH_HALF_W = archHalfW;
-  // Wide enough for one track the arch is a semicircle; wider, it flattens to an ellipse that
-  // leaves each track (floorWiden either side of the middle) the headroom of one track alone.
-  const rise = (ARCH_HALF_W - floorWiden) / Math.sqrt(1 - (floorWiden / ARCH_HALF_W) ** 2);
-  /** The arch's rise at half-width w (a band round it keeps its thickness). */
-  const riseAt = (w: number) => rise + w - ARCH_HALF_W;
-  const roof = (across: number) => ARCH_SPRING + rise * Math.sqrt(Math.max(0, 1 - (across / ARCH_HALF_W) ** 2));
+  const ARCH_SPRING = tube?.spring ?? ARCH_SPRING_DEFAULT;
+  /** The bores: each one's middle across from trackZ, half-width and rise (an arch, semicircular or flattened). */
+  const bores = tube?.twin
+    ? [-floorWiden, floorWiden].map((at) => ({ at, w: tube.twin!, rise: tube.twin! }))
+    : [
+        {
+          at: 0,
+          w: archHalfW,
+          // Wide enough for one track the arch is a semicircle; wider, it flattens to an ellipse that
+          // leaves each track (floorWiden either side of the middle) the headroom of one track alone.
+          rise: (archHalfW - floorWiden) / Math.sqrt(1 - (floorWiden / archHalfW) ** 2),
+        },
+      ];
+  /** A bore's arch's rise at half-width w (a band round it keeps its thickness). */
+  const riseAt = (b: (typeof bores)[number], w: number) => b.rise + w - b.w;
+  const roof = (across: number) => {
+    const b = bores.reduce((p, q) => (Math.abs(across - q.at) < Math.abs(across - p.at) ? q : p));
+    return ARCH_SPRING + b.rise * Math.sqrt(Math.max(0, 1 - ((across - b.at) / b.w) ** 2));
+  };
   const hill = (x: number) => (x >= slopeStart ? 0 : HILL_HEIGHT * smoother((slopeStart - x) / HILL_RUN));
 
   // Portal where the hillside reaches PORTAL_GROUND
@@ -138,7 +155,7 @@ export function makeTerrain(
   // however big the layout. Height varies only along x except in the cutting: lines across
   // every 0.5 m over the slope and at the step; lines along only in the cutting and the bore's hole.
   const half = Math.max(outerSize, groundSize) / 2;
-  const boreHalf = ARCH_HALF_W + cell * 1.5;
+  const boreHalf = archHalfW + cell * 1.5;
   const xSet = new Set<number>([-half, half, cutEnd - 0.01, cutEnd]);
   for (let x = slopeStart - HILL_RUN; x <= slopeStart; x += 0.5) xSet.add(x);
   xSet.add(slopeStart);
@@ -179,26 +196,29 @@ export function makeTerrain(
    * A band following the arch between half-widths w0 and w1, open at the bottom:
    * no floor face to fight with the ground or ballast.
    */
-  const archBand = (w0: number, w1: number) => {
+  const archBand = (b: (typeof bores)[number], w0: number, w1: number) => {
     const sh = new THREE.Shape();
-    sh.moveTo(-w1, 0);
-    sh.lineTo(-w1, ARCH_SPRING);
-    sh.absellipse(0, ARCH_SPRING, w1, riseAt(w1), Math.PI, 0, true);
-    sh.lineTo(w1, 0);
-    sh.lineTo(w0, 0);
-    sh.lineTo(w0, ARCH_SPRING);
-    sh.absellipse(0, ARCH_SPRING, w0, riseAt(w0), 0, Math.PI, false);
-    sh.lineTo(-w0, 0);
+    sh.moveTo(b.at - w1, 0);
+    sh.lineTo(b.at - w1, ARCH_SPRING);
+    sh.absellipse(b.at, ARCH_SPRING, w1, riseAt(b, w1), Math.PI, 0, true);
+    sh.lineTo(b.at + w1, 0);
+    sh.lineTo(b.at + w0, 0);
+    sh.lineTo(b.at + w0, ARCH_SPRING);
+    sh.absellipse(b.at, ARCH_SPRING, w0, riseAt(b, w0), 0, Math.PI, false);
+    sh.lineTo(b.at - w0, 0);
     sh.closePath();
     return sh;
   };
 
+  // (across the bottom from one side, up and over each opening in turn, to the other side and back along the top)
   const wallShape = new THREE.Shape();
   wallShape.moveTo(-wallHalfW, 0);
-  wallShape.lineTo(-ARCH_HALF_W, 0);
-  wallShape.lineTo(-ARCH_HALF_W, ARCH_SPRING);
-  wallShape.absellipse(0, ARCH_SPRING, ARCH_HALF_W, rise, Math.PI, 0, true);
-  wallShape.lineTo(ARCH_HALF_W, 0);
+  for (const b of bores) {
+    wallShape.lineTo(b.at - b.w, 0);
+    wallShape.lineTo(b.at - b.w, ARCH_SPRING);
+    wallShape.absellipse(b.at, ARCH_SPRING, b.w, b.rise, Math.PI, 0, true);
+    wallShape.lineTo(b.at + b.w, 0);
+  }
   wallShape.lineTo(wallHalfW, 0);
   wallShape.lineTo(wallHalfW, wallTop);
   wallShape.lineTo(-wallHalfW, wallTop);
@@ -218,13 +238,14 @@ export function makeTerrain(
   group.add(wall);
 
   // A darker ring of arch stones standing slightly proud of the wall
-  const ringGeo = toPortal(
-    new THREE.ExtrudeGeometry(archBand(ARCH_HALF_W, ARCH_HALF_W + 0.718), { depth: 0.246, bevelEnabled: false }),
-    portalX + 0.246,
-  );
-  const ring = new THREE.Mesh(ringGeo, new THREE.MeshStandardMaterial({ color: 0x6f6b64, roughness: 0.9 }));
-  ring.castShadow = true;
-  group.add(ring);
+  // (twin bores: as wide as the pier between them leaves room for, both the same)
+  const ringW = tube?.twin ? Math.min(0.718, floorWiden - tube.twin) : 0.718;
+  for (const b of bores) {
+    const ringGeo = toPortal(new THREE.ExtrudeGeometry(archBand(b, b.w, b.w + ringW), { depth: 0.246, bevelEnabled: false }), portalX + 0.246);
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshStandardMaterial({ color: 0x6f6b64, roughness: 0.9 }));
+    ring.castShadow = true;
+    group.add(ring);
+  }
 
   // Coping along the top of the wall
   const coping = new THREE.Mesh(
@@ -246,72 +267,74 @@ export function makeTerrain(
   // the floor. The floor spans the whole bore (wider than the ballast on the curve),
   // just above ground level so it doesn't fight the cutting floor at the mouth.
   const FLOOR_Y = 0.021;
-  const profileAt = (w: number): [number, number][] => {
-    const pts: [number, number][] = [[-w, FLOOR_Y]];
+  const profileAt = (b: (typeof bores)[number], w: number): [number, number][] => {
+    const pts: [number, number][] = [[b.at - w, FLOOR_Y]];
     for (let i = 0; i <= ARC_STEPS; i++) {
       const t = Math.PI - (i / ARC_STEPS) * Math.PI;
-      pts.push([w * Math.cos(t), ARCH_SPRING + riseAt(w) * Math.sin(t)]);
+      pts.push([b.at + w * Math.cos(t), ARCH_SPRING + riseAt(b, w) * Math.sin(t)]);
     }
-    pts.push([w, FLOOR_Y]);
-    pts.push([-w, FLOOR_Y]); // floor
+    pts.push([b.at + w, FLOOR_Y]);
+    pts.push([b.at - w, FLOOR_Y]); // floor
     return pts;
   };
-  // Just inside the archway, so the unlit lining covers the wall's reveal faces
-  const boreW = ARCH_HALF_W - 0.021;
+  for (const b of bores) {
+    // Just inside the archway, so the unlit lining covers the wall's reveal faces
+    const boreW = b.w - 0.021;
 
-  // Sections run from the portal's front face: straight through the wall, then round the curve.
-  const arcLen = TUNNEL_BEND * curveR;
-  const total = WALL_DEPTH + arcLen;
-  const sections = Math.max(8, Math.ceil(total / 0.615));
-  const positions: number[] = [];
-  const colors: number[] = [];
-  const boreIndex: number[] = [];
-  for (let j = 0; j <= sections; j++) {
-    const d = (j / sections) * total; // distance in from the portal face
-    const light = tunnelShade(d);
-    const phi = -Math.PI / 2 - (Math.max(0, d - WALL_DEPTH) / arcLen) * TUNNEL_BEND;
-    const ux = Math.cos(phi);
-    const uz = Math.sin(phi);
-    const ox = d < WALL_DEPTH ? WALL_DEPTH - d : 0; // still within the wall: shift back along the straight
-    const profile = profileAt(boreW);
-    for (const [a, b] of profile) {
-      positions.push(cx + ox + (curveR + a) * ux, b, cz + (curveR + a) * uz);
-      colors.push(light, light, light);
+    // Sections run from the portal's front face: straight through the wall, then round the curve.
+    const arcLen = TUNNEL_BEND * curveR;
+    const total = WALL_DEPTH + arcLen;
+    const sections = Math.max(8, Math.ceil(total / 0.615));
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const boreIndex: number[] = [];
+    for (let j = 0; j <= sections; j++) {
+      const d = (j / sections) * total; // distance in from the portal face
+      const light = tunnelShade(d);
+      const phi = -Math.PI / 2 - (Math.max(0, d - WALL_DEPTH) / arcLen) * TUNNEL_BEND;
+      const ux = Math.cos(phi);
+      const uz = Math.sin(phi);
+      const ox = d < WALL_DEPTH ? WALL_DEPTH - d : 0; // still within the wall: shift back along the straight
+      const profile = profileAt(b, boreW);
+      for (const [out, y] of profile) {
+        positions.push(cx + ox + (curveR + out) * ux, y, cz + (curveR + out) * uz);
+        colors.push(light, light, light);
+      }
     }
-  }
-  const P = ARC_STEPS + 4;
-  for (let j = 0; j < sections; j++) {
-    for (let i = 0; i < P - 1; i++) {
-      const a = j * P + i;
-      const b = a + 1;
-      const c = a + P;
-      const d = c + 1;
-      boreIndex.push(a, c, b, b, c, d);
+    const P = ARC_STEPS + 4;
+    for (let j = 0; j < sections; j++) {
+      for (let i = 0; i < P - 1; i++) {
+        const a = j * P + i;
+        const b = a + 1;
+        const c = a + P;
+        const d = c + 1;
+        boreIndex.push(a, c, b, b, c, d);
+      }
     }
-  }
-  const boreGeo = new THREE.BufferGeometry();
-  boreGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  boreGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  boreGeo.setIndex(boreIndex);
-  boreGeo.computeVertexNormals();
-  // Unlit: the shading is entirely the depth fade, so no sunlight or shadow edges inside.
-  const bore = new THREE.Mesh(
-    boreGeo,
-    tunnelFog(new THREE.MeshBasicMaterial({ color: 0x6b6760, vertexColors: true, side: THREE.DoubleSide })),
-  );
-  group.add(bore);
+    const boreGeo = new THREE.BufferGeometry();
+    boreGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    boreGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    boreGeo.setIndex(boreIndex);
+    boreGeo.computeVertexNormals();
+    // Unlit: the shading is entirely the depth fade, so no sunlight or shadow edges inside.
+    const bore = new THREE.Mesh(
+      boreGeo,
+      tunnelFog(new THREE.MeshBasicMaterial({ color: 0x6b6760, vertexColors: true, side: THREE.DoubleSide })),
+    );
+    group.add(bore);
 
-  // Black end wall, square to the track at the end of the bend
-  const endPhi = -Math.PI / 2 - TUNNEL_BEND;
-  const across = new THREE.Vector3(Math.cos(endPhi), 0, Math.sin(endPhi));
-  const ahead = new THREE.Vector3(Math.sin(endPhi), 0, -Math.cos(endPhi));
-  const endShape = new THREE.Shape(profileAt(boreW).map(([a, b]) => new THREE.Vector2(a, b)));
-  const endGeo = new THREE.ShapeGeometry(endShape).applyMatrix4(
-    new THREE.Matrix4()
-      .makeBasis(across, new THREE.Vector3(0, 1, 0), ahead)
-      .setPosition(cx + curveR * Math.cos(endPhi), 0, cz + curveR * Math.sin(endPhi)),
-  );
-  group.add(new THREE.Mesh(endGeo, tunnelFog(new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }))));
+    // Black end wall, square to the track at the end of the bend
+    const endPhi = -Math.PI / 2 - TUNNEL_BEND;
+    const across = new THREE.Vector3(Math.cos(endPhi), 0, Math.sin(endPhi));
+    const ahead = new THREE.Vector3(Math.sin(endPhi), 0, -Math.cos(endPhi));
+    const endShape = new THREE.Shape(profileAt(b, boreW).map(([u, v]) => new THREE.Vector2(u, v)));
+    const endGeo = new THREE.ShapeGeometry(endShape).applyMatrix4(
+      new THREE.Matrix4()
+        .makeBasis(across, new THREE.Vector3(0, 1, 0), ahead)
+        .setPosition(cx + curveR * Math.cos(endPhi), 0, cz + curveR * Math.sin(endPhi)),
+    );
+    group.add(new THREE.Mesh(endGeo, tunnelFog(new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }))));
+  }
 
   return { height, portalX, curveStartX, roof, rise: hill, group };
 }
