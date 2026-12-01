@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { assignPillColors } from './sign';
-import { makeTerrain } from './terrain';
+import { hillClearance, makeTerrain } from './terrain';
 import { disposeTree, indexedGeo, mat } from './util';
 import { homeName } from './names';
 import { consist } from './trains/consist';
 import { state } from './state';
 import { BED_TOP, LEAD_BED_TOP, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, scissorsOffset, setPlatformEdges, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, runTrack, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startS, STATION_HALF, TUNNEL_BEND } from './layout';
 import { camera, groundMat, scene, sun } from './scene';
-import { resetCamera, setFitPoints, setFogBase, setGroundHeight, setTreeGrid, updateFog } from './camera';
+import { resetCamera, setFitPoints, STATION_VIEW_LOWEST, setFogBase, setGroundHeight, setTreeGrid, updateFog } from './camera';
 import { showWeather } from './weather';
 import { DEBUG } from './debug';
 import { makeForest, setForestLeafTiles, WORLD_SCALE } from './forest';
@@ -107,8 +107,13 @@ export function buildWorld(): void {
   // The train starts at the home station, its whole length alongside the platform.
   const homeX = start - consist.leadAhead;
   // Left of the home station the ground rises into a hill; the line carries on
-  // through a cutting and into a tunnel.
-  const slopeStart = Math.min(homeX - STATION_HALF() - 4.1, -R - 6.15);
+  // through a cutting and into a tunnel. It starts far enough beyond the loop for a station
+  // close-up from that side to see the train over it: clear of sight lines from the train's
+  // outer side (on the run track) at the close-up's lowest angle, and of the outer platforms.
+  const outside = (runTrack() === 2 ? TRACK_SPACING : 0) + consist.leadWidth / 2;
+  const westmost = Math.min(...Array.from({ length: 360 }, (_, i) => loopPoint((i / 360) * loopLength(), outside).x));
+  const platforms = TRACKS === 2 ? TRACK_SPACING + OUTER_PLATFORM_EDGE + (PLATFORM_INNER - PLATFORM_OUTER) + 4.1 - outside : 0;
+  const slopeStart = Math.min(homeX - STATION_HALF() - 4.1, westmost - Math.max(hillClearance(STATION_VIEW_LOWEST), platforms));
   // Fog scales with the ring: unchanged up to a radius of ~51 m, further out beyond.
   // The ground grows too, so its edge is always lost in the fog.
   setFogBase({ near: Math.max(102.5, R * 2), far: Math.max(266.5, R * 5.2) });

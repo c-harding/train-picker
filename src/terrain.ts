@@ -5,7 +5,7 @@ import { TUNNEL_BEND, WALL_DEPTH } from './railway';
 // left. The lead-in runs through a cutting in the slope and into a tunnel.
 
 const HILL_HEIGHT = 15;
-const HILL_RUN = 36; // horizontal distance over which the hill rises
+const HILL_RUN = 72; // horizontal distance over which the hill rises
 /** Ground height at the tunnel mouth (above the arch, so the portal sits in the slope). */
 const PORTAL_GROUND = 7.585;
 const CUT_FLOOR_HALF = 3.28; // flat floor either side of the track centre line
@@ -68,6 +68,17 @@ const smoother = (u: number) => {
   const t = Math.min(1, Math.max(0, u));
   return t * t * t * (t * (t * 6 - 15) + 10);
 };
+/**
+ * How far beyond a point on the ground the hill must start for every sight line rising from it
+ * at `deg` above the horizontal, or steeper, to pass over it: where it rises fastest against such
+ * a line (beyond its top, flat, the line only climbs further).
+ */
+export function hillClearance(deg: number): number {
+  const slope = Math.tan(THREE.MathUtils.degToRad(deg));
+  let most = 0;
+  for (let i = 1; i <= 100; i++) most = Math.max(most, (HILL_HEIGHT * smoother(i / 100)) / slope - (i / 100) * HILL_RUN);
+  return most;
+}
 
 /**
  * @param trackZ z of the lead-in's centre line

@@ -409,6 +409,9 @@ export function updateFlight(dt: number): void {
 /** Height of the train's roof crest (the KISS's upper deck stands taller than the rest). */
 const trainCrest = () => (consist.unit?.desiro?.deck ? consist.dim.eaves + consist.dim.roofRise : 4.592);
 
+/** The station close-up's lowest angle above the horizontal (degrees): the hill stays below sight lines that low (see hillClearance). */
+export const STATION_VIEW_LOWEST = 16;
+
 /**
  * Close-up of a station with the train standing at it: from outside the ring, looking
  * across the train at the building so its name shows, as close as the whole train allows.
@@ -482,7 +485,7 @@ export function stationView(st: Station): { pos: THREE.Vector3; target: THREE.Ve
     roof.every(({ o, y }) => camY + ((labelBottom - camY) * (camO - o)) / (camO - labelO) >= y);
 
   // Lowest angle (most face-on to the building) from which the name clears the train
-  for (let deg = 16; deg <= 60; deg += 1) {
+  for (let deg = STATION_VIEW_LOWEST; deg <= 60; deg += 1) {
     const e = THREE.MathUtils.degToRad(deg);
     const dir = u.clone().multiplyScalar(Math.cos(e)).setY(Math.sin(e));
     const dist = fitDistance(dir);
