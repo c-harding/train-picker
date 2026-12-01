@@ -5,7 +5,7 @@ import { disposeTree, indexedGeo, mat } from './util';
 import { homeName } from './names';
 import { consist } from './trains/consist';
 import { state } from './state';
-import { BED_TOP, LEAD_BED_TOP, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, setPlatformEdges, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, runTrack, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startS, STATION_HALF, TUNNEL_BEND } from './layout';
+import { BED_TOP, LEAD_BED_TOP, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, scissorsOffset, setPlatformEdges, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, runTrack, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startS, STATION_HALF, TUNNEL_BEND } from './layout';
 import { camera, groundMat, scene, sun } from './scene';
 import { resetCamera, setFitPoints, setFogBase, setGroundHeight, setTreeGrid, updateFog } from './camera';
 import { showWeather } from './weather';
@@ -16,7 +16,7 @@ import { buildNetwork, junctionPaths, layAt, layRoute, posAt, route } from './ne
 import { junctionBedGeometry } from './bed';
 import { loopBandGeometry, loopLength, loopNearest, loopPoint, loopRadius, loopShape, loopYaw, STRAIGHT_STATIONS } from './loop';
 import { alignSwitches, layoutRebuilt } from './drive';
-import { buildCatenary, buildCentreRail, buildJunction, restoreSwitchPicks, switchPicks, buildRedRails, buildSleepers, buildThirdRail, buildTunnelTrack, type CentreLine, crossoverZ, type Link, type LinkEnd } from './track';
+import { buildCatenary, buildCentreRail, buildJunction, restoreSwitchPicks, switchPicks, buildRedRails, buildSleepers, buildThirdRail, buildTunnelTrack, type CentreLine, crossoverZ, type Link, type LinkEnd, loopLine } from './track';
 
 let world: THREE.Group | null = null;
 /** Marks track (rails, sleepers, the third rail) to be walked over as if not there: the ballast or ground beneath is underfoot. */
@@ -174,20 +174,24 @@ export function buildWorld(): void {
   };
   // (the junction built about its corner's centre, its curves there of the corner's radius: see junctionShift)
   const rc = loopShape().corner;
-  // (straight stations) The double crossover's diagonals: off the train's track outwards, and its
-  // mirror image off the outer one inwards
+  // The double crossover's diagonals past the points: off the train's track outwards, and its
+  // mirror image off the outer one inwards (see scissorsOffset), laid round the loop; their blades
+  // on the tracks they leave and join, as x along those
   const scissors = scissorsAt();
   const scissorsLink = ({ length, radius }: { length: number; radius: number }, mirrored: boolean): Link => {
-    const z = (x: number) => crossoverZ(rc, TRACK_SPACING, 0, length, x, radius);
+    const s = TRACK_SPACING;
+    const line = loopLine(rc, (d) => (mirrored ? s - scissorsOffset(s, length, radius, d) : scissorsOffset(s, length, radius, d)), 0, length);
     const b = bladeLength(radius);
-    return { from: 0, to: length, z: mirrored ? (x) => -2 * rc - TRACK_SPACING - z(x) : z, spans: [[0, b], [length - b, length]], ends: mirrored ? ['ring2', 'ring1'] : ['ring1', 'ring2'] };
+    const [o0, o1] = mirrored ? [s, 0] : [0, s];
+    const x = (d: number, o: number) => loopPoint(d, o).x;
+    return { from: 0, to: line.x(length), z: line.z, spans: [[0, x(b, o0)], [x(length - b, o1), x(length, o1)]], ends: mirrored ? ['ring2', 'ring1'] : ['ring1', 'ring2'] };
   };
   const links: Link[] = scissors
     ? [scissorsLink(scissors, false), scissorsLink(scissors, true)]
     : crossover
     ? [{ ...crossover, z: (x) => crossoverZ(R, TRACK_SPACING, crossover.from, crossover.to, x), spans: [[crossover.from, crossover.from + bladeLength(CROSSOVER_RADIUS)], [crossover.to - bladeLength(CROSSOVER_RADIUS), crossover.to]], ends: ['lead1', 'lead2'] }]
     : [...(slip ? [slipLink(slip, ['lead1', 'ring2'])] : []), ...(slip2 ? [slipLink(slip2, ['ring2', 'lead1']), mirrorLink(slip2)] : [])];
-  const sleepers = buildSleepers(rc, leadStart, two ? { R2: rc + TRACK_SPACING, links } : null);
+  const sleepers = buildSleepers(rc, leadStart, two ? { R2: rc + TRACK_SPACING, links, scissors: scissors?.length } : null);
   world.add(track(sleepers.mesh));
   world.add(track(buildJunction(rc, leadStart, two ? { R2: rc + TRACK_SPACING, crossover, slip, slip2, scissors } : null, sleepers.yawAt)));
   restoreSwitchPicks(picks);

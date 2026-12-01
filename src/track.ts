@@ -7,7 +7,7 @@ import { wireStagger } from './trains/kit/pantograph';
 import { consist } from './trains/consist';
 import { state } from './state';
 import { STILL } from './scene';
-import { bladeLength, loopReach, OUTER_PLATFORM_EDGE, type Slip, slipZ, CLEARANCE, HOME_PLATFORM_INNER, TRACKS, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, JUNCTION_END, junctionStart, sharedTimbersFrom, RAMP_LEN, runTrack, SLEEPER_PITCH, tangentYaw, CROSSOVER_RADIUS, TUNNEL_BEND } from './layout';
+import { bladeLength, JUNCTION_LINK, loopReach, scissorsOffset, OUTER_PLATFORM_EDGE, type Slip, slipZ, CLEARANCE, HOME_PLATFORM_INNER, TRACKS, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, JUNCTION_END, junctionStart, sharedTimbersFrom, RAMP_LEN, runTrack, SLEEPER_PITCH, tangentYaw, CROSSOVER_RADIUS, TUNNEL_BEND } from './layout';
 import { BUILDING, stations } from './stations';
 import { DEBUG } from './debug';
 import { loopDAt, loopLength, loopNearest, loopOut, loopParts, loopPoint, loopRadius, loopShape, loopSlabGeometry, loopTrackLength, STRAIGHT_STATIONS } from './loop';
@@ -31,6 +31,32 @@ const BLADE_THROW = 0.226;
 const junctionShift = (R: number) => R - state.radius;
 /** z of a loop track of radius r (in the junction's frame) at x near the toe: on its corner behind it, ahead the corner or the straight. */
 const ringZ = (r: number, x: number) => (x > 0 && STRAIGHT_STATIONS ? -r : -Math.sqrt(r * r - x * x));
+/**
+ * A line laid round the loop off(d) out from the train's track, from d0 to d1 round from the points,
+ * in the junction's frame (built about a corner of radius R: see junctionShift): its z at x (x along
+ * the lead-in's line: level with d, it only grows along it this near the points), and its x level
+ * with d.
+ */
+export function loopLine(R: number, off: (d: number) => number, d0: number, d1: number): { z: (x: number) => number; x: (d: number) => number } {
+  const dz = junctionShift(R);
+  const n = Math.max(2, Math.ceil((d1 - d0) / 0.05));
+  const pts = Array.from({ length: n + 1 }, (_, i) => {
+    const d = d0 + ((d1 - d0) * i) / n;
+    const q = loopPoint(d, off(d));
+    return [q.x, q.z - dz];
+  });
+  const z = (x: number) => {
+    let [lo, hi] = [0, n];
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (pts[mid][0] < x) lo = mid;
+      else hi = mid;
+    }
+    const [[x0, z0], [x1, z1]] = [pts[lo], pts[hi]];
+    return z0 + ((z1 - z0) * THREE.MathUtils.clamp((x - x0) / (x1 - x0 || 1), 0, 1));
+  };
+  return { z, x: (d) => loopPoint(d, off(d)).x };
+}
 /** How far (x, z) is from that track, near the toe. */
 const ringGap = (r: number, x: number, z: number) => (x > 0 && STRAIGHT_STATIONS ? Math.abs(z + r) : Math.abs(Math.hypot(x, z) - r));
 
@@ -45,7 +71,7 @@ const ringGap = (r: number, x: number, z: number) => (x > 0 && STRAIGHT_STATIONS
 const SLEEPER_W = 0.451;
 const SLEEPER_GAP = 0.205;
 
-export function buildSleepers(R: number, leadStart: number, outer: { R2: number; links: Link[] } | null): { mesh: THREE.InstancedMesh; yawAt: (x: number, z: number) => number; nearest: SleeperAt } {
+export function buildSleepers(R: number, leadStart: number, outer: { R2: number; links: Link[]; scissors?: number } | null): { mesh: THREE.InstancedMesh; yawAt: (x: number, z: number) => number; nearest: SleeperAt } {
   const L = consist.sleeperLen;
   const links = outer?.links ?? [];
   const dummy = new THREE.Object3D();
@@ -86,7 +112,10 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
   const xLast = lastSquare(JUNCTION_END);
   // The train's ring shares square timbers past the toe too with a link carrying the lead-in on
   // there (the mirrored slip), until they're a sleeper's length (and a gap) apart
-  const onward = links.find((l) => l.ends[0] === 'ring1');
+  // (the circle's double crossover, `scissors` long round from the points, lies on long radial timbers
+  // across both tracks instead: see below)
+  const radialScissors = !STRAIGHT_STATIONS && outer?.scissors ? outer.scissors : 0;
+  const onward = radialScissors ? undefined : links.find((l) => l.ends[0] === 'ring1');
   let ringTo = JUNCTION_END;
   if (onward) while (ringTo < R && onward.z(ringTo) - ringZ(R, ringTo) > -L - SLEEPER_GAP) ringTo += 0.05;
   const rings = [{ r: R, from: junctionStart(R), to: lastSquare(ringTo) }, ...(outer ? [{ r: outer.R2, from: sharedTimbersFrom(outer.R2, R), to: xLast }] : [])];
@@ -94,7 +123,7 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
   // other ring) shares their timbers: the rings there are on the square ones too (else each would
   // stretch its own radial ones to it, across the others)
   const reach = L + SLEEPER_GAP;
-  for (const l of links) {
+  for (const l of radialScissors ? [] : links) {
     for (let x = firstSquare(l.from); x < l.to; x += SLEEPER_PITCH) {
       const z = l.z(x);
       const near = rings.filter(({ r }) => ringGap(r, x, z) < reach);
@@ -109,9 +138,9 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
   const onRingSleepers = (x: number, z: number) => rings.some(({ r, from, to }) => (x < firstSquare(from) - 1e-6 || x > to + 1e-6) && ringGap(r, x, z) < L + SLEEPER_GAP);
 
   // Lead-in and junction: at each sleeper, the tracks' centres, merged where their sleepers would touch
-  for (let x = lastSquare(Math.max(JUNCTION_END, ...links.map((l) => l.to))); x > leadStart + 0.205; x -= SLEEPER_PITCH) {
+  for (let x = lastSquare(radialScissors ? JUNCTION_END : Math.max(JUNCTION_END, ...links.map((l) => l.to))); x > leadStart + 0.205; x -= SLEEPER_PITCH) {
     const zs = x < xLast + 1e-6 ? [-R, ...(outer ? [-outer.R2] : [])] : [];
-    for (const l of links) if (x > l.from && x < l.to && !onRingSleepers(x, l.z(x))) zs.push(l.z(x));
+    for (const l of links) if (x > l.from && x < l.to && !onRingSleepers(x, l.z(x)) && !(radialScissors && x > xLast + 1e-6)) zs.push(l.z(x));
     for (const { r, from, to } of rings) if (x > from - 1e-6 && x < to + 1e-6) zs.push(ringZ(r, x)); // (x is stepped there: allow for rounding)
     if (!zs.length) continue;
     zs.sort((a, b) => a - b);
@@ -132,6 +161,20 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
 
   // Round the loop: square to it, except where the junction's square ones take over
   const dz = junctionShift(R);
+  // (the circle's double crossover: long timbers square to the loop, across both tracks and the
+  // diagonals between them, from the junction's square ones to a pitch past its far end; each ring's
+  // own on from there)
+  const sharedTo = radialScissors + SLEEPER_PITCH;
+  if (radialScissors && outer) {
+    const s = outer.R2 - R;
+    const d0 = R * Math.asin(xLast / R);
+    const n = Math.round((sharedTo - d0) / SLEEPER_PITCH);
+    for (let i = 1; i <= n; i++) {
+      const d = d0 + ((sharedTo - d0) * i) / n;
+      const q = loopPoint(d, s / 2);
+      add(q.x, q.z - dz, mod(-loopPoint(d).psi + Math.PI, TAU) - Math.PI, s + L);
+    }
+  }
   for (const { r, from, to } of rings) {
     // (along this track, o out from the train's, from the toe round to it again)
     const o = r - R;
@@ -146,12 +189,16 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
       const q = loopPoint(loopDAt(t, o), o);
       addRing(q.x, q.z - dz, yaw);
     };
-    const [tL, tR] = [along(firstSquare(from) - SLEEPER_PITCH), along(STRAIGHT_STATIONS ? to + SLEEPER_PITCH : Math.min(to + SLEEPER_PITCH, r))];
+    // (past the toe: from a pitch past the junction's square timbers, or past the double crossover's
+    // radial ones, level with where they end on this track)
+    const tR = radialScissors ? loopTrackLength(0, sharedTo, o) + step : along(STRAIGHT_STATIONS ? to + SLEEPER_PITCH : Math.min(to + SLEEPER_PITCH, r));
+    const tL = along(firstSquare(from) - SLEEPER_PITCH);
     // The loop's evenly spaced sleepers don't line up with the junction's: the last few each side
     // are spread evenly up to a pitch from its square ones, turning to square, so the spacing
-    // stays about a pitch along both rails (each turned at most 5° from the last)
+    // stays about a pitch along both rails (each turned at most 5° from the last). (After the
+    // double crossover's radial timbers, square to the loop already: only spread out.)
     const span = (t: number) => step * Math.max(3, Math.ceil(Math.abs(turn(t)) / THREE.MathUtils.degToRad(5)));
-    const [nearL, nearR] = [span(tL), span(tR)];
+    const [nearL, nearR] = [span(tL), radialScissors ? 3 * step : span(tR)];
     const ts: number[] = [];
     for (let i = 0; i < count; i++) {
       const t = i * step;
@@ -159,12 +206,12 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
       ts.push(t);
     }
     for (const t of ts) place(t, turn(t));
-    for (const [from, to] of [[tL - nearL, tL], [tR + nearR, tR]]) {
+    for (const [from, to, square] of [[tL - nearL, tL, true], [tR + nearR, tR, !radialScissors]] as const) {
       const anchor = ts.reduce((p, t) => (Math.abs(t - from) < Math.abs(p - from) ? t : p));
       const n = Math.max(1, Math.round(Math.abs(to - anchor) / step));
       for (let k = 1; k <= n; k++) {
         const t = anchor + ((to - anchor) * k) / n;
-        place(t, (1 - k / (n + 1)) * turn(t)); // (the one by the square ones already turned a step)
+        place(t, square ? (1 - k / (n + 1)) * turn(t) : turn(t)); // (the one by the square ones already turned a step)
       }
     }
   }
@@ -332,7 +379,7 @@ export function restoreSwitchPicks(picks: Partial<Record<SwitchId, number | null
   for (const f of switchListeners) f();
 }
 /** (debug) Each set of points by name, with its routes' names (0, then 1); a gang shows as its first. */
-const POINTS_NAMES: Partial<Record<SwitchId, [string, string, string]>> = STRAIGHT_STATIONS
+const POINTS_NAMES: Partial<Record<SwitchId, [string, string, string]>> = JUNCTION_LINK === 'scissors'
   ? {
       // (the double crossover: each diagonal's pair thrown together)
       main: ['main', 'lead-in', 'ring'],
@@ -537,10 +584,12 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   const sc = outer?.scissors?.length ?? 0;
   const Rd = outer?.scissors?.radius ?? R;
   const bx = bladeLength(Rd);
-  const xEnd1 = mirror ? Math.max(xEnd, -crossingX(R) + margin) : sc ? sc + xEnd : xEnd;
-  const xEnd2 = mirror ? mirror.ring[1] + xEnd : sc ? sc + xEnd : xEnd;
-  /** The scissors' blades on the tracks' rails facing the other track: at its toes, and where the diagonals join. */
-  const scBlades: [number, number][] = sc ? [[0, bx], [sc - bx, sc]] : [];
+  /** (the double crossover) x level with d round the loop, on a rail o out from the train's track. */
+  const ringX = (d: number, o: number) => loopPoint(d, o).x;
+  const xEnd1 = mirror ? Math.max(xEnd, -crossingX(R) + margin) : sc ? ringX(sc, consist.halfGauge) + xEnd : xEnd;
+  const xEnd2 = mirror ? mirror.ring[1] + xEnd : sc ? ringX(sc, R2 - R + consist.halfGauge) + xEnd : xEnd;
+  /** The scissors' blades on a ring's rail o out from the train's track, facing the other track: at its toes, and where the diagonals join. */
+  const scBlades = (o: number): [number, number][] => (sc ? [[0, ringX(bx, o)], [ringX(sc - bx, o), ringX(sc, o)]] : []);
   const Rc = CROSSOVER_RADIUS;
   const bc = bladeLength(Rc);
 
@@ -578,7 +627,7 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   const A1 = add(lead(hg), xw, mirror ? mirror.ring[0] : 0, -1, [[-b1, 0], ...(slip2 ? [[slip2.to - slip2.blades[1], slip2.to], [0, b1]] as [number, number][] : [])]);
   const link = crossover ?? slip;
   const S1 = add(lead(-hg), xw, mirror ? mirror.ring[1] : 0, 1, [...(link ? [[link.from, link.from + (slip ? bs : bc)]] as [number, number][] : []), ...(mirror ? [[mirror.ring[1] - slip2!.blades[0], mirror.ring[1]]] as [number, number][] : [])]);
-  const O1 = add(ring(R + hg), xr1, xEnd1, 1, [[-b1, 0], ...(mirror ? [[0, b1]] as [number, number][] : []), ...scBlades]);
+  const O1 = add(ring(R + hg), xr1, xEnd1, 1, [[-b1, 0], ...(mirror ? [[0, b1]] as [number, number][] : []), ...scBlades(hg)]);
   const I1 = add(ring(R - hg), xr1, xEnd1, -1);
   pair(A1, S1);
   pair(O1, I1);
@@ -590,30 +639,38 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
     const A2 = add(line(-R2 + hg), xw, 0, -1, [[-b2, 0], ...(crossover ? [[crossover.to - bc, crossover.to] as [number, number]] : [])]);
     const S2 = add(line(-R2 - hg), xw, 0, 1);
     const O2 = add(ring(R2 + hg), xr2, xEnd2, 1, [[-b2, 0], ...(slip ? [[onRing(slip.to)[1] - bsFar, onRing(slip.to)[1]] as [number, number]] : [])]);
-    const I2 = add(ring(R2 - hg), xr2, xEnd2, -1, slip2 ? [[onRing(slip2.from)[0], onRing(slip2.from)[0] + slip2.blades[0]], [mirror!.ring[0] - slip2.blades[0], mirror!.ring[0]]] : scBlades);
+    const I2 = add(ring(R2 - hg), xr2, xEnd2, -1, slip2 ? [[onRing(slip2.from)[0], onRing(slip2.from)[0] + slip2.blades[0]], [mirror!.ring[0] - slip2.blades[0], mirror!.ring[0]]] : scBlades(R2 - R - hg));
     pair(A2, S2);
     pair(O2, I2);
     switches.push({ ...buildSwitch(A2, O2, 0, -1, -1, b2, railMat), rest: mainRest(2), id: 'main2' });
     plain.push({ z: -R2 + hg }, { z: -R2 - hg });
     rings.push(...[R2 + hg, R2 - hg].map((r) => ({ r, from: xr2, to: xEnd2 })));
     if (sc) {
-      // The double crossover: a diagonal off each track at the toes (x = 0), outwards from the
-      // train's and inwards from the outer one, onto the other at x = sc; each two curves of radius
-      // Rd reversing halfway, the second the first's mirror image across the
-      // middle between the tracks (so its rails swap sides). Each diagonal's switches are thrown together
-      const rail = (o: number) => (x: number) => (x < sc / 2 ? circle(0, -R - Rd, Rd + o, false)(x) : circle(sc, -R2 + Rd, Rd - o, true)(x));
-      const mirrored = (o: number) => (x: number) => -(R + R2) - rail(o)(x);
-      const Ap = add(rail(hg), 0, sc, -1, [[0, bx]]);
-      const Am = add(rail(-hg), 0, sc, 1, [[sc - bx, sc]]);
-      const Bm = add(mirrored(hg), 0, sc, 1, [[0, bx]]);
-      const Bp = add(mirrored(-hg), 0, sc, -1, [[sc - bx, sc]]);
+      // The double crossover: a diagonal off each track at the toes (d = 0), outwards from the
+      // train's and inwards from the outer one, onto the other sc along; laid round the loop, each two
+      // curves of radius Rd reversing halfway (see scissorsOffset), the second the first's mirror image
+      // across the middle between the tracks (so its rails swap sides). Each diagonal's switches are
+      // thrown together
+      const s = R2 - R;
+      const off = (d: number) => scissorsOffset(s, sc, Rd, d);
+      /** A diagonal's rail o out from its centre line (off its train's track if not mirrored, else the outer one's). */
+      const diagonal = (o: number, mirrored: boolean) => {
+        const l = loopLine(R, (d) => (mirrored ? s - off(d) : off(d)) + o, 0, sc);
+        return { z: l.z, x0: l.x(0), x1: l.x(sc), at: l.x };
+      };
+      const [ap, am, bm, bp] = [diagonal(-hg, false), diagonal(hg, false), diagonal(hg, true), diagonal(-hg, true)];
+      const Ap = add(ap.z, ap.x0, ap.x1, -1, [[ap.x0, ap.at(bx)]]);
+      const Am = add(am.z, am.x0, am.x1, 1, [[am.at(sc - bx), am.x1]]);
+      const Bm = add(bm.z, bm.x0, bm.x1, 1, [[bm.x0, bm.at(bx)]]);
+      const Bp = add(bp.z, bp.x0, bp.x1, -1, [[bp.at(sc - bx), bp.x1]]);
       pair(Ap, Am);
       pair(Bm, Bp);
-      linkReds.push([Ap, Am, bx, sc - bx], [Bm, Bp, bx, sc - bx]);
-      switches.push({ ...buildSwitch(O1, Ap, 0, 1, 1, bx, railMat), rest: () => 0, mirror: true, id: 'mirror' });
-      switches.push({ ...buildSwitch(I2, Am, sc, -1, -1, bx, railMat), rest: () => 0, mirror: true, id: 'mirrorRing' });
-      switches.push({ ...buildSwitch(I2, Bm, 0, 1, -1, bx, railMat), rest: () => 0, xo: true, id: 'xoLead2' });
-      switches.push({ ...buildSwitch(O1, Bp, sc, -1, 1, bx, railMat), rest: () => 0, xo: true, id: 'xoLead' });
+      linkReds.push([Ap, Am, ringX(bx, s / 2), ringX(sc - bx, s / 2)], [Bm, Bp, ringX(bx, s / 2), ringX(sc - bx, s / 2)]);
+      // (the far ones turned with the track there, as its timbers are)
+      switches.push({ ...switchAt(O1, Ap, 0, 1, bx, 1), rest: () => 0, mirror: true, id: 'mirror' });
+      switches.push({ ...switchAt(I2, Am, ringX(sc, s - hg), -1, bx, -1, am.x1), rest: () => 0, mirror: true, id: 'mirrorRing' });
+      switches.push({ ...switchAt(I2, Bm, 0, 1, bx, -1), rest: () => 0, xo: true, id: 'xoLead2' });
+      switches.push({ ...switchAt(O1, Bp, ringX(sc, hg), -1, bx, 1, bp.x1), rest: () => 0, xo: true, id: 'xoLead' });
     }
     if (crossover) {
       // Two curves reversing halfway: leaving the train's track outwards, arriving on the outer one

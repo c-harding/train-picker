@@ -461,17 +461,25 @@ export function ringLayout(n: number): RingLayout {
 }
 function circleLayout(n: number): RingLayout {
   const slot = TAU / (n + 1); // angle between neighbouring stations (and either side of the points)
-  let R = MIN_RING_RADIUS();
-  for (let i = 0; i < 20; i++) {
-    R = slipsRing(
-      Math.max(
-        MIN_RING_RADIUS(),
-        STATION_PITCH() / slot, // station to station
-        (JUNCTION_END + STATION_HALF() + JUNCTION_MARGIN) / slot, // first station, after the points
-        (junctionBack(R) + STATION_HALF() + JUNCTION_MARGIN) / slot, // last station, before the junction
-      ),
+  const scissorsLink = TRACKS === 2 && JUNCTION_LINK === 'scissors';
+  /** The ring a ring of radius R must be at least, for what it holds. */
+  const need = (R: number) => {
+    // (two tracks: the double crossover past the points, before the first station)
+    const ahead = scissorsLink ? scissorsLength(clearanceFor(R).spacing, circleScissorsRadius(R)) : JUNCTION_END;
+    return Math.max(
+      MIN_RING_RADIUS(),
+      scissorsRing(),
+      scissorsLink ? ahead / SCISSORS_MAX_TURN : 0, // the double crossover, no further round than that
+      STATION_PITCH() / slot, // station to station
+      (ahead + STATION_HALF() + JUNCTION_MARGIN) / slot, // first station, after the points
+      (junctionBack(R) + STATION_HALF() + JUNCTION_MARGIN) / slot, // last station, before the junction
     );
-  }
+  };
+  let R = Math.max(MIN_RING_RADIUS(), scissorsRing());
+  // (the double crossover's diagonals are gentler on a smaller ring, so longer: the smallest ring big
+  // enough for what it holds, searching up; else settling on it)
+  if (scissorsLink) while (need(R) > R + 1e-6) R += 0.25;
+  else for (let i = 0; i < 20; i++) R = slipsRing(need(R));
   const stationS = Array.from({ length: n }, (_, i) => (i + 1) * slot * R);
   setLoop({ sides: 1, straight: 0, corner: R });
   return { R, stationS };
@@ -526,26 +534,54 @@ export const JUNCTION_END = 0.82;
 
 /**
  * With two tracks, what lets a train cross between them at the junction: a crossover between the
- * lead-in tracks short of the diamond (see crossoverAt), or a slip from the train's lead-in onto the
- * outer ring through the diamond (see slipAt), where it fits.
+ * lead-in tracks short of the diamond (see crossoverAt), a slip from the train's lead-in onto the
+ * outer ring through the diamond (see slipAt), or a double crossover between the rings just past
+ * the points (see scissors).
  */
-export const JUNCTION_LINK = (STRAIGHT_STATIONS ? 'scissors' : 'slip') as 'crossover' | 'slip' | 'scissors';
+export const JUNCTION_LINK = 'scissors' as 'crossover' | 'slip' | 'scissors';
 /**
- * (straight stations, two tracks) Length of the double crossover on the points' straight: each
- * diagonal two curves of radius r reversing halfway across tracks s apart.
+ * (two tracks) Length of the double crossover past the points, along the train's track: each
+ * diagonal two curves of radius r reversing halfway across tracks s apart (in how far out it is for
+ * how far along: see scissorsOffset).
  */
-export const scissorsLength = (s: number, r: number) => 2 * Math.sqrt(s * r - (s * s) / 4);
+const scissorsLength = (s: number, r: number) => 2 * Math.sqrt(s * r - (s * s) / 4);
+/**
+ * How far out from the train's track the double crossover's diagonal off it is, d along from the
+ * points (its mirror image off the outer track: s less this): two curves of radius r reversing
+ * halfway, `len` long, across tracks s apart. Laid round the loop, where it curves the same way as a
+ * ring the two curvatures add up (see circleScissorsRadius).
+ */
+export function scissorsOffset(s: number, len: number, r: number, d: number): number {
+  const t = THREE.MathUtils.clamp(d, 0, len);
+  return t < len / 2 ? r - Math.sqrt(r * r - t * t) : s - (r - Math.sqrt(r * r - (len - t) ** 2));
+}
+/**
+ * (the circle) The double crossover's diagonals' radius on a ring of radius R: a 1:9 turnout's, or
+ * gentler where the half of each curving the same way as the ring would otherwise be tighter
+ * there than the train can run (their curvatures adding up). The ring must be big enough for that
+ * to be no gentler than SCISSORS_MAX_RADIUS (see scissorsRing).
+ */
+const circleScissorsRadius = (R: number) => Math.max(CROSSOVER_RADIUS, 1 / (1 / MIN_RING_RADIUS() - 1 / R));
+/** (the circle, two tracks) The smallest ring the double crossover's diagonals can be laid on. */
+const scissorsRing = () => (TRACKS === 2 ? 1 / (1 / MIN_RING_RADIUS() - 1 / SCISSORS_MAX_RADIUS) : 0);
+/**
+ * (the circle) How far round the ring the double crossover may reach from the points: an eighth of
+ * it. (The junction's rails are laid along the lead-in's line, which only holds while the track
+ * turns well short of a right angle from it.)
+ */
+const SCISSORS_MAX_TURN = Math.PI / 4;
 /** The double crossover's diagonals at their gentlest: a standard 1:12 turnout's radius (their middle diamond then still crosses far more steeply than fixed frogs need). */
 const SCISSORS_MAX_RADIUS = 500;
 /**
- * (straight stations, two tracks) The double crossover: filling the points' straight, its diagonals
- * as gentle as that allows (no tighter than the corners, no gentler than SCISSORS_MAX_RADIUS).
+ * (two tracks) The double crossover just past the points. With straight stations it fills the
+ * points' straight, its diagonals as gentle as that allows (no tighter than the corners, no gentler
+ * than SCISSORS_MAX_RADIUS); on the circle, see circleScissorsRadius.
  */
 export function scissors(): { length: number; radius: number } | null {
   if (TRACKS !== 2 || JUNCTION_LINK !== 'scissors') return null;
   const { straight, corner } = loopShape();
   const s = TRACK_SPACING;
-  const radius = Math.min(SCISSORS_MAX_RADIUS, Math.max(corner, straight ** 2 / (4 * s) + s / 4));
+  const radius = STRAIGHT_STATIONS ? Math.min(SCISSORS_MAX_RADIUS, Math.max(corner, straight ** 2 / (4 * s) + s / 4)) : circleScissorsRadius(corner);
   return { length: scissorsLength(s, radius), radius };
 }
 

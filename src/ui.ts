@@ -161,7 +161,8 @@ if (DEBUG_PANEL) {
     if (key === radii.key) return radii.text;
     const R = state.radius;
     const [slip, slip2] = [slipAt(R), slip2At(R)];
-    const link = slip ? `slips ${slip.radius.toFixed(1)} m (outer)${slip2 ? `, ${slip2.radius.toFixed(1)} m (inner)` : ''}` : crossoverAt(R) ? `crossover ${CROSSOVER_RADIUS} m` : null;
+    const sc = scissors();
+    const link = slip ? `slips ${slip.radius.toFixed(1)} m (outer)${slip2 ? `, ${slip2.radius.toFixed(1)} m (inner)` : ''}` : crossoverAt(R) ? `crossover ${CROSSOVER_RADIUS} m` : sc && !STRAIGHT_STATIONS ? `scissors ${sc.length.toFixed(1)} m (radius ${sc.radius.toFixed(0)} m)` : null;
     const shape = loopShape();
     const ring = STRAIGHT_STATIONS
       ? `loop: ${shape.sides} straights ${shape.straight.toFixed(1)} m, corners ${shape.corner.toFixed(1)} m${TRACKS === 2 ? ` (tracks ${TRACK_SPACING.toFixed(2)} m apart), scissors ${scissors()?.length.toFixed(1)} m (radius ${scissors()?.radius.toFixed(0)} m)` : ''}`

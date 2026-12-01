@@ -1,4 +1,5 @@
-import { CROSSOVER_RADIUS, JOIN_ANGLE, leadAt, leadDist, leadMarks, posToS, ringAt, ringDist, runTrack, setTrackPath, type Slip, slipZ, TRACK_SPACING, TUNNEL_BEND } from './layout';
+import * as THREE from 'three';
+import { CROSSOVER_RADIUS, JOIN_ANGLE, scissorsOffset, leadAt, leadDist, leadMarks, posToS, ringAt, ringDist, runTrack, setTrackPath, type Slip, slipZ, TRACK_SPACING, TUNNEL_BEND } from './layout';
 import { loopLength, loopParts, loopPoint } from './loop';
 import { onSwitchChange, type SwitchId, switchRoute } from './track';
 import { state, type TrainPos } from './state';
@@ -47,6 +48,24 @@ function arc(id: string, cx: number, cz: number, r: number, a0: number, a1: numb
     at: (u) => {
       const a = a0 + (sgn * u) / r;
       return { x: cx + r * Math.cos(a), z: cz + r * Math.sin(a), yaw: yawOf(-sgn * Math.sin(a), sgn * Math.cos(a)) };
+    },
+  };
+}
+/** A piece following the loop from d0 to d1 (round from the points, on the train's track), off(d) out from the train's track: as points every 0.25 m along it. */
+function alongLoop(id: string, off: (d: number) => number, d0: number, d1: number): Piece {
+  const n = Math.max(2, Math.ceil((d1 - d0) / 0.25));
+  const pts = Array.from({ length: n + 1 }, (_, i) => loopPoint(d0 + ((d1 - d0) * i) / n, off(d0 + ((d1 - d0) * i) / n)));
+  const at0 = [0];
+  for (let i = 1; i <= n; i++) at0.push(at0[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+  return {
+    id,
+    len: at0[n],
+    at: (u) => {
+      let i = 1;
+      while (i < n && at0[i] < u) i++;
+      const [p, q] = [pts[i - 1], pts[i]];
+      const k = THREE.MathUtils.clamp((u - at0[i - 1]) / (at0[i] - at0[i - 1] || 1), 0, 1);
+      return { x: p.x + (q.x - p.x) * k, z: p.z + (q.z - p.z) * k, yaw: yawOf(q.x - p.x, q.z - p.z) };
     },
   };
 }
@@ -166,16 +185,16 @@ export function buildNetwork(R: number, tunnelX: number, stations: number, two: 
       add(joint('j2', 0, -R2));
       junctions.push({ id: 'main2', trunk: 'j2:0', a: `${lead2.at(-1)}:1`, b: `${ring2.ids.at(-1)}:1` });
       junctions.push({ id: 'xoLead2', trunk: 'j2:1', a: `${ring2.ids[0]}:0`, b: 'xB1:0' });
-      const Rc = two.scissors!.radius;
-      const mid = sc / 2;
-      const zMid = -R - Rc + Math.sqrt(Rc * Rc - mid * mid);
-      add(arc('xA1', 0, -R - Rc, Rc, Math.PI / 2, Math.atan2(zMid + R + Rc, mid)));
-      add(arc('xA2', sc, -R2 + Rc, Rc, Math.atan2(zMid + R2 - Rc, mid - sc), -Math.PI / 2));
+      // (each diagonal laid round the loop, how far out it is d along from the toes (see
+      // scissorsOffset); in halves either side of where its curves reverse; the other's out from
+      // the outer track inwards, its mirror image across the middle between the tracks)
+      const s = R2 - R;
+      const off = (d: number) => scissorsOffset(s, sc, two.scissors!.radius, d);
+      add(alongLoop('xA1', off, 0, sc / 2));
+      add(alongLoop('xA2', off, sc / 2, sc));
       join('xA1:1', 'xA2:0');
-      // (the other: its mirror image across the middle between the tracks)
-      const zMidB = -(R + R2) - zMid;
-      add(arc('xB1', 0, -R2 + Rc, Rc, -Math.PI / 2, Math.atan2(zMidB + R2 - Rc, mid)));
-      add(arc('xB2', sc, -R - Rc, Rc, Math.atan2(zMidB + R + Rc, mid - sc), Math.PI / 2));
+      add(alongLoop('xB1', (d) => s - off(d), 0, sc / 2));
+      add(alongLoop('xB2', (d) => s - off(d), sc / 2, sc));
       join('xB1:1', 'xB2:0');
       junctions.push({ id: 'mirrorRing', trunk: `${ring2.from(sc)}:0`, a: `${ring2.to(sc)}:1`, b: 'xA2:1' });
       junctions.push({ id: 'xoLead', trunk: `${loop1.from(sc)}:0`, a: `${loop1.to(sc)}:1`, b: 'xB2:1' });
