@@ -6,7 +6,7 @@ import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { LU_BLUE } from '../liveries';
-import { cornerArcs, curveRoofEnd, dualLampMaterial, lampOn } from '../kit/parts';
+import { curveRoofEnd, dualLampMaterial, lampOn } from '../kit/parts';
 import { addDbLogo } from '../kit/lettering';
 import { bogieInset, EMU_SPECS, rankedUnits, UNIT_WHEEL_R, unitBody, unitRun, unitRunningGear } from '../kit/units';
 import { buildNose, type NoseCtx, type NoseFrame, noseRound, type NoseType, uprightOn } from '../kit/nose';
@@ -21,9 +21,15 @@ const T = {
   white: 0xf1f1ed, red: 0xd6261e, blue: LU_BLUE, roof: 0x5c6167, black: 0x16181b, under: 0x34383d, glass: 0x1d242b,
   /** The blue skirt's top (from the body's bottom); the black panel under the cab front, how deep. */
   skirtTop: 1.04, frontSkirt: 0.2,
+  /**
+   * A car end's bow in plan (every end alike, the cabs' too): flat across its middle, set back
+   * towards its corners, as [back from the middle, half-width], out to where it starts rounding into
+   * the side (see END_PLAN).
+   */
+  endBow: [[0, 0.3], [0.033, 0.549], [0.073, 0.815], [0.11, 1.082], [0.15, 1.215]] as [number, number][],
   /** How far the black skirt under the body (along its whole length) is set back from a cab's face and the sides. */
   skirtIn: 0.12,
-  /** The floor (the doors' bottoms: tube stock's standard, about 0.70 m) and the doors' tops; the side windows (bottom, top) and the door leaves' windows (from a side-on photograph, scaled between the floor and the roof's top). */
+  /** The floor (the doors' bottoms: tube stock's standard, about 0.70 m) and the doors' tops; the side windows (bottom, top) and the door leaves' windows. */
   floor: 0.7, doorTop: 2.59, win: [1.54, 2.16], doorPane: [1.54, 2.47],
   /** The black strip above each side window (the vents): bottom, top. */
   vent: [2.22, 2.3],
@@ -48,30 +54,32 @@ const T = {
   realWindow: 1.481,
   /** Bogie centres in from a car's end at a gangway (halfway across the 232 mm to the next), 11.124 m apart on a 17.676 m body (a cab's: EMU_SPECS.tube73.endBogie), and their wheelbase. */
   bogieIn: (17.676 + 0.232 - 11.124) / 2, wheelbase: 1.9,
-  /** The cab front: the windscreens (from u, to u; bottom; their top: see screenTopAt), the emergency door (half-width u, top), the destination box (half-width u, bottom, top), the marker lamps (u, height) and the headlamps (u, height). */
-  /** A car's plain end (no gangway between cars): its door (width, top) and the door's window (width, bottom, top), from the end-view drawing. */
+  /** A car's plain end (no gangway between cars): its door (width, top) and the door's window (width, bottom, top). */
   endDoor: [0.54, 2.58], endPane: [0.39, 1.66, 2.49],
+  /** The cab front: the windscreens (from u, to u; bottom; their top: see screenTopAt), the emergency door (half-width u, top), the destination box (half-width u, bottom, top), the marker lamps (u, height) and the headlamps (u, height). */
   screen: [0.3, 1, 1.74],
   /** The windscreens' top in the front's middle, as a fraction of the roof's rise above the shoulders. */
   screenTopMid: 0.5,
-  /** How far back along the sides the windscreens wrap round, from the front's face. */
-  screenBack: 0.24,
+  /** How far the windscreens wrap round onto the flat sides, past the front's corners (see screenBack). */
+  screenPast: 0.12,
   /** The cab front's windows' corners' radius (the door's and the windscreens' beside it), and the windscreens' top back corners' on the sides. */
   screenR: 0.05, sideScreenR: 0.03,
-  /** The grey band round the windscreens: its colour, how far below and above them it reaches (its bottom 1.41 m up, from a side-on photograph), its back corners' radius on the sides (it runs on past the windscreens there as far as it's deep above them); the door's window's inset from its handles (as u). */
+  /** The grey band round the windscreens: its colour, how far below and above them it reaches (its bottom 1.41 m up), its back corners' radius on the sides (it runs on past the windscreens there as far as it's deep above them); the door's window's inset from its handles (as u). */
   grey: 0x63676c, greyBelow: 1.74 - 1.41, greyAbove: 0.04, greyR: 0.1, doorPaneIn: 0.06, door: [0.215, 2.54], dest: [0.3, 2.57, 2.73], marker: [0.43, 2.67], head: [0.62, 1.29],
 };
 const y = (h: number) => RAIL_TOP + h;
+/** How far back from the front's face the windscreens wrap round along the sides: past its rounded corners onto the flat sides. */
+const screenBack = () => noseRound() + T.screenPast;
 
 /**
  * The windscreens' top edge, front and sides as one line, at d metres round the body from the
  * front's middle (across the front, then back along the side): falling from screenTopMid there
- * as d², to the shoulders' height at the back of the side windscreen (T.screenBack along the side).
+ * as d², to the shoulders' height at the back of the side windscreen (screenBack along the side).
  */
 function screenTopAt(d: number): number {
   const D = consist.dim;
   const mid = D.eaves + T.screenTopMid * D.roofRise;
-  const end = D.width / 2 + T.screenBack;
+  const end = D.width / 2 + screenBack();
   return mid - (mid - D.eaves) * Math.min(1, (d / end) ** 2);
 }
 
@@ -161,6 +169,36 @@ function tubeLayout(c: CarEnds): { doors: { x: number; w: number; kind: 'double'
   return { doors, windows };
 }
 
+/** Where a car end rounds into the side: the corners' radius in plan. */
+const END_CORNER_R = 0.12;
+/**
+ * A car end's outline in plan (every end alike, cab or not), from its middle out to the side, as
+ * [half-width, back]: flat across its middle, then its bow, carried on straight and rounded into the full-width side on
+ * END_CORNER_R, tangent to both.
+ */
+const END_PLAN = (() => {
+  const bow = T.endBow.map(([b, h]) => [h, b]);
+  const [[z0, b0], [z1, b1]] = bow.slice(-2);
+  const hw = consist.dim.width / 2;
+  const a = Math.atan2(b1 - b0, z1 - z0); // the bow's last stretch's angle back from square across
+  const corner = b1 + Math.tan(a) * (hw - z1); // where it'd meet the side, carried on
+  const t = END_CORNER_R * Math.tan((Math.PI / 2 - a) / 2); // from there to where the round meets each
+  const [zc, bc] = [hw - END_CORNER_R, corner + t]; // the round's centre
+  const from = Math.atan2(corner - t * Math.sin(a) - bc, hw - t * Math.cos(a) - zc);
+  const round = Array.from({ length: 9 }, (_, i) => from * (1 - i / 8)).map((f) => [zc + END_CORNER_R * Math.cos(f), bc + END_CORNER_R * Math.sin(f)]);
+  // (flat from the middle out to where the bow starts: the doors stand on it)
+  return [[0, 0], ...bow.filter(([z]) => z < round[0][0]), ...round];
+});
+/** A car end's rounding back in plan at u across (−1 to 1), as a fraction of how far back its corners are (the nose's planRound). */
+const endRound = (u: number) => {
+  const plan = END_PLAN();
+  const [hw, depth] = plan.at(-1)!;
+  const z = Math.min(1, Math.abs(u)) * hw;
+  const i = Math.max(1, plan.findIndex(([h]) => h >= z));
+  const [[z0, b0], [z1, b1]] = [plan[i - 1], plan[i]];
+  return (b0 + ((b1 - b0) * (z - z0)) / (z1 - z0)) / depth;
+};
+
 /** Half a cylinder along the car (as THREE builds one) laid as the roof: each point at ARCH's height at its place across (half-width hw, rise), `lift` above it. */
 function archRoof(geo: THREE.CylinderGeometry, hw: number, rise: number, lift = 0): THREE.BufferGeometry {
   geo.rotateZ(Math.PI / 2);
@@ -246,11 +284,16 @@ function roofShell(xa: number, xb: number, spans: number[][], inset: number, nic
     }
     from = d1;
   }
-  // Closed across each end that's the car's (not where the roof only changes colour)
+  // Closed across each end that's the car's (not where the roof only changes colour): a strip down
+  // from each point to the shoulders' level below it (so an end drawn in to a bow keeps its bottom
+  // edge along the body's top)
   for (const x of [xa, xb].filter((_, i) => caps[i])) {
     const base = pos.length / 3;
-    pos.push(x, D.eaves, 0, ...outer.flatMap((p) => [x, p.y, p.z]));
-    for (let j = 1; j < outer.length; j++) idx.push(...(x === xa ? [base, base + j, base + j + 1] : [base, base + j + 1, base + j]));
+    for (const p of outer) pos.push(x, D.eaves, p.z, x, p.y, p.z);
+    for (let j = 1; j < outer.length; j++) {
+      const [b0, p0, b1, p1] = [base + 2 * (j - 1), base + 2 * (j - 1) + 1, base + 2 * j, base + 2 * j + 1];
+      idx.push(...(x === xa ? [b0, p0, p1, b0, p1, b1] : [b0, p1, p0, b0, b1, p1]));
+    }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -381,14 +424,45 @@ export function makeTubeCar(c: UnitCar, index: number): Car {
   const spans = doors.map((d) => [d.x - d.w / 2, d.x + d.w / 2]);
   // At a cab, everything ahead of the cab door's front edge is red, sides and roof alike
   const [ra, rb] = [c.cabRear ? xa + T.cab[0] : -Infinity, c.cabFront ? xb - T.cab[0] : Infinity];
-  /** The plain side from a to b: blue below the skirt's top, white above (in place of each other, not over), red at the cab ends. */
+  // Each plain end (where cars meet) is set back in plan to END_PLAN over its last stretch, as deep
+  // as its corners: below the shoulders the body's an extrusion of that outline there, the roof set
+  // back over it to meet it, as a cab's is (see curveRoofEnd). [rear (xa), front (xb)]
+  const endOutline = END_PLAN();
+  const A = noseRound();
+  const tapered = [!c.cabRear, !c.cabFront];
+  /** Where the body's full outline ends towards the rear and the front. */
+  const [fa, fb] = [tapered[0] ? xa + A : -Infinity, tapered[1] ? xb - A : Infinity];
+  /** A plain end's stretch (e: −1 the rear's, 1 the front's) from h0 up to h1, its outline `inset` in from END_PLAN's (no further back than the stretch). */
+  const endBlock = (e: 1 | -1, h0: number, h1: number, m: THREE.Material, inset = 0) => {
+    const end = e > 0 ? xb : xa;
+    const pts = endOutline.filter(([hw]) => hw > 0).map(([hw, back]) => [Math.min(back + inset, A), hw - inset]);
+    const outline = [...[...pts].reverse().map(([b, h]) => new THREE.Vector2(end - e * b, h)), ...pts.map(([b, h]) => new THREE.Vector2(end - e * b, -h))];
+    // (the outline in x and z, extruded upwards: rotated, the shape's y is z and its depth runs down from h1)
+    g.add(mesh(new THREE.ExtrudeGeometry(new THREE.Shape(outline), { depth: h1 - h0, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, h1, 0), m));
+  };
+  /** A roof piece over a plain end's stretch (its end at x = end, facing e) set back to the outline at the end. */
+  const taperEnd = (geo: THREE.BufferGeometry, end: number, e: 1 | -1) => {
+    curveRoofEnd(geo, end, -e, W / 2, A, false, endRound);
+    geo.computeVertexNormals();
+  };
+  /** A plain end's stretch: [x0, x1] in order along x. */
+  const endPieces = (e: 1 | -1): [number, number][] => [e > 0 ? [fb, xb] : [xa, fa]];
+  /** The plain side from a to b: blue below the skirt's top, white above (in place of each other, not over), red at the cab ends; tapered at a plain end. */
   const plainSide = (a: number, b: number) => {
     for (const [p, q, cab] of [[a, Math.min(b, ra), true], [Math.max(a, ra), Math.min(b, rb), false], [Math.max(a, rb), b, true]] as const) {
       if (q - p < 1e-6) continue;
       if (cab) g.add(box(q - p, D.eaves - bb, W, red, (p + q) / 2, (bb + D.eaves) / 2, 0));
       else {
-        g.add(box(q - p, y(T.skirtTop) - bb, W, blue, (p + q) / 2, (bb + y(T.skirtTop)) / 2, 0));
-        g.add(box(q - p, D.eaves - y(T.skirtTop), W, white, (p + q) / 2, (y(T.skirtTop) + D.eaves) / 2, 0));
+        const [p1, q1] = [Math.max(p, fa), Math.min(q, fb)];
+        if (q1 - p1 > 1e-6) {
+          g.add(box(q1 - p1, y(T.skirtTop) - bb, W, blue, (p1 + q1) / 2, (bb + y(T.skirtTop)) / 2, 0));
+          g.add(box(q1 - p1, D.eaves - y(T.skirtTop), W, white, (p1 + q1) / 2, (y(T.skirtTop) + D.eaves) / 2, 0));
+        }
+        for (const [e, beyond] of [[-1, p < fa - 1e-6], [1, q > fb + 1e-6]] as const) {
+          if (!beyond) continue;
+          endBlock(e, bb, y(T.skirtTop), blue);
+          endBlock(e, y(T.skirtTop), D.eaves, white);
+        }
       }
     }
   };
@@ -404,9 +478,18 @@ export function makeTubeCar(c: UnitCar, index: number): Car {
     from = d1;
   }
   // The roof over them: swept along the car from its section, set back over the niches (see roofShell)
-  const plan = cornerArcs(noseRound() / (W / 2));
+  const plan = endRound;
   const [wa, wb] = [Math.max(xa, ra), Math.min(xb, rb)];
-  g.add(mesh(roofShell(wa, wb, spans, IND, nicheTop, [!c.cabRear, !c.cabFront]), white));
+  g.add(mesh(roofShell(Math.max(wa, fa), Math.min(wb, fb), spans, IND, nicheTop, [false, false]), white));
+  for (const [e, on] of [[-1, tapered[0]], [1, tapered[1]]] as const) {
+    if (!on) continue;
+    const end = e > 0 ? xb : xa;
+    for (const [x0, x1] of endPieces(e)) {
+      const r = roofShell(x0, x1, [], IND, nicheTop, [x0 === end, x1 === end]);
+      taperEnd(r, end, e);
+      g.add(mesh(r, white));
+    }
+  }
   // (the cab ends' roof red, rounded over at the front)
   if (c.cabFront) {
     const r = roofShell(rb, xb, [], IND, nicheTop, [false, true]);
@@ -422,17 +505,27 @@ export function makeTubeCar(c: UnitCar, index: number): Car {
     // Dark grey across the top, as far down each side as the doors rise, back from the red cab ends
     const k = section(y(T.doorTop) + 0.08).z / (W / 2);
     const r0 = W / 2;
-    const stripe = archRoof(new THREE.CylinderGeometry(r0, r0, wb - wa, 48, 1, true, Math.acos(k), Math.acos(-k) - Math.acos(k)), W / 2, D.roofRise, 0.006);
-    const sm = mesh(stripe, mat(T.roof, { roughness: 0.6 }), (wa + wb) / 2, D.eaves, 0);
-    sm.castShadow = false;
-    g.add(sm);
+    const roofMat = mat(T.roof, { roughness: 0.6 });
+    // (in pieces: along the full width, and drawn in over each plain end's taper)
+    const pieces: [number, number, 1 | -1 | 0][] = [[Math.max(wa, fa), Math.min(wb, fb), 0], ...(tapered[0] ? endPieces(-1).map(([a, b]) => [a, b, -1] as [number, number, -1]) : []), ...(tapered[1] ? endPieces(1).map(([a, b]) => [a, b, 1] as [number, number, 1]) : [])];
+    for (const [x0, x1, e] of pieces) {
+      const stripe = archRoof(new THREE.CylinderGeometry(r0, r0, x1 - x0, 48, 1, true, Math.acos(k), Math.acos(-k) - Math.acos(k)), W / 2, D.roofRise, 0.006).translate((x0 + x1) / 2, 0, 0);
+      if (e) taperEnd(stripe, e > 0 ? xb : xa, e);
+      const sm = mesh(stripe, roofMat, 0, D.eaves, 0);
+      sm.castShadow = false;
+      g.add(sm);
+    }
   }
   // The black skirt under the body, its whole length: square-cornered, set back from the sides and
   // from a cab's face (the wheels' tops behind it)
   {
     const IN = T.skirtIn;
-    const [s0, s1] = [c.cabRear ? -c.len / 2 + IN : xa, c.cabFront ? c.len / 2 - IN : xb];
-    g.add(box(s1 - s0, T.frontSkirt, W - 2 * IN, mat(T.black, { roughness: 0.6 }), (s0 + s1) / 2, bb - T.frontSkirt / 2, 0));
+    const [s0, s1] = [c.cabRear ? -c.len / 2 + IN : fa, c.cabFront ? c.len / 2 - IN : fb];
+    const skirtMat = mat(T.black, { roughness: 0.6 });
+    g.add(box(s1 - s0, T.frontSkirt, W - 2 * IN, skirtMat, (s0 + s1) / 2, bb - T.frontSkirt / 2, 0));
+    // (under a plain end's taper, following it in)
+    if (tapered[0]) endBlock(-1, bb - T.frontSkirt, bb, skirtMat, IN);
+    if (tapered[1]) endBlock(1, bb - T.frontSkirt, bb, skirtMat, IN);
   }
   // Equipment boxes under the floor, between the bogies.
   {
@@ -487,7 +580,7 @@ export function makeTubeCar(c: UnitCar, index: number): Car {
     for (const side of [1, -1]) addDbLogo(g, new THREE.Vector3(x, y((T.skirtTop + T.win[0]) / 2), side * (W / 2 + 0.008)), new THREE.Vector3(0, 0, side), h, stock.emblem, maxW);
   }
 
-  // The windscreens wrapping round each cab's corners onto the sides, back to T.screenBack from the
+  // The windscreens wrapping round each cab's corners onto the sides, back to screenBack from the
   // face (the corners themselves are the front's: see tubeFront), level with them
   for (const [cab, e] of [[c.cabFront, 1], [c.cabRear, -1]] as const) {
     if (!cab) continue;
@@ -497,7 +590,7 @@ export function makeTubeCar(c: UnitCar, index: number): Car {
     // front windscreen's frame along it)
     // (this end's body end, how far out from the car's middle)
     const end = e > 0 ? xb : -xa;
-    const [p0, p1] = [e * (c.len / 2 - T.screenBack), e * end];
+    const [p0, p1] = [e * (c.len / 2 - screenBack()), e * end];
     // (below the shoulders the front's corner, leaning back by the nose's depth from the face at the
     // body's bottom to the body's end at the shoulders, see tubeProfile; above, the roof's edge)
     const face = c.len / 2;
@@ -510,7 +603,7 @@ export function makeTubeCar(c: UnitCar, index: number): Car {
     // (the grey band round them carried on along the side, past them by as much as it's deep above
     // them, its back corners rounded; the black frame's inner edge, back, a frame's width short of
     // where the glass starts)
-    const g0 = e * (c.len / 2 - T.screenBack - T.greyAbove);
+    const g0 = e * (c.len / 2 - screenBack() - T.greyAbove);
     // (the top edge carrying on the front's: as far round from the front's middle as how far out it is
     // and back from the body's end, as the front's measures it round its corners)
     // (no less far back than the front's corner there, where they reach over the roof's edge)
@@ -559,8 +652,7 @@ function tubeFront(c: NoseCtx): void {
   const [s0, s1, sBottom] = T.screen;
   // (the top edge as one line with the sides': see screenTopAt; round the corners the surface also
   // runs back from the face, by their rounding in plan, so it meets the sides' at their start)
-  const corner = cornerArcs(noseRound() / (D.width / 2));
-  const screenTop = (u: number) => screenTopAt(Math.abs(u) * (D.width / 2) + noseRound() * corner(u));
+  const screenTop = (u: number) => screenTopAt(Math.abs(u) * (D.width / 2) + noseRound() * endRound(u));
   const black = mat(T.black, { roughness: 0.4 });
   const [du] = T.door;
   patch((u) => tAtY(u, y(sBottom - T.greyBelow)), (u) => tAtY(u, screenTop(u) + T.greyAbove), -1, 1, 0.006, mat(T.grey, { roughness: 0.5 }));
@@ -622,7 +714,7 @@ function tubeLamps(c: NoseCtx): void {
 const TUBE_NOSE: NoseType = {
   body: () => T.red,
   profile: tubeProfile,
-  plan: (u) => cornerArcs(noseRound() / (consist.dim.width / 2))(u),
+  plan: endRound,
   roof: ARCH,
   // (the coupler centred on the black panel's bottom edge)
   couplerY: (c) => c.bb - T.frontSkirt,
@@ -638,6 +730,7 @@ export const TUBE_1973: UnitType = {
   // at the latter, as close as the cars within a unit)
   pairedUnits: true,
   unitGap: EMU_SPECS.tube73.dim.jointGap,
+  endPlan: () => END_PLAN().map(([hw, back]) => [back, hw]),
   // (no gangways: each car's end a plain wall, a drawbar under the floor to the next)
   shortCoupled: true,
   drawbars: () =>

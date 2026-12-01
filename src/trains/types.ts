@@ -201,6 +201,12 @@ export interface UnitType extends TractionBase {
   pairedUnits?: boolean;
   /** Gap between coupled units, and before a hauled coach (default UNIT_GAP). */
   unitGap?: number;
+  /**
+   * A car end's outline in plan, if not square (every end alike): points from its middle out to the
+   * full-width side, each [how far back from the end's middle, half-width there]. Set back at the
+   * corners, the cars' ends clear each other round tighter curves.
+   */
+  endPlan?: () => [number, number][];
   build: (c: UnitCar, index: number) => Car;
   doors?: (c: DoorCar) => number[];
   /** A bogie's centre in from the car's end (default the type's endBogie). */

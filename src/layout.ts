@@ -228,12 +228,17 @@ const junctionBack = (R: number) => R * Math.asin(-junctionZoneStart(R) / R) + S
 /**
  * Smallest ring the train can run round without neighbouring vehicles' inside
  * corners meeting: their swing (half-width × centre distance / radius) must stay
- * 0.1 m short of the gap between them.
+ * 0.1 m short of the gap between them. Ends set back towards their corners (a unit's
+ * endPlan) have that much more room there, both ends facing each other alike.
  */
 const MIN_RING_RADIUS = () => {
   const swingRadius = (halfW: number, centreDist: number, gap: number) => (halfW * centreDist) / (gap - 0.1);
   // (a unit's bodies as far apart at the joints as its type has them: within a unit, and between units)
-  if (consist.unit) return Math.max(18.45, swingRadius(consist.leadWidth / 2, Math.max(...[...consist.unitCars, ...consist.coaches].map((c) => c.len)), Math.min(consist.dim.jointGap, consist.unit.unitGap ?? UNIT_GAP)));
+  if (consist.unit) {
+    const [len, gap] = [Math.max(...[...consist.unitCars, ...consist.coaches].map((c) => c.len)), Math.min(consist.dim.jointGap, consist.unit.unitGap ?? UNIT_GAP)];
+    const ends = consist.unit.endPlan?.() ?? [[0, consist.leadWidth / 2]];
+    return Math.max(18.45, ...ends.map(([back, halfW]) => swingRadius(halfW, len, gap + 2 * back)));
+  }
   let r = Math.max(18.45, swingRadius(Math.max(consist.leadWidth, TRAIN_WIDTH) / 2, consist.leadLength / 2 + consist.leadGap + consist.carriageLen / 2, consist.leadGap));
   if (consist.carriageCount > 1) r = Math.max(r, swingRadius(TRAIN_WIDTH / 2, consist.carriageLen + CARRIAGE_GAP, CARRIAGE_GAP));
   return r;

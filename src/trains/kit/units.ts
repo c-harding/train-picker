@@ -79,7 +79,7 @@ export const EMU_SPECS = {
   // driving motor car's body 17.473 m over its ends, the others' 17.676 m, 232 mm between cars (a
   // car's length reaching halfway across: its body's and half that at each gangway); its cab end's
   // bogie centre 3.073 m in from its face; the front upright, its corners a little rounded in plan
-  tube73: { dim: { bodyBottom: RAIL_TOP + 0.67, eaves: RAIL_TOP + 2.19, roofRise: 2.888 - 2.19, planRound: 0.12, nose: 0.02, jointGap: 0.232, width: 2.629 }, cabExtra: 17.473 - 17.676 - 0.232 / 2, endBogie: 3.073 },
+  tube73: { dim: { bodyBottom: RAIL_TOP + 0.67, eaves: RAIL_TOP + 2.19, roofRise: 2.888 - 2.19, planRound: 0.269 /* the cab front's corners' setback (tube73's CAB_PLAN_DEPTH) */, nose: 0.02, jointGap: 0.232, width: 2.629 }, cabExtra: 17.473 - 17.676 - 0.232 / 2, endBogie: 3.073 },
   // 481: each car's end bogie 14.30 m from the shared one; the fronts nearly upright, rounded at the corners
   s481: { dim: { bodyBottom: RAIL_TOP + 0.85, eaves: RAIL_TOP + 3.48, roofRise: 0.1 /* a flat roof, only its edges rounded */, planRound: 0.35, nose: 0.45, jointGap: 0.6, width: 3.14 }, cabExtra: 0, endBogie: 18.05 - 14.3 },
   // ICE 2: a long nose sloping up from a low tip, rounded in plan
