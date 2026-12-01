@@ -229,60 +229,75 @@ export function unitRunningGear(g: THREE.Group, c: UnitCar, dark: THREE.Material
   const bolster = (cx: number) => {
     if (bb - frameTop > 0.02) g.add(box(0.8, bb - frameTop + 0.02, 2 * frameZ + 0.14, dark, cx, (frameTop + bb) / 2, 0));
   };
-  // Third rail: a collector shoe each side of each bogie or single axle, pressing up against its
-  // underside (London's positive rail: riding on its top)
-  const shoe = (cx: number, side: number) => {
+  /**
+   * What turns with a bogie (or single axle) at x: its frames and collector shoes, in a group
+   * placeTrain turns to the track there as it does the wheels (radius Infinity: not spun).
+   */
+  const turning: THREE.Object3D[] = [];
+  const onTrack = (x: number) => {
+    const b = new THREE.Group();
+    b.position.set(x, 0, 0);
+    Object.assign(b.userData, { axleX: x, side: 1, offZ: 0, follow: true, radius: Infinity });
+    g.add(b);
+    turning.push(b);
+    return b;
+  };
+  // Third rail: a collector shoe each side of each bogie or single axle (in its group, b), pressing up
+  // against its underside (London's positive rail: riding on its top)
+  const shoe = (b: THREE.Group, side: number) => {
     if (consist.powerSupply === 'fourRail') {
       const P = POSITIVE_RAIL;
       const z0 = frameZ + 0.07;
       const z1 = P.off + 0.04;
-      g.add(box(0.08, 0.05, z1 - z0, dark, cx, P.top + 0.06, (side * (z0 + z1)) / 2));
-      g.add(box(0.32, 0.03, 0.12, mat(0x55595d, { metalness: 0.5, roughness: 0.5 }), cx, P.top + 0.015, side * P.off));
+      b.add(box(0.08, 0.05, z1 - z0, dark, 0, P.top + 0.06, (side * (z0 + z1)) / 2));
+      b.add(box(0.32, 0.03, 0.12, mat(0x55595d, { metalness: 0.5, roughness: 0.5 }), 0, P.top + 0.015, side * P.off));
       // hung from the bogie: up from the beam's inner end to the frame's underside, and down from the beam to the shoe
       const frameBottom = RAIL_TOP + UNIT_WHEEL_R + 0.12 - 0.21;
-      g.add(box(0.08, frameBottom - (P.top + 0.035) + 0.01, 0.06, dark, cx, (P.top + 0.035 + frameBottom) / 2, side * (z0 + 0.03)));
-      g.add(box(0.06, 0.03, 0.06, dark, cx, P.top + 0.03 + 0.005, side * P.off));
+      b.add(box(0.08, frameBottom - (P.top + 0.035) + 0.01, 0.06, dark, 0, (P.top + 0.035 + frameBottom) / 2, side * (z0 + 0.03)));
+      b.add(box(0.06, 0.03, 0.06, dark, 0, P.top + 0.03 + 0.005, side * P.off));
       return;
     }
     const T = THIRD_RAIL;
     const z0 = frameZ + 0.07;
     const z1 = T.off - 0.04;
-    g.add(box(0.08, 0.06, z1 - z0, dark, cx, T.bottom + 0.03, (side * (z0 + z1)) / 2));
-    g.add(box(0.32, 0.03, 0.12, mat(0x55595d, { metalness: 0.5, roughness: 0.5 }), cx, T.bottom - 0.015, side * T.off));
+    b.add(box(0.08, 0.06, z1 - z0, dark, 0, T.bottom + 0.03, (side * (z0 + z1)) / 2));
+    b.add(box(0.32, 0.03, 0.12, mat(0x55595d, { metalness: 0.5, roughness: 0.5 }), 0, T.bottom - 0.015, side * T.off));
     // hung from the bogie: up from the beam's inner end to the frame's underside
     const frameBottom = RAIL_TOP + UNIT_WHEEL_R + 0.12 - 0.21;
-    if (frameBottom > T.bottom) g.add(box(0.08, frameBottom - T.bottom + 0.01, 0.06, dark, cx, (T.bottom + frameBottom) / 2, side * (z0 + 0.03)));
+    if (frameBottom > T.bottom) b.add(box(0.08, frameBottom - T.bottom + 0.01, 0.06, dark, 0, (T.bottom + frameBottom) / 2, side * (z0 + 0.03)));
   };
   // Centre rail (four-rail): a shoe under the bogie's middle riding on its top, hung from a beam
   // across between the frames
-  const centreShoe = (cx: number) => {
+  const centreShoe = (b: THREE.Group) => {
     const top = CENTRE_RAIL.top;
     const beamY = RAIL_TOP + UNIT_WHEEL_R + 0.12 - 0.21 - 0.03;
-    g.add(box(0.32, 0.03, 0.12, mat(0x55595d, { metalness: 0.5, roughness: 0.5 }), cx, top + 0.015, 0));
-    g.add(box(0.08, 0.06, 2 * frameZ, dark, cx, beamY, 0));
-    if (beamY - 0.03 > top + 0.03) g.add(box(0.06, beamY - 0.03 - (top + 0.03), 0.06, dark, cx, (beamY - 0.03 + top + 0.03) / 2, 0));
+    b.add(box(0.32, 0.03, 0.12, mat(0x55595d, { metalness: 0.5, roughness: 0.5 }), 0, top + 0.015, 0));
+    b.add(box(0.08, 0.06, 2 * frameZ, dark, 0, beamY, 0));
+    if (beamY - 0.03 > top + 0.03) b.add(box(0.06, beamY - 0.03 - (top + 0.03), 0.06, dark, 0, (beamY - 0.03 + top + 0.03) / 2, 0));
   };
   const bogie = (cx: number, wheelbase: number) => {
     xs.push(cx + wheelbase / 2, cx - wheelbase / 2);
+    const b = onTrack(cx);
     for (const side of [-1, 1]) {
-      g.add(box(wheelbase + 0.9, 0.42, 0.14, dark, cx, RAIL_TOP + UNIT_WHEEL_R + 0.12, side * frameZ));
-      if (consist.powerSupply === 'thirdRail' || consist.powerSupply === 'fourRail') shoe(cx, side);
+      b.add(box(wheelbase + 0.9, 0.42, 0.14, dark, 0, RAIL_TOP + UNIT_WHEEL_R + 0.12, side * frameZ));
+      if (consist.powerSupply === 'thirdRail' || consist.powerSupply === 'fourRail') shoe(b, side);
     }
-    if (consist.powerSupply === 'fourRail') centreShoe(cx);
+    if (consist.powerSupply === 'fourRail') centreShoe(b);
     bolster(cx);
   };
   // A single axle: an axle box each side with a spring and a hanger up to the body
   const singleAxle = (x: number) => {
     xs.push(x);
     const hub = RAIL_TOP + UNIT_WHEEL_R;
+    const b = onTrack(x);
     for (const side of [-1, 1]) {
-      g.add(box(0.36, 0.3, 0.14, dark, x, hub, side * frameZ));
+      b.add(box(0.36, 0.3, 0.14, dark, 0, hub, side * frameZ));
       // a leaf spring along the top and a hanger up to the body, unless plainAxles
       if (!consist.unit?.plainAxles) {
         g.add(box(1.2, 0.12, 0.14, dark, x, hub + 0.24, side * frameZ));
         if (bb - hub - 0.3 > 0.02) g.add(box(0.12, bb - hub - 0.3 + 0.02, 0.14, dark, x, (hub + 0.3 + bb) / 2, side * frameZ));
       }
-      if (consist.powerSupply === 'thirdRail' || consist.powerSupply === 'fourRail') shoe(x, side);
+      if (consist.powerSupply === 'thirdRail' || consist.powerSupply === 'fourRail') shoe(b, side);
     }
   };
   // ownBogies: not articulated, a bogie near each end of every car
@@ -294,7 +309,7 @@ export function unitRunningGear(g: THREE.Group, c: UnitCar, dark: THREE.Material
   const gear = consist.unit?.bogies?.(c, (x) => bogie(x, endWheelbase()));
   if (gear) {
     const { wheels } = xs.length ? addWheels(g, xs, false, undefined, UNIT_WHEEL_R) : { wheels: [] as THREE.Object3D[] };
-    return { obj: g, offset: c.offset, wheels, rods: [], pivot: (gear.front + gear.back) / 2, pivotFront: gear.front, pivotBack: gear.back };
+    return { obj: g, offset: c.offset, wheels: [...wheels, ...turning], rods: [], pivot: (gear.front + gear.back) / 2, pivotFront: gear.front, pivotBack: gear.back };
   }
   const single = !!consist.unit?.single?.(c);
   if (single) {
@@ -310,5 +325,5 @@ export function unitRunningGear(g: THREE.Group, c: UnitCar, dark: THREE.Material
 
   const pivotFront = ownFront ? c.len / 2 - inFront : c.len / 2;
   const pivotBack = ownRear ? c.len / 2 - inRear : c.len / 2;
-  return { obj: g, offset: c.offset, wheels, rods: [], pivot: (pivotFront + pivotBack) / 2, pivotFront, pivotBack };
+  return { obj: g, offset: c.offset, wheels: [...wheels, ...turning], rods: [], pivot: (pivotFront + pivotBack) / 2, pivotFront, pivotBack };
 }
