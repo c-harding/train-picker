@@ -22,12 +22,23 @@ export function setMyName(v: typeof myName): void {
 }
 export const homeName = () => myName || t('people.homeName');
 
+/**
+ * The people: from ?names= (a list), else as saved, else the defaults. ?names=5 (a count) takes
+ * the first that many of those instead, made up to it with name4, name5, … if there are fewer
+ * (only shown: the saved list stays as it was).
+ */
 export function loadNames(): string[] {
-  const fromUrl = new URLSearchParams(location.search).get('names');
-  if (fromUrl) {
+  const fromUrl = new URLSearchParams(location.search).get('names')?.trim();
+  const count = fromUrl && /^\d+$/.test(fromUrl) ? Number(fromUrl) : 0;
+  if (fromUrl && !count) {
     const parsed = parseNames(fromUrl);
     if (parsed.length) return parsed;
   }
+  const saved = savedNames();
+  return count ? Array.from({ length: count }, (_, i) => saved[i] ?? `name${i + 1}`) : saved;
+}
+/** The saved names, else the defaults. */
+function savedNames(): string[] {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored) {

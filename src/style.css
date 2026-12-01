@@ -641,9 +641,15 @@ button.strong:not(:disabled):hover {
   opacity: 1;
 }
 
-.debug-readout span,
-.debug-settings span {
+.debug-readout > span,
+.debug-settings > span {
   display: block;
+}
+/* (the settings' query string: each parameter kept whole, breaking within one only if it's too long for a line) */
+.debug-settings span span {
+  display: inline-block;
+  margin-right: 0.4ch;
+  overflow-wrap: anywhere;
 }
 .debug-settings {
   margin: 4px 0 0;

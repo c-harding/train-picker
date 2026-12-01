@@ -3,7 +3,7 @@ import { getLang, langPicker, t, translatePage } from './i18n';
 import { assignPillColors, loadSignFonts } from './sign';
 import { DEFAULT_NAMES, homeName, ME_KEY, myName, parseNames, randInt, saveNames, setMyName } from './names';
 import { DEFAULT_EMBLEM, DEFAULT_LETTERING, type LocoKind, parseStock, type RollingStock, setStock, stock } from './stock';
-import { deriveStock, loadTrainType, stockCarriages, stockLength, TRAINS } from './trains/registry';
+import { deriveStock, loadTrainType, TRAINS } from './trains/registry';
 import { state, type TrainPos } from './state';
 import { CROSSOVER_RADIUS, crossoverAt, scissors, slip2At, slipAt, TRACK_SPACING, TRACKS } from './layout';
 import { loopShape, STRAIGHT_STATIONS } from './loop';
@@ -183,14 +183,17 @@ if (DEBUG_PANEL) {
     last = { s: state.s, run, t: run?.t ?? 0 };
     // Each line its own span, rewritten only when it changes: rewriting loses a selection's ends
     // inside it, so those move to its edges (the start to its beginning, the end to its end); ends
-    // elsewhere stay put
-    const show = (el: HTMLElement, text: string) => {
+    // elsewhere stay put. A line given in parts (the settings' query string) has each in a span
+    // of its own, kept whole when the line wraps.
+    const show = (el: HTMLElement, line: string | string[]) => {
+      const text = typeof line === 'string' ? line : line.join('');
       if (el.textContent === text) return;
       const sel = getSelection();
       const r = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
       const [startIn, endIn] = [r && el.contains(r.startContainer), r && el.contains(r.endContainer)];
       const [start, end] = r ? [[r.startContainer, r.startOffset] as const, [r.endContainer, r.endOffset] as const] : [null, null];
-      el.textContent = text;
+      if (typeof line === 'string') el.textContent = line;
+      else el.replaceChildren(...line.map((part) => Object.assign(document.createElement('span'), { textContent: part })));
       if (!r || !(startIn || endIn)) return;
       const kept = document.createRange();
       if (startIn) kept.setStart(el, 0);
@@ -202,21 +205,19 @@ if (DEBUG_PANEL) {
     };
     const xz = (p?: THREE.Vector3) => (p ? `${p.x.toFixed(1)}, ${p.z.toFixed(1)}` : '?');
     const xyz = (p: THREE.Vector3) => `${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`;
-    const showLines = (block: HTMLElement, lines: string[]) => {
+    const showLines = (block: HTMLElement, lines: (string | string[])[]) => {
       while (block.children.length > lines.length) block.lastElementChild!.remove();
       while (block.children.length < lines.length) block.append(document.createElement('span'));
       lines.forEach((line, i) => show(block.children[i] as HTMLElement, line));
     };
     showLines(readout, [...radiiText().split('\n'), `speed ${v.toFixed(1)} m/s (${(v * 3.6).toFixed(0)} km/h)`]);
     showLines(settings, [
-      `train ${stock.loco}, ${stockCarriages(stock)} × ${+stockLength(stock).toFixed(2)} m${stock.carriages === null && stock.length === null ? ' (defaults)' : ''}`,
-      `tracks ${TRACKS}${STRAIGHT_STATIONS ? ', straight stations' : ''}, ${state.names.length} names${myName ? ' plus me' : ''}`,
-      `camera ${cameraView}, weather ${weather}, ${getLang()}${state.drive ? ', driving' : ''}`,
+      settingsQuery(),
       // (the safe area's size in CSS pixels, clear of notches and rounded corners, and the pixel ratio:
       // to frame a view the same way again)
       ((s) => `screen ${innerWidth - s.l - s.r} × ${innerHeight - s.t - s.b} at ${devicePixelRatio}× (safe area)`)(safeInsets()),
       // Where the train is (along its route, on which piece of track; its front car's middle) and the camera
-      `at s ${state.s.toFixed(1)} on ${route?.span(state.s, state.s)[0]?.id ?? '?'}${state.offRoute ? ' (off the usual path)' : ''}${trainReversed() ? ', reversed' : ''}`,
+      `at s ${state.s.toFixed(1)} on ${route?.span(state.s, state.s)[0]?.id ?? '?'}${state.offRoute ? ' (off the usual path)' : ''}${trainReversed() ? ', reversed' : ''}${state.drive ? ', driving' : ''}`,
       `middle ${posText(state.pos)}`,
       `front car (${xz(train.cars[0]?.obj.position)})`,
       `points: ${pointsSummary() || 'none'}`,
@@ -226,6 +227,27 @@ if (DEBUG_PANEL) {
   if (old) old.replaceWith(section);
   else document.querySelector('.hud')!.append(section);
   moduleListeners.signal.addEventListener('abort', () => clearInterval(tick));
+}
+
+/**
+ * (debug panel) The settings as a query string, to open the same layout again, in its parameters
+ * (each with the ? or & before it): the people only as a count (names=5: the first five of the
+ * list there, made up with name4, name5, …), and me= a placeholder.
+ */
+function settingsQuery(): string[] {
+  const q = [`train=${stock.loco}`];
+  if (stock.carriages !== null) q.push(`carriages=${stock.carriages}`);
+  if (stock.length !== null) q.push(`length=${stock.length}`);
+  if (stock.emblem !== DEFAULT_EMBLEM) q.push(`logo=${encodeURIComponent(stock.emblem)}`);
+  if (stock.lettering !== DEFAULT_LETTERING) q.push(`lettering=${encodeURIComponent(stock.lettering)}`);
+  if (TRACKS === 2) q.push('tracks=2');
+  if (STRAIGHT_STATIONS) q.push('stations=straight');
+  q.push(`names=${state.names.length}`);
+  if (myName) q.push('me=me');
+  if (cameraView !== parseCameraView(null)) q.push(`view=${cameraView}`);
+  if (weather !== parseWeather(null)) q.push(`weather=${weather}`);
+  q.push(`lang=${getLang()}`, `debug=${[...DEBUG].join('+')}`);
+  return q.map((p, i) => `${i ? '&' : '?'}${p}`);
 }
 
 document.getElementById('apply')!.addEventListener('click', () => {
