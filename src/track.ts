@@ -7,7 +7,7 @@ import { wireStagger } from './trains/kit/pantograph';
 import { consist } from './trains/consist';
 import { state } from './state';
 import { STILL } from './scene';
-import { bladeLength, loopReach, OUTER_PLATFORM_EDGE, type Slip, slipZ, CLEARANCE, HOME_PLATFORM_INNER, TRACKS, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, JUNCTION_END, junctionStart, sharedTimbersFrom, RAMP_LEN, SLEEPER_PITCH, tangentYaw, CROSSOVER_RADIUS, TUNNEL_BEND } from './layout';
+import { bladeLength, loopReach, OUTER_PLATFORM_EDGE, type Slip, slipZ, CLEARANCE, HOME_PLATFORM_INNER, TRACKS, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, JUNCTION_END, junctionStart, sharedTimbersFrom, RAMP_LEN, runTrack, SLEEPER_PITCH, tangentYaw, CROSSOVER_RADIUS, TUNNEL_BEND } from './layout';
 import { BUILDING, stations } from './stations';
 import { DEBUG } from './debug';
 import { loopDAt, loopLength, loopNearest, loopOut, loopParts, loopPoint, loopRadius, loopShape, loopSlabGeometry, loopTrackLength, STRAIGHT_STATIONS } from './loop';
@@ -348,14 +348,14 @@ const POINTS_NAMES: Partial<Record<SwitchId, [string, string, string]>> = STRAIG
       xoLead: ['crossover (inner)', 'straight', 'crossover'],
       xoLead2: ['crossover (outer)', 'straight', 'crossover'],
     };
-/** (debug) How each set of points is set: its route, and whether thrown (away from rest: not for the train's main points, whose rest follows the train), moving or locked. */
+/** (debug) How each set of points is set: its route, and whether thrown (away from rest: not for the run track's main points, whose rest follows the train), moving or locked. */
 export function pointsSummary(): string {
   return layoutSwitches
     .flatMap((sw) => {
       const names = POINTS_NAMES[sw.id];
       if (!names) return [];
       const route = switchRoute(sw.id);
-      const notes = [sw.id !== 'main' && route !== Math.round(sw.rest()) && 'thrown', sw.points.k !== (sw.picked ?? sw.rest()) && 'moving', isSwitchLocked(sw.id) && 'locked'].filter(Boolean);
+      const notes = [!followsTrain(sw.id) && route !== Math.round(sw.rest()) && 'thrown', sw.points.k !== (sw.picked ?? sw.rest()) && 'moving', isSwitchLocked(sw.id) && 'locked'].filter(Boolean);
       return [`${names[0]} → ${names[route + 1]}${notes.length ? ` (${notes.join(', ')})` : ''}`];
     })
     .join(' · ');
@@ -363,7 +363,7 @@ export function pointsSummary(): string {
 /** (?debug=points) Colours each point motor by how its switch is: grey at rest, amber thrown, red locked. */
 function colourMotors(): void {
   for (const sw of layoutSwitches) {
-    const colour = isSwitchLocked(sw.id) ? 0xc0392b : sw.id !== 'main' && switchRoute(sw.id) !== Math.round(sw.rest()) ? 0xe6a019 : 0x7f8c8d;
+    const colour = isSwitchLocked(sw.id) ? 0xc0392b : !followsTrain(sw.id) && switchRoute(sw.id) !== Math.round(sw.rest()) ? 0xe6a019 : 0x7f8c8d;
     (sw.motor.material as THREE.MeshStandardMaterial).color.setHex(colour);
   }
 }
@@ -582,7 +582,7 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   const I1 = add(ring(R - hg), xr1, xEnd1, -1);
   pair(A1, S1);
   pair(O1, I1);
-  const switches: (ReturnType<typeof buildSwitch> & { rest: () => number; slip?: boolean; mirror?: boolean; xo?: boolean; id: SwitchId })[] = [{ ...buildSwitch(A1, O1, 0, -1, TRACKS === 2 ? 1 : -1, b1, railMat), rest: pointsTarget, id: 'main' }];
+  const switches: (ReturnType<typeof buildSwitch> & { rest: () => number; slip?: boolean; mirror?: boolean; xo?: boolean; id: SwitchId })[] = [{ ...buildSwitch(A1, O1, 0, -1, TRACKS === 2 ? 1 : -1, b1, railMat), rest: mainRest(1), id: 'main' }];
   const plain: { z: number }[] = [{ z: -R + hg }, { z: -R - hg }];
   const rings = [R + hg, R - hg].map((r) => ({ r, from: xr1, to: xEnd1 }));
   if (outer) {
@@ -593,7 +593,7 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
     const I2 = add(ring(R2 - hg), xr2, xEnd2, -1, slip2 ? [[onRing(slip2.from)[0], onRing(slip2.from)[0] + slip2.blades[0]], [mirror!.ring[0] - slip2.blades[0], mirror!.ring[0]]] : scBlades);
     pair(A2, S2);
     pair(O2, I2);
-    switches.push({ ...buildSwitch(A2, O2, 0, -1, -1, b2, railMat), rest: () => 1, id: 'main2' });
+    switches.push({ ...buildSwitch(A2, O2, 0, -1, -1, b2, railMat), rest: mainRest(2), id: 'main2' });
     plain.push({ z: -R2 + hg }, { z: -R2 - hg });
     rings.push(...[R2 + hg, R2 - hg].map((r) => ({ r, from: xr2, to: xEnd2 })));
     if (sc) {
@@ -789,8 +789,11 @@ export function buildRedRails(R: number, leadStart: number, outer: { R2: number;
   return g;
 }
 
-/** Points are set for the lead-in until the whole train has passed the toe. */
+/** The run track's main points are set for the lead-in until the whole train has passed the toe; the other's rest set for the ring. */
 const pointsTarget = () => (state.offRoute || state.s - consist.tail > 0.615 ? 1 : 0);
+const mainRest = (track: 1 | 2) => () => (runTrack() === track ? pointsTarget() : 1);
+/** Whether a switch is the run track's main points, whose rest follows the train. */
+const followsTrain = (id: SwitchId) => id === (runTrack() === 2 ? 'main2' : 'main');
 
 function setPoints(p: Points, k: number): void {
   p.k = k;

@@ -3,7 +3,7 @@ import { mod, TAU } from './util';
 import { consist, driverPose } from './trains/consist';
 import { TRAIN_WIDTH } from './trains/kit/parts';
 import { state, type Station } from './state';
-import { OUTER_PLATFORM_EDGE, PLATFORM_INNER, PLATFORM_OUTER, TRACK_SPACING } from './layout';
+import { OUTER_PLATFORM_EDGE, PLATFORM_INNER, PLATFORM_OUTER, runTrack, TRACK_SPACING } from './layout';
 import { camera, CAMERA_NEAR, controls, moduleListeners, renderer, scene, setCameraNear, viewWidth } from './scene';
 import { loopLength, loopNearest, loopOut, loopPoint, loopRadius } from './loop';
 import { BOARD, BUILDING, homeStation, signCentreY, signHeight, stations, WINDOW } from './stations';
@@ -425,12 +425,15 @@ export function stationView(st: Station): { pos: THREE.Vector3; target: THREE.Ve
   const target = at(0, -AIM_IN, 0); // on the ground, between train and building
 
   // Must be on screen: both ends of the train (outer and inner corners, wheels to
-  // roof) and the top of the station's name board.
-  const half = consist.length / 2 + 0.615;
+  // roof) and the top of the station's name board. The train stands on the run track, o0 out
+  // (along it, a corner's longer by the ratio of the radii).
+  const o0 = runTrack() === 2 ? TRACK_SPACING : 0;
+  const r = loopRadius(st.d);
+  const half = (consist.length / 2 + 0.615) / (r ? 1 + o0 / r : 1);
   const pts: THREE.Vector3[] = [];
   for (const along of [-half, half]) {
     for (const o of [-TRAIN_WIDTH / 2, TRAIN_WIDTH / 2]) {
-      for (const y of [0, Math.max(4.92, trainCrest() + 0.3)]) pts.push(at(along, o, y));
+      for (const y of [0, Math.max(4.92, trainCrest() + 0.3)]) pts.push(at(along, o0 + o, y));
     }
   }
   pts.push(at(0, -PLATFORM_INNER - BUILDING.d / 2, signCentreY() + signHeight() / 2 + 0.41));
@@ -469,11 +472,11 @@ export function stationView(st: Station): { pos: THREE.Vector3; target: THREE.Ve
   const roof = consist.unit?.desiro?.deck
     ? Array.from({ length: 9 }, (_, i) => {
         const u = -i / 8; // from the crest in towards the station
-        return { o: (u * consist.dim.width) / 2, y: consist.dim.eaves + consist.dim.roofRise * Math.sqrt(1 - u * u) + 0.164 };
+        return { o: o0 + (u * consist.dim.width) / 2, y: consist.dim.eaves + consist.dim.roofRise * Math.sqrt(1 - u * u) + 0.164 };
       })
     : [
-        { o: 0, y: 4.592 + 0.164 }, // roof crest
-        { o: -TRAIN_WIDTH / 2, y: 4.018 + 0.164 }, // roof's inner edge
+        { o: o0, y: 4.592 + 0.164 }, // roof crest
+        { o: o0 - TRAIN_WIDTH / 2, y: 4.018 + 0.164 }, // roof's inner edge
       ];
   const nameShows = (camO: number, camY: number) =>
     roof.every(({ o, y }) => camY + ((labelBottom - camY) * (camO - o)) / (camO - labelO) >= y);

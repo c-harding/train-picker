@@ -5,7 +5,7 @@ import { neverPicked, randInt } from './names';
 import { consist, driverLeanX } from './trains/consist';
 import { type Run, state, type Station } from './state';
 import * as THREE from 'three';
-import { circumference, homeStartS, posToS, stationAt, sToPos, trackPose, tunnelCurveX, tunnelHiddenAngle, tunnelOccluder } from './layout';
+import { alongRun, circumference, homeStartS, posToS, runTrack, stationAt, sToPos, trackPose, tunnelCurveX, tunnelHiddenAngle, tunnelOccluder } from './layout';
 import { camera } from './scene';
 import { RAIL_TOP } from './railway';
 import { cameraView, driverLean, flyCamera, frameCamera, inStationView, setInStationView, setLeanBackThen, setUserMovedCamera, stationView } from './camera';
@@ -72,7 +72,7 @@ function tripDistance(st: Station, laps: number): number {
   const onRing = Math.max(state.s, 0);
   const leadIn = onRing - state.s; // distance still to go on the straight, if any
   // Stop with the train's midpoint level with the station, so it fills the platform.
-  const target = st.d + consist.leadAhead;
+  const target = alongRun(st.d) + consist.leadAhead;
   return leadIn + mod(target - onRing, C) + laps * C;
 }
 
@@ -166,7 +166,7 @@ export function finishRun(run: Run): void {
   }
   // Opening run: the train has pulled in at the home station
   state.run = null;
-  state.pos = { on: 'lead', track: 1, b: 0, rev: false };
+  state.pos = { on: 'lead', track: runTrack(), b: 0, rev: false };
   state.s = posToS(state.pos);
   pickBtn.disabled = false;
   if (runListener?.home()) return;
@@ -181,7 +181,7 @@ function arrive(winner: Station): void {
   state.run = null;
   // (off the usual path, the train stays where the trip brought it: s means nothing as a position)
   if (!state.offRoute) {
-    state.pos = { on: 'ring', track: 1, at: stationAt(winner), n: state.names.length, rev: false };
+    state.pos = { on: 'ring', track: runTrack(), at: stationAt(winner), n: state.names.length, rev: false };
     state.s = posToS(state.pos);
   }
   state.winner = winner;

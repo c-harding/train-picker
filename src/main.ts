@@ -18,7 +18,7 @@ import { alignSwitches, resumeDriving, updateDriving } from './drive';
 import { layAt, posAt, route } from './network';
 import { FLEET, fleetUI, startFleet } from './fleet';
 import { type Drive, state, type TrainPos } from './state';
-import { posToS } from './layout';
+import { posToS, runTrack } from './layout';
 import './ui';
 import { deriveStock, loadTrainType } from './trains/registry';
 import { stock } from './stock';
@@ -99,7 +99,7 @@ function start(): void {
   showTrain();
   if (hot) {
     // (a position saved by an older version, in another form: back at the home station)
-    state.pos = hot.pos && 'rev' in hot.pos ? hot.pos : { on: 'lead', track: 1, b: 0, rev: false };
+    state.pos = hot.pos && 'rev' in hot.pos ? hot.pos : { on: 'lead', track: runTrack(), b: 0, rev: false };
     state.picked = new Set(hot.picked);
     state.removeAfterPick = hot.removeAfterPick;
     removeInput.checked = hot.removeAfterPick;
@@ -110,7 +110,7 @@ function start(): void {
     if (laid !== null) state.s = laid + consist.leadAhead;
     else {
       state.offRoute = false;
-      state.pos = { on: 'lead', track: 1, b: 0, rev: false };
+      state.pos = { on: 'lead', track: runTrack(), b: 0, rev: false };
       state.s = posToS(state.pos);
     }
     alignSwitches();

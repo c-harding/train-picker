@@ -5,7 +5,7 @@ import { disposeTree, indexedGeo, mat } from './util';
 import { homeName } from './names';
 import { consist } from './trains/consist';
 import { state } from './state';
-import { BED_TOP, LEAD_BED_TOP, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, setPlatformEdges, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startS, STATION_HALF, TUNNEL_BEND } from './layout';
+import { BED_TOP, LEAD_BED_TOP, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, setPlatformEdges, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, runTrack, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startS, STATION_HALF, TUNNEL_BEND } from './layout';
 import { camera, groundMat, scene, sun } from './scene';
 import { resetCamera, setFitPoints, setFogBase, setGroundHeight, setTreeGrid, updateFog } from './camera';
 import { showWeather } from './weather';
@@ -215,7 +215,7 @@ export function buildWorld(): void {
   else {
     // (on a piece this layout lacks: back at the home station on the usual path)
     layoutRebuilt();
-    state.pos = { on: 'lead', track: 1, b: 0, rev: false };
+    state.pos = { on: 'lead', track: runTrack(), b: 0, rev: false };
     state.s = posToS(state.pos);
   }
   alignSwitches();
@@ -239,8 +239,9 @@ export function buildWorld(): void {
       b.visible = true;
     });
   }
-  if (homeNear !== null) {
-    // The waiting figure on the near platform, where the train stops: as far in from its back edge
+  if (homeNear !== null && runTrack() === 1) {
+    // The waiting figure on the near platform, where the train stops (on the far one, by the
+    // building, for a train on the outer track): as far in from its back edge
     home.group.updateMatrixWorld();
     const at = home.group.localToWorld(home.figure.position.clone());
     at.z = -R + homeNear + (HOME_PLATFORM_INNER - HOME_PLATFORM_OUTER) - FIGURE_FROM_BACK;
@@ -294,9 +295,14 @@ export function buildWorld(): void {
         b.visible = true;
       });
     }
-    // The waiting figure at its door, measured along the track (the train runs towards +d)
-    // and a fixed distance in from the back edge, so it doesn't drift towards the track.
-    st.figure.position.copy(at(figureDoor(boardU), -(PLATFORM_INNER - FIGURE_FROM_BACK)));
+    // The waiting figure at its door, measured along the track the train runs on (towards +d),
+    // and a fixed distance in from the back edge of that track's platform, so it doesn't drift
+    // towards the track. (On the outer track: from the front one of the boards there, a third of a
+    // platform along it, and in d by the ratio of the radii.)
+    if (runTrack() === 2) {
+      const back = TRACK_SPACING + OUTER_PLATFORM_EDGE + (PLATFORM_INNER - PLATFORM_OUTER);
+      st.figure.position.copy(at(figureDoor(consist.length / 3) / (1 + TRACK_SPACING * k), back - FIGURE_FROM_BACK));
+    } else st.figure.position.copy(at(figureDoor(boardU), -(PLATFORM_INNER - FIGURE_FROM_BACK)));
     st.figure.position.y = consist.platformHeight;
     return st;
   }));

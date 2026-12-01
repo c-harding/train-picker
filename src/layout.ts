@@ -63,7 +63,33 @@ export function setTunnelCurveX(v: typeof tunnelCurveX): void {
   tunnelCurveX = v;
 }
 
-export const circumference = () => loopLength();
+/**
+ * The track the train runs round the loop on: its own (1), or with two tracks the outer one (2)
+ * for stock that keeps left (going round, the outer track is on the left). The usual path is on it.
+ */
+export const runTrack = (): 1 | 2 => (TRACKS === 2 && consist.type.keepLeft ? 2 : 1);
+/** The run track's radius round a circle (and round its tunnel's bend). */
+const runRadius = () => state.radius + (runTrack() === 2 ? TRACK_SPACING : 0);
+/** How much longer than the train's own track the run track is along a stretch of the loop: by the ratio of the radii round corners. */
+const runStretch = (r: number) => (r && runTrack() === 2 ? (r + TRACK_SPACING) / r : 1);
+/** Distance along the run track from the points to level with d round the loop (d ≥ 0). */
+export function alongRun(d: number): number {
+  return loopParts(0, d).reduce((s, g) => s + runStretch(g.r) * (g.d1 - g.d0), 0);
+}
+/** Where round the loop (d) the run track is s along from the points: alongRun's inverse. */
+function levelWithRun(s: number): number {
+  const C = circumference();
+  const laps = Math.floor(s / C);
+  let left = s - laps * C;
+  for (const g of loopParts(0, loopLength())) {
+    const len = runStretch(g.r) * (g.d1 - g.d0);
+    if (left <= len) return laps * loopLength() + g.d0 + left / runStretch(g.r);
+    left -= len;
+  }
+  return (laps + 1) * loopLength();
+}
+/** The run track's length round the loop. */
+export const circumference = () => alongRun(loopLength());
 /** Branch landmarks as track distances of the train's midpoint, for b = −2, −1, 0, 1 (set by buildWorld). */
 let branchMarks = [-60, -40, -20, 0];
 export function setBranchMarks(v: typeof branchMarks): void {
@@ -108,16 +134,16 @@ export function ringDist(at: number, n: number): number {
 /** A station's ring position: k, the k-th. */
 export const stationAt = (st: Station) => Math.round(ringAt(st.d));
 
-/** On the usual path (the train's lead-in, then its ring): the track distance of the lead vehicle's centre for a position there. */
+/** On the usual path (the run track's lead-in, then round the loop): the track distance of the lead vehicle's centre for a position there. */
 export function posToS(p: TrainPos): number {
-  const mid = p.on === 'ring' ? ringDist(p.at, p.n) : p.on === 'lead' ? leadDist(p.b) : 0;
+  const mid = p.on === 'ring' ? alongRun(ringDist(p.at, p.n)) : p.on === 'lead' ? leadDist(p.b, leadMarks(runRadius())) : 0;
   return mid + consist.leadAhead;
 }
 /** On the usual path: the position for a track distance of the lead vehicle's centre. */
 export function sToPos(s: number): TrainPos {
   const mid = s - consist.leadAhead;
-  if (mid >= 0) return { on: 'ring', track: 1, at: ringAt(mid), n: state.names.length, rev: false };
-  return { on: 'lead', track: 1, b: leadAt(mid), rev: false };
+  if (mid >= 0) return { on: 'ring', track: runTrack(), at: ringAt(levelWithRun(mid)), n: state.names.length, rev: false };
+  return { on: 'lead', track: runTrack(), b: leadAt(mid, leadMarks(runRadius())), rev: false };
 }
 /**
  * Where the train waits before its first run: alongside the home station, which sits a

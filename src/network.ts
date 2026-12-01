@@ -1,4 +1,4 @@
-import { CROSSOVER_RADIUS, JOIN_ANGLE, leadAt, leadDist, leadMarks, posToS, ringAt, ringDist, setTrackPath, type Slip, slipZ, TRACK_SPACING, TUNNEL_BEND } from './layout';
+import { CROSSOVER_RADIUS, JOIN_ANGLE, leadAt, leadDist, leadMarks, posToS, ringAt, ringDist, runTrack, setTrackPath, type Slip, slipZ, TRACK_SPACING, TUNNEL_BEND } from './layout';
 import { loopLength, loopParts, loopPoint } from './loop';
 import { onSwitchChange, type SwitchId, switchRoute } from './track';
 import { state, type TrainPos } from './state';
@@ -58,7 +58,7 @@ interface Network {
   /** Plain joins, both ways round. */
   joins: Map<End, End>;
   junctions: Junction[];
-  /** The piece the train enters the layout on (out of the tunnel) and the ring it goes round. */
+  /** The piece the train enters the layout on (out of the tunnel) and the ring it goes round: the run track's. */
   start: string;
   ring: string;
   /** Where the lead-ins' tunnel curves meet their straights (x), and the ring's station count: to read positions against. */
@@ -130,6 +130,7 @@ export function buildNetwork(R: number, tunnelX: number, stations: number, two: 
   const sc = two?.scissors?.length ?? 0;
   const loop1 = ring('r1', 0, sc ? [sc] : []);
   const ring1 = loop1.ids;
+  let [start, ringStart] = ['t1.tunnel', ring1[0]];
   // The train's points at x = 0, their routes back towards −x: the lead-in (a) and the ring's end (b);
   // with the mirror, toe to toe with its points, whose routes run on: the mirror (a) and the ring (b)
   if (sl2) {
@@ -155,6 +156,7 @@ export function buildNetwork(R: number, tunnelX: number, stations: number, two: 
     // The outer ring, split where the slips (and the mirror) touch it
     const toes = { slip: sl && ringD(R2, sl.to), slip2: sl2 && ringD(R2, sl2.from), mirror: sl2 && ringD(R2, -sl2.from) };
     const ring2 = ring('r2', R2 - R, [...Object.values(toes).filter((d): d is number => d !== null), ...(sc ? [sc] : [])]);
+    if (runTrack() === 2) [start, ringStart] = ['t2.tunnel', ring2.ids[0]];
     // (the piece starting (0) or ending (1) level with d)
     const ringAt = (d: number, end: 0 | 1) => (end ? ring2.to(d) : ring2.from(d));
     if (sc) {
@@ -205,7 +207,7 @@ export function buildNetwork(R: number, tunnelX: number, stations: number, two: 
       junctions.push({ id: 'xoLead2', trunk: `${startingAt(lead2, xo.to)}:0`, a: `${endingAt(lead2, xo.to)}:1`, b: 'x2:1' });
     }
   }
-  return { pieces, joins, junctions, start: 't1.tunnel', ring: ring1[0], tunnelX, stations };
+  return { pieces, joins, junctions, start, ring: ringStart, tunnelX, stations };
 }
 
 /**
@@ -263,7 +265,7 @@ function follow(net: Network, out: End, rest = false): { into: End; passage: Pas
   if (plain) return { into: plain, passage: null };
   for (const j of net.junctions) {
     if (j.trunk === out) {
-      const route = rest ? (j.rest ?? (j.id === 'main' ? 1 : restRoute(j.id))) : switchRoute(j.id);
+      const route = rest ? (j.rest ?? restRoute(j.id)) : switchRoute(j.id);
       const into = route ? j.b : j.a;
       // (toe to toe: through the joint into the next switch)
       return { into, passage: { id: j.id, facing: true, route } };
@@ -273,7 +275,7 @@ function follow(net: Network, out: End, rest = false): { into: End; passage: Pas
   return null;
 }
 /** Each switch's resting route, for laying the train's usual path. */
-const restRoute = (id: SwitchId): 0 | 1 => (id === 'main2' || id === 'slipRing' || id === 'mirror' ? 1 : 0);
+const restRoute = (id: SwitchId): 0 | 1 => (id === 'main' || id === 'main2' || id === 'slipRing' || id === 'mirror' ? 1 : 0);
 
 type Segment = { p: Piece; rev: boolean; s0: number; passage: Passage | null };
 const endOf = (g: Segment) => g.s0 + g.p.len;
@@ -388,14 +390,15 @@ export function posAt(s: number): TrainPos {
 }
 /**
  * Lays the route afresh with s at a position, on the layout as it's built now; returns that s. On the
- * usual path (not off it, and on the train's own track), it's the usual route with its own s; else a
+ * usual path (not off it), it's the usual route (on the run track) with its own s; else a
  * route through that piece at the given s (an outer track's place on the train's own if this layout
  * has only that). Null if there's no such place (a junction piece this layout lacks).
  */
 export function layAt(pos: TrainPos, s: number): number | null {
   const r = route!;
   const net = r.network;
-  if (!state.offRoute && pos.on !== 'piece' && pos.track === 1) {
+  // (on the usual path whichever track it recorded: a change of stock may have moved that path)
+  if (!state.offRoute && pos.on !== 'piece') {
     r.reset();
     return posToS(pos) - consist.leadAhead;
   }
