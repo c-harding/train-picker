@@ -252,12 +252,14 @@ function spawnS(): number {
   return lo;
 }
 
+/** How long the opening run takes, whatever the train and however far it comes. */
+const OPENING_RUN = 8;
 /** The train comes out of the tunnel and brakes to a stop at the home station (not after a hot reload). */
 export function startOpeningRun(): void {
   const from = spawnS();
   const delta = homeStartS - from;
   state.s = from;
   state.pos = sToPos(from);
-  state.run = { from, delta, duration: 1.5 + delta / (8.2 * consist.speedScale), t: 0, winner: null, profile: 'brake' };
+  state.run = { from, delta, duration: OPENING_RUN, t: 0, winner: null, profile: 'brake' };
   // The pick button stays enabled: pressing it now queues a departure for when the train stops.
 }

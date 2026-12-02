@@ -128,7 +128,6 @@ export function deriveStock(): void {
     consist.tail = -consist.lastCarriage + L / 2;
     consist.leadAndCarriage = consist.front + half + consist.leadGap + L;
     consist.length = consist.front + consist.tail;
-    consist.speedScale = consist.length / consist.leadAndCarriage;
     consist.leadAhead = (consist.tail - consist.front) / 2;
     consist.rearDoor = consist.leadAhead + consist.lastCarriage - consist.carriageDoorX;
   } else {
@@ -160,7 +159,6 @@ export function deriveStock(): void {
     consist.tail = -last.offset + last.len / 2 + 0.35;
     consist.leadAndCarriage = consist.front + lens[0] / 2 + (lens.length > 1 ? lens[1] : 0);
     consist.length = consist.front + consist.tail;
-    consist.speedScale = consist.length / consist.leadAndCarriage;
     consist.leadAhead = (consist.tail - consist.front) / 2;
     // The waiting figure, failing any other: at the rear door of the rearmost car with doors
     const withDoors = [

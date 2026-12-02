@@ -76,11 +76,6 @@ export interface Consist {
   /** Carriage doors sit this far from the carriage centre. */
   carriageDoorX: number;
   length: number;
-  /**
-   * How much bigger everything is than with one carriage. Speeds are multiplied by
-   * this so the number of carriages doesn't change how long anything takes.
-   */
-  speedScale: number;
   /** How far the lead vehicle's centre sits ahead of the train's midpoint. */
   leadAhead: number;
   /** Where the last carriage's rear door stops, along the track from the platform's middle (negative: behind). */
