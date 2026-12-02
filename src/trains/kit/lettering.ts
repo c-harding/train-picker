@@ -5,6 +5,7 @@ import { mat, mesh } from '../../util';
 import { stock } from '../../stock';
 import { DB_RED } from '../liveries';
 import { roundedRect } from './parts';
+import { DOT_CAP, DOT_DESCENT, dotGlyph } from './dotFont';
 
 /** Lettering (geo) on both sides of a vehicle at (x, y), side * z out, each reading correctly from its side. */
 export function addSideLetters(g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number): void {
@@ -13,6 +14,50 @@ export function addSideLetters(g: THREE.Object3D, geo: THREE.BufferGeometry, m: 
     mm.rotation.y = side > 0 ? 0 : Math.PI;
     g.add(mm);
   }
+}
+
+/**
+ * A dot-matrix (LED) destination display's text: `text` in its bitmap font (see dotFont), the
+ * capitals `cap` high, on a grid of dots, those of the letters lit in `color`, the rest dark, half a
+ * dot's border round them. Too long for `maxW`, set smaller to fit (as a display would choose a
+ * smaller font). A flat piece facing +z, the capitals centred on its origin; null with no text.
+ */
+export function dotMatrix(text: string, o: { cap: number; maxW: number; color: number }): THREE.Mesh | null {
+  if (!text.trim()) return null;
+  const glyphs = [...text].map(dotGlyph);
+  const rows = DOT_CAP + DOT_DESCENT;
+  // (a dot's gap between letters)
+  const cols = glyphs.reduce((n, gl) => n + gl[0].length, 0) + glyphs.length - 1;
+  const pitch = Math.min(o.cap / DOT_CAP, o.maxW / (cols + 1));
+  // (the dots drawn PX to a dot)
+  const PX = 16;
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [(cols + 1) * PX, (rows + 1) * PX];
+  const cg = canvas.getContext('2d')!;
+  cg.fillStyle = '#0d0e0f';
+  cg.fillRect(0, 0, canvas.width, canvas.height);
+  const on = `#${o.color.toString(16).padStart(6, '0')}`;
+  let k0 = 0;
+  for (const gl of glyphs) {
+    for (let r = 0; r < rows; r++)
+      for (let k = -1; k < gl[0].length; k++) {
+        // (and the gap after each letter but the first's before it: k = −1)
+        if (k < 0 && k0 === 0) continue;
+        cg.fillStyle = k >= 0 && gl[r][k] ? on : '#26221c';
+        cg.beginPath();
+        cg.arc((k0 + k + 1) * PX, (r + 1) * PX, PX * 0.36, 0, 2 * Math.PI);
+        cg.fill();
+      }
+    k0 += gl[0].length + 1;
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const m = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 });
+  // (the capitals' middle DOT_CAP / 2 + ½ down from its top, its middle (rows + 1) / 2)
+  const piece = mesh(new THREE.PlaneGeometry((cols + 1) * pitch, (rows + 1) * pitch).translate(0, ((DOT_CAP + 1) / 2 - (rows + 1) / 2) * pitch, 0), m);
+  piece.castShadow = false;
+  return piece;
 }
 
 /** Lettering centred in the span a..b on both sides, centred on height mid; shrunk to fit, left off below minCap. */
