@@ -12,6 +12,9 @@ import { addUnitPantograph, FOLDED_PANTO_REACH } from './pantograph';
 import { bogieInset, UNIT_WHEEL_R, unitBody, unitDoors, unitRunningGear } from './units';
 import { buildNose, type NoseCtx, noseEmblem, noseRound } from './nose';
 
+/** How far a window row's black surround reaches beyond its panes. */
+export const WIN_SURROUND = 0.05;
+
 /** (Allegra) Where the roof's grey starts, above the rails (the arch below it is red). */
 export const ALLEGRA_GREY_FROM = 3.15;
 
@@ -103,9 +106,11 @@ function addArchedRoof(g: THREE.Group, xa: number, xb: number, cabRear: boolean,
   // crosses that height; the wells' floors are level with it
   const zg = hw * Math.sqrt(Math.max(0, 1 - ((greyFrom - D.eaves) / D.roofRise) ** 2));
   const floorY = greyFrom;
+  // (seen from either side, but casting shadows from the front only: curving away from the sun, its
+  // back faces in the shadow map would streak it with acne)
   const dbl = (m: THREE.Material) => {
     const s = m as THREE.MeshStandardMaterial;
-    return new THREE.MeshStandardMaterial({ color: s.color, roughness: s.roughness, metalness: s.metalness, side: THREE.DoubleSide });
+    return new THREE.MeshStandardMaterial({ color: s.color, roughness: s.roughness, metalness: s.metalness, side: THREE.DoubleSide, shadowSide: THREE.FrontSide });
   };
   const roofD = dbl(roofMat);
   const lowerD = dbl(endMat ?? roofMat);
@@ -275,6 +280,7 @@ export function makeDesiroCar(c: UnitCar, index: number): Car {
   }
   const band = (y0: number, y1: number, color: number) => {
     if (y1 - y0 < 0.005) return; // an empty band: none, rather than a hairline
+    if (color === L.white) return; // (in the body's own colour: none, rather than a step where it ends)
     const m0 = mat(color, { roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     for (const side of [-1, 1]) g.add(box(sideL, y1 - y0, 0.01, m0, sideMid, (y0 + y1) / 2, side * (W / 2 + 0.004)));
   };
@@ -419,7 +425,7 @@ export function makeDesiroCar(c: UnitCar, index: number): Car {
     };
     // One black surround round the whole row (the pillars black too), the panes in it; both well
     // clear of the side bands, whose front is ~1 cm out, else they flicker through
-    pane(a, b, 0.05, frameMat, WIN_OUT);
+    pane(a, b, WIN_SURROUND, frameMat, WIN_OUT);
     for (let k = 0; k < n; k++) {
       const cx = a + ww / 2 + k * (ww + pillar);
       out.push([cx - ww / 2, cx + ww / 2]);
@@ -501,6 +507,29 @@ export function makeDesiroCar(c: UnitCar, index: number): Car {
    * each point (finely divided, so the faces follow the curve) the same distance out from the arch
    * along its normal as from the flat side (out, plus its depth), still relative to the flat side.
    */
+  /** The distance round the body's section (up the upright side, then round the arched roof) from height h0 up to h1. */
+  const roundSide = (h0: number, h1: number) => {
+    const n = 200;
+    const at = (h: number) => (h <= D.eaves ? [W / 2, h] : [(W / 2) * Math.sqrt(Math.max(0, 1 - ((h - D.eaves) / D.roofRise) ** 2)), h]);
+    let s = 0;
+    for (let i = 1; i <= n; i++) {
+      const [a, b] = [at(h0 + ((h1 - h0) * (i - 1)) / n), at(h0 + ((h1 - h0) * i) / n)];
+      s += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+    return s;
+  };
+  /** The bottom of something `tall` high between heights h0 and h1 with as much of the section's distance round above it as below. */
+  const centredRoundSide = (h0: number, h1: number, tall: number) => {
+    let [lo, hi] = [h0, h1 - tall];
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      if (roundSide(h0, mid) < roundSide(mid + tall, h1)) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2;
+  };
+  /** How far lettering on the arched roof stands out from it. */
+  const ARCH_LETTER_OUT = 0.004;
   const onRoofCurve = (flat: THREE.BufferGeometry, bottom: number, out: number) => {
     const geo = new TessellateModifier(0.02, 8).modify(flat);
     flat.dispose();
@@ -511,10 +540,10 @@ export function makeDesiroCar(c: UnitCar, index: number): Car {
       if (h <= D.eaves) continue;
       const k = Math.min((h - D.eaves) / rise, 1);
       const z = hw * Math.sqrt(1 - k * k);
-      // (the arch's outward normal there)
+      // (the arch's outward normal there; on the arch, with no surrounds to clear, close to it)
       const [nz, ny] = [z / hw ** 2, (h - D.eaves) / rise ** 2];
       const nl = Math.hypot(nz, ny);
-      const off = out + p.getZ(i);
+      const off = ARCH_LETTER_OUT + p.getZ(i);
       p.setY(i, h + (ny / nl) * off - bottom);
       p.setZ(i, z + (nz / nl) * off - (hw + out));
     }
@@ -538,9 +567,12 @@ export function makeDesiroCar(c: UnitCar, index: number): Car {
       place(stock.lettering, L.lettering, Math.min(L.letterCap, 0.3), (a + b) / 2, y(L.win[0]) - 0.15 - Math.min(L.letterCap, 0.3), b - a);
     }
   }
-  const logoBottom = y(L.win[1]) + 0.12;
+  // (on an arched roof, centred round the curve in the body's colour between the end windows'
+  // surround and the grey: as much of it, measured along the body's section, above as below)
+  const LOGO_CAP = 0.24;
+  const logoBottom = L.archedRoof ? centredRoundSide(y(L.win[1]) + WIN_SURROUND, RAIL_TOP + ALLEGRA_GREY_FROM, LOGO_CAP) : y(L.win[1]) + 0.12;
   const ends = [outerA[0], outerB[outerB.length - 1]].filter(Boolean);
-  for (const [a, b] of ends) place(stock.emblem, L.logo, 0.24, (a + b) / 2, logoBottom, b - a);
+  for (const [a, b] of ends) place(stock.emblem, L.logo, LOGO_CAP, (a + b) / 2, logoBottom, b - a);
 
   // Cabs (only the train's very front and rear show lights)
   const cutFront = c.cabFront ? buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false, bogieIn: bogieInset(c, true) }).roofCut : null;

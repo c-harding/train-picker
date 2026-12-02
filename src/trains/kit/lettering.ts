@@ -34,12 +34,14 @@ export function addLocoEmblem(g: THREE.Group, x: number, y: number, face: number
   }
 }
 
+/** The emblem's capitals' height, the gap between them and its outline, and the outline's thickness (at scale 1). */
+const EMBLEM = { cap: 0.451, pad: 0.072, stroke: 0.072 };
+/** The emblem's height, outline and all, at scale 1. */
+export const EMBLEM_H = EMBLEM.cap + 2 * (EMBLEM.pad + EMBLEM.stroke);
 /** The emblem (stock.emblem in a rounded-rectangle outline) at p, facing along n (upright, so it reads level). */
 export function addEmblemAt(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, scale = 1, textOverride?: string, color = 0xf3ecd2): void {
   const white = mat(color, { roughness: 0.5 }); // default: the carriage lettering's cream-white
-  const cap = 0.451;
-  const pad = 0.072; // gap between the letters and the outline
-  const stroke = 0.072; // outline thickness
+  const { cap, pad, stroke } = EMBLEM;
   // No width limit here: the fitting below handles it
   const text = letterGeometry(letterFont(), textOverride ?? stock.emblem, { capHeight: cap, depth: 0.004, tracking: 0.12, maxWidth: 1e9 });
   if (!text) return;

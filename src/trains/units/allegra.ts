@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import { flatOn, mat } from '../../util';
+import { flatOn, mat, mesh } from '../../util';
+import { addEmblemAt, EMBLEM_H } from '../kit/lettering';
 import { RAIL_TOP } from '../../railway';
 import type { CarSpec, UnitType } from '../types';
 import { consist } from '../consist';
 import { lampMaterial, lampOn, roundedRect } from '../kit/parts';
 import { EMU_SPECS, rankedUnits, unitCars, unitSaloon } from '../kit/units';
-import { grabHandles, type NoseCtx, type NoseFrame, type NoseType, roundLamps, seamedDoor } from '../kit/nose';
-import { ALLEGRA_GREY_FROM, DESIRO_ML, desiroBlackBand, desiroCouplerY, desiroLogo, desiroPane, makeDesiroCar } from '../kit/desiroCar';
+import { grabHandles, type NoseCtx, type NoseFrame, type NoseType, seamedDoor } from '../kit/nose';
+import { ALLEGRA_GREY_FROM, DESIRO_ML, desiroBlackBand, desiroCouplerY, desiroPane, makeDesiroCar, WIN_SURROUND } from '../kit/desiroCar';
 
 /** How the Allegra's units rank, best first: 3 cars (as built), then 4, 2, 1. */
 const ALLEGRA_UNIT_RANK: Record<number, number> = { 3: 0, 4: 1, 2: 2, 1: 3 };
@@ -47,9 +48,8 @@ const ALLEGRA_NOSE: NoseType = {
   semiElliptic: true,
   setIn: allegraSetIn,
   front: allegraFront,
-  logo: desiroLogo,
-  // On the red corners beside the windscreen's line, not under it
-  lamps: (c) => roundLamps(c, 0.93, () => RAIL_TOP + consist.desiro!.lamps),
+  logo: allegraLogo,
+  lamps: allegraLamps,
   couplerY: desiroCouplerY,
   // With no nose skirt in front of it: further forward, up to the nose's bottom edge
   plough: { top: (c) => c.bb, ahead: 0.35 },
@@ -103,86 +103,101 @@ function allegraWindscreenFrame(c: NoseCtx) {
     const s2 = (q3 - 2 * q2 + q1) / 0.01;
     const s1 = (q3 - q1) / 0.2 + s2 * 0.1; // the slope at yg − 0.05
     const X = (y: number) => (y <= yg - 0.05 ? X0(y) : q3 + s1 * (y - yg + 0.05) + 0.5 * s2 * (y - yg + 0.05) ** 2);
-    // G: 0.17 m along the edge curve below A; the border reaches down to G-G', where a
-    // level shelf meets the nose
-    let yG = yB;
-    for (let arc = 0, prev = onN(uAt(yB), yB); arc < 0.17; ) {
-      yG -= 0.001;
-      const q = onN(uAt(yG), yG);
-      arc += q.distanceTo(prev);
-      prev = q;
-    }
-    return { yB, yT, yg, yG, f, uAt, onN, X };
+    // G: halfway down from the border's bottom to the light line's top; the flat face reaches
+    // down to G-G', where the lip slopes down from it at 45° to meet the nose
+    const yG = (yB + RAIL_TOP + L.orangeTop) / 2;
+    /** Where the lip meets the nose at u: t there (as far below G-G' as the nose is ahead of the flat face; beyond the face, level with G-G'). */
+    const lipT = (u: number) => {
+      const tG = tAtY(u, yG);
+      if (Math.abs(u) >= uAt(yG)) return tG;
+      const ahead = (t: number) => {
+        const p = surf(t, u);
+        return c.dir * (p.x - X(yG)) - (yG - p.y);
+      };
+      let [lo, hi] = [0, tG];
+      for (let k = 0; k < 40; k++) {
+        const mid = (lo + hi) / 2;
+        if (ahead(mid) < 0) lo = mid;
+        else hi = mid;
+      }
+      return (lo + hi) / 2;
+    };
+    return { yB, yT, yg, yG, f, uAt, onN, X, lipT };
 }
 type AllegraFrame = ReturnType<typeof allegraWindscreenFrame>;
 /** Each nose's windscreen frame, for the hooks after setIn. */
 const frames = new WeakMap<NoseCtx, AllegraFrame>();
 /**
- * Construction points per side (u < 0, then u > 0): CD is the curve 0.34 m along the
- * nose's surface from the windscreen's side edge AB, square to it and away from the
- * middle; E and F lie on it at the border's top and bottom. The cab side window's front
- * edge runs along it.
+ * The line the cab side window's front edge runs along (CD, see allegraCDEF), carried on down the
+ * nose: `level(y, sgn, dist)` the point `dist` round the nose, level, from AB at height y (the arc
+ * to the flank if dist is Infinity); `pillar` how far round CD is from AB.
+ */
+function sideWindowLine(c: NoseCtx, AWf: AllegraFrame) {
+  const { uAt, onN } = AWf;
+  const level = (y: number, sgn: number, dist: number) => {
+    const N = 200;
+    const u0 = uAt(y);
+    let prev = onN(sgn * u0, y);
+    let arc = 0;
+    for (let k = 1; k <= N; k++) {
+      const u = u0 + ((1 - u0) * k) / N;
+      const q = onN(sgn * u, y);
+      const step = q.distanceTo(prev);
+      if (arc + step >= dist) return { at: prev.clone().lerp(q, (dist - arc) / step), arc: dist };
+      arc += step;
+      prev = q;
+    }
+    return { at: prev, arc };
+  };
+  // (how far round from AB the corner is where the nose, the roof's arch and the flat side meet:
+  // level along the nose at the eaves, from AB to its edge)
+  return { level, pillar: level(c.D.eaves, 1, Infinity).arc };
+}
+/**
+ * Construction points per side (u < 0, then u > 0): CD runs parallel to the windscreen's side
+ * edge AB (its border's outside), at every height as far round the nose from it, level and away
+ * from the middle, as the corner where the nose, the roof's arch and the flat side meet is at the
+ * eaves (the nose's edge there): the cab side window's border's front edge runs along it, from
+ * that corner down. E and F lie on it at the border's top and bottom.
  */
 function allegraCDEF(c: NoseCtx, AWf: AllegraFrame) {
-  const { surf, tAtY } = c;
-    const { yB, yT, uAt, onN } = AWf;
-    const walk = (u0: number, y0: number, dA: THREE.Vector3, sgn: number, dist: number) => {
-      let u = u0;
-      let t = tAtY(u0, y0);
-      const ds = 0.002;
-      const e = 1e-4;
-      for (let k = 0; k < Math.round(dist / ds); k++) {
-        const St = surf(Math.min(1, t + e), u).sub(surf(Math.max(0, t - e), u)).divideScalar(Math.min(1, t + e) - Math.max(0, t - e));
-        const Su = surf(t, Math.min(1, u + e)).sub(surf(t, Math.max(-1, u - e))).divideScalar(Math.min(1, u + e) - Math.max(-1, u - e));
-        const n = St.clone().cross(Su).normalize();
-        const v = n.clone().cross(dA).normalize();
-        if (v.z * sgn < 0) v.negate();
-        // The step in (t, u): least squares of St dt + Su du = v ds
-        const a11 = St.dot(St), a12 = St.dot(Su), a22 = Su.dot(Su);
-        const b1 = St.dot(v) * ds, b2 = Su.dot(v) * ds;
-        const det = a11 * a22 - a12 * a12;
-        t = THREE.MathUtils.clamp(t + (a22 * b1 - a12 * b2) / det, 0, 1);
-        u = THREE.MathUtils.clamp(u + (a11 * b2 - a12 * b1) / det, -1, 1);
+  const { yB, yT, uAt, onN } = AWf;
+  const { level, pillar } = sideWindowLine(c, AWf);
+  return [-1, 1].map((sgn) => {
+    const A = onN(sgn * uAt(yB), yB);
+    const B = onN(sgn * uAt(yT), yT);
+    const off = (yy: number) => level(yy, sgn, pillar).at;
+    const C = off(yB);
+    const D = off(yT);
+    const curve: THREE.Vector3[] = [];
+    for (let i = 0; i <= 48; i++) curve.push(off(yB - 0.4 + ((yT - yB + 0.8) * i) / 48));
+    const at = (yy: number) => {
+      for (let k = 1; k < curve.length; k++) {
+        const a = curve[k - 1];
+        const b = curve[k];
+        if ((a.y - yy) * (b.y - yy) <= 0 && a.y !== b.y) return a.clone().lerp(b, (yy - a.y) / (b.y - a.y));
       }
-      return surf(t, u);
+      return (yy < curve[0].y ? curve[0] : curve[curve.length - 1]).clone();
     };
-    return [-1, 1].map((sgn) => {
-      const A = onN(sgn * uAt(yB), yB);
-      const B = onN(sgn * uAt(yT), yT);
-      const Q = (yy: number) => onN(sgn * uAt(yy), yy);
-      const off = (yy: number) => walk(sgn * uAt(yy), yy, Q(yy + 0.01).sub(Q(yy - 0.01)).normalize(), sgn, 0.34);
-      const C = off(yB);
-      const D = off(yT);
-      const curve: THREE.Vector3[] = [];
-      for (let i = 0; i <= 48; i++) curve.push(off(yB - 0.4 + ((yT - yB + 0.8) * i) / 48));
-      const at = (yy: number) => {
-        for (let k = 1; k < curve.length; k++) {
-          const a = curve[k - 1];
-          const b = curve[k];
-          if ((a.y - yy) * (b.y - yy) <= 0 && a.y !== b.y) return a.clone().lerp(b, (yy - a.y) / (b.y - a.y));
-        }
-        return (yy < curve[0].y ? curve[0] : curve[curve.length - 1]).clone();
-      };
-      return { sgn, A, B, C, D, E: at(yT), F: at(yB), at };
-    });
-}
-/** The nose's own surface between heights y0 and y1, from u = lo(y) to hi(y). */
-function noseBand(c: NoseCtx, y0: number, y1: number, lo: (y: number) => number, hi: (y: number) => number, m: THREE.Material, AWf: AllegraFrame) {
-  return c.gridMesh(24, 24, (a, b) => {
-    const y = y0 + (y1 - y0) * a;
-    const u = lo(y) + (hi(y) - lo(y)) * b;
-    return AWf.onN(u, y);
-  }, m);
+    return { sgn, A, B, C, D, E: at(yT), F: at(yB), at };
+  });
 }
 /** The nose round its set-in windscreen: below G-G' and beside it. roofCut(z): how far the roof is cut back at z for the border running up into it. */
 function allegraSetIn(c: NoseCtx): { roofCut: (z: number) => number } {
-  const { body, tAtY, patch, surf, W, dir, xR } = c;
+  const { surf, W, dir, xR } = c;
   const AWf = allegraWindscreenFrame(c);
   frames.set(c, AWf);
   const { yG, yg, uAt, f, X } = AWf;
-  patch(() => 0, (u) => tAtY(u, yG), -1, 1, 0, body);
-  noseBand(c, yG, yg, uAt, () => 1, body, AWf);
-  noseBand(c, yG, yg, () => -1, (y) => -uAt(y), body, AWf);
+  lowerNose(c, AWf, AWf.lipT);
+  // (beside the windscreen, from G-G' up: the lamps' surrounds may reach up onto them)
+  for (const [lo, hi] of [[uAt, () => 1], [() => -1, (y: number) => -uAt(y)]] as [(y: number) => number, (y: number) => number][]) {
+    const [rows, cols] = [200, 70];
+    faceGrid(c, AWf, rows, cols, (i, j) => {
+      const y = yG + ((yg - yG) * i) / rows;
+      const u = lo(y) + (hi(y) - lo(y)) * (j / cols);
+      return [c.tAtY(u, y), u];
+    });
+  }
   return {
     roofCut: (z) => {
       const yt = surf(1, THREE.MathUtils.clamp(z / (W / 2), -0.999, 0.999)).y;
@@ -196,7 +211,7 @@ function allegraFront(c: NoseCtx): void {
   const L = consist.desiro!;
   desiroBlackBand(c);
   {
-    const { yB, yT, yg, yG, f, uAt, onN, X } = AW;
+    const { yB, yT, yg, yG, f, uAt, X } = AW;
     const L = consist.desiro!;
     const black = mat(L.black, { roughness: 0.4 });
     // The border: straight across at every height between the sloping planes, from yB
@@ -226,14 +241,15 @@ function allegraFront(c: NoseCtx): void {
       const y = yG + (yB - yG) * a;
       return new THREE.Vector3(X(y), y, (2 * b - 1) * f(y));
     }, body);
-    // The level shelf at G-G', between the straight edge and the nose's curve
-    for (const [y, m0] of [[yG, body]] as const) {
-      const ua = uAt(y);
-      gridMesh(1, 24, (a, b) => {
+    // The lip below G-G': from the flat face's bottom edge down at 45° to the nose (see lipT),
+    // level with it across the car at every point
+    {
+      const ua = uAt(yG);
+      gridMesh(1, 48, (a, b) => {
         const u = -ua + 2 * ua * b;
-        const n = onN(u, y);
-        return a ? n : new THREE.Vector3(X(y), y, n.z);
-      }, m0);
+        const n = surf(AW.lipT(u), u);
+        return a ? n : new THREE.Vector3(X(yG), yG, n.z);
+      }, body);
     }
   }
   // A headlight high in the middle, on the border above the windscreen
@@ -249,17 +265,227 @@ function allegraFront(c: NoseCtx): void {
   // The thin light line along the bottom of the sides, carried round the front
   patch((u) => tAtY(u, RAIL_TOP + L.orangeBottom), (u) => tAtY(u, RAIL_TOP + L.orangeTop), -1, 1, 0.012, mat(L.orange, { roughness: 0.5 }));
 }
+/** The emblem on the flat face below the windscreen's border, square to it, as tall as fits with a margin above and below. */
+function allegraLogo(c: NoseCtx): void {
+  const { yB, yG, X } = frames.get(c)!;
+  const margin = 0.04;
+  const y = (yB + yG) / 2;
+  const slope = (X(y + 0.01) - X(y - 0.01)) / 0.02;
+  const n = new THREE.Vector3(1, -slope, 0).normalize().multiplyScalar(c.dir);
+  addEmblemAt(c.g, new THREE.Vector3(X(y), y, 0).addScaledVector(n, 0.004), n, Math.min(0.45, (yB - yG - 2 * margin) / EMBLEM_H));
+}
+/**
+ * The lower lamps' clusters: the margin above and below them (from the light line and the lip),
+ * the surround round the headlight and between the lamps (half a window's), round the tail light
+ * (a window's), and the tail light's size against the headlight's.
+ */
+const LAMPS = { margin: 0.02, gap: WIN_SURROUND / 2, tailPad: WIN_SURROUND, tail: 6 / 11 };
+type LampLayout = {
+  /** The surround's bottom, its top at |z| across (a line touching both lamps' cutouts from above, a gap clear), its inside edge across at height y, and its outside edge. */
+  y0: number;
+  top: (z: number) => number;
+  inner: (y: number) => number;
+  outer: number;
+  /** Each lamp's middle (on side +z: mirrored on the other), facing straight ahead, its radius, and which. */
+  lamps: { y: number; z: number; r: number; head: boolean }[];
+};
+const lampLayouts = new WeakMap<NoseCtx, LampLayout>();
+/**
+ * The lower lamps' layout, between the light line and the lip below the windscreen: on each side a
+ * black surround, part of the nose's face, its inside edge carrying on the side window's front
+ * edge's line down the nose; in it the tail light, then the headlight outboard, as big as fits.
+ */
+function lampLayout(c: NoseCtx, AWf: AllegraFrame): LampLayout {
+  const known = lampLayouts.get(c);
+  if (known) return known;
+  const L = consist.desiro!;
+  const { margin, gap, tailPad, tail } = LAMPS;
+  const [y0, y1] = [RAIL_TOP + L.orangeTop + margin, AWf.yG - margin];
+  const y = (y0 + y1) / 2;
+  const r = (y1 - y0) / 2 - gap;
+  const { level, pillar } = sideWindowLine(c, AWf);
+  // (the inside edge every 2 cm up, for looking up across)
+  const ys = Array.from({ length: Math.ceil((y1 - y0) / 0.02) + 1 }, (_, i) => Math.min(y1, y0 + i * 0.02));
+  const zs = ys.map((yy) => Math.abs(level(yy, 1, pillar).at.z));
+  const inner = (yy: number) => {
+    const k = THREE.MathUtils.clamp((yy - y0) / 0.02, 0, ys.length - 1.001);
+    const i = Math.floor(k);
+    return zs[i] + (zs[i + 1] - zs[i]) * (k - i);
+  };
+  // (as they're seen from ahead: the tail light down in the corner between the inside edge and the
+  // bottom, its surround's width from each (from every point of the sloping edge); the headlight
+  // outboard of it, a gap from it)
+  const rt = r * tail;
+  const yt = y0 + tailPad + rt;
+  let zt = 0;
+  for (let k = 0; k <= 40; k++) {
+    const ye = yt - (rt + tailPad) + ((2 * (rt + tailPad)) * k) / 40;
+    zt = Math.max(zt, inner(ye) + Math.sqrt(Math.max(0, (rt + tailPad) ** 2 - (ye - yt) ** 2)));
+  }
+  const lamps = [
+    { y: yt, z: zt, r: rt, head: false },
+    { y, z: zt + Math.sqrt((rt + gap + r) ** 2 - (y - yt) ** 2), r, head: true },
+  ];
+  // (its top: the line touching both cutouts grown by their surrounds, from above; its outside
+  // edge as far beyond the headlight as its surround)
+  const [t, h] = lamps;
+  const [Rt, Rh] = [t.r + tailPad, h.r + gap];
+  const [dz, dy] = [h.z - t.z, h.y - t.y];
+  const d = Math.hypot(dz, dy);
+  const a = Math.atan2(dy, dz) + Math.acos((Rt - Rh) / d); // (its upward normal's angle: n·(h − t) = Rt − Rh)
+  const [nz, ny] = [Math.cos(a), Math.sin(a)];
+  const c0 = nz * h.z + ny * h.y + Rh;
+  const layout = { y0, top: (z: number) => (c0 - nz * z) / ny, inner, outer: h.z + h.r + gap, lamps };
+  lampLayouts.set(c, layout);
+  return layout;
+}
+/** The nose below the lip (t from 0 up to top(u)): see faceGrid. */
+function lowerNose(c: NoseCtx, AWf: AllegraFrame, top: (u: number) => number): void {
+  const [rows, cols] = [90, 260];
+  faceGrid(c, AWf, rows, cols, (i, j) => {
+    const u = -1 + (2 * j) / cols;
+    return [(top(u) * i) / rows, u];
+  });
+}
+/**
+ * A stretch of the nose's surface as a fine grid, its points at (t, u) = at(i, j) for i up to rows,
+ * j up to cols: red, the windows' surrounds' grey where the lamps' surrounds reach onto it, open where the
+ * lamps are set in. Its points near those edges are moved onto them, except on its own edges (so
+ * it meets the next stretch).
+ */
+function faceGrid(c: NoseCtx, AWf: AllegraFrame, rows: number, cols: number, at0: (i: number, j: number) => [number, number]): void {
+  const { g, body, surf, normal } = c;
+  const { y0, top: topAt, inner, outer, lamps } = lampLayout(c, AWf);
+  const raw = Array.from({ length: rows + 1 }, (_, i) => Array.from({ length: cols + 1 }, (_, j) => at0(i, j)));
+  const rawP = raw.map((row) => row.map(([t, u]) => surf(t, u)));
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  /** (t, u) moved so the surface there is at height y and |z| across (Newton's method, from where it was). */
+  const onto = (t: number, u: number, y: number, z: number) => {
+    const e = 1e-4;
+    for (let k = 0; k < 6; k++) {
+      const p = surf(t, u);
+      const [dy, dz] = [y - p.y, Math.sign(u || 1) * z - p.z];
+      if (Math.hypot(dy, dz) < 1e-5) break;
+      const [pt, pu] = [surf(t + e, u), surf(t, u + e)];
+      const [a, b, c2, d] = [(pt.y - p.y) / e, (pu.y - p.y) / e, (pt.z - p.z) / e, (pu.z - p.z) / e];
+      const det = a * d - b * c2;
+      if (!det) break;
+      t = THREE.MathUtils.clamp(t + (d * dy - b * dz) / det, 0, 1);
+      u = THREE.MathUtils.clamp(u + (a * dz - c2 * dy) / det, -1, 1);
+    }
+    return [t, u];
+  };
+  for (let i = 0; i <= rows; i++)
+    for (let j = 0; j <= cols; j++) {
+      let [t, u] = raw[i][j];
+      // (a point near the edge of a lamp's hole or of a surround moved onto it, so the edges run
+      // smooth rather than in steps of the grid: within half a cell of it; not on the grid's own edges)
+      const p0 = rawP[i][j];
+      const cell = 0.5 * Math.max(rawP[i][Math.min(cols, j + 1)].distanceTo(p0), rawP[i][Math.max(0, j - 1)].distanceTo(p0), rawP[Math.min(rows, i + 1)][j].distanceTo(p0), rawP[Math.max(0, i - 1)][j].distanceTo(p0));
+      const [y, z] = [p0.y, Math.abs(p0.z)];
+      // (on its top or bottom row, where it meets the next stretch level: only along that, across)
+      const inside = i > 0 && i < rows && j > 0 && j < cols;
+      const level = (i === 0 || i === rows) && j > 0 && j < cols;
+      const near = inside && lamps.map((l) => ({ l, d: Math.hypot(y - l.y, z - l.z) - l.r })).find(({ d }) => Math.abs(d) < cell);
+      if (near) {
+        const { l } = near;
+        const k = Math.hypot(y - l.y, z - l.z) || 1;
+        [t, u] = onto(t, u, l.y + ((y - l.y) * l.r) / k, l.z + ((z - l.z) * l.r) / k);
+      } else if ((inside || level) && z >= inner(y) - cell && z <= outer + cell) {
+        const across = y >= y0 - cell && y <= topAt(z) + cell;
+        const ys = level ? y : Math.abs(y - y0) < cell ? y0 : Math.abs(y - topAt(z)) < cell ? topAt(z) : y;
+        const zs = across && Math.abs(z - inner(y)) < cell ? inner(y) : across && Math.abs(z - outer) < cell ? outer : z;
+        if (ys !== y || zs !== z) [t, u] = onto(t, u, ys, zs);
+      }
+      const p = surf(t, u);
+      const n = normal(t, u);
+      pos.push(p.x, p.y, p.z);
+      nrm.push(n.x, n.y, n.z);
+    }
+  const red: number[] = [];
+  const black: number[] = [];
+  const at = (k: number) => new THREE.Vector3(pos[3 * k], pos[3 * k + 1], pos[3 * k + 2]);
+  // (wound to face out along the nose's normal, whichever way the grid runs: mirrored at a rear cab)
+  const k0 = (rows >> 1) * (cols + 1) + (cols >> 1);
+  const [c0, c1, c2] = [at(k0), at(k0 + 1), at(k0 + cols + 1)];
+  const flip = c2.clone().sub(c0).cross(c1.clone().sub(c0)).dot(new THREE.Vector3(nrm[3 * k0], nrm[3 * k0 + 1], nrm[3 * k0 + 2])) < 0;
+  for (let i = 0; i < rows; i++)
+    for (let j = 0; j < cols; j++) {
+      const [a, b, d, e] = [i * (cols + 1) + j, i * (cols + 1) + j + 1, (i + 1) * (cols + 1) + j, (i + 1) * (cols + 1) + j + 1];
+      const m = at(a).add(at(b)).add(at(d)).add(at(e)).multiplyScalar(0.25);
+      // (each cell by its middle: in a lamp's hole, its surround, or the red)
+      if (lamps.some((l) => Math.hypot(m.y - l.y, Math.abs(m.z) - l.z) < l.r)) continue;
+      const list = m.y >= y0 && m.y <= topAt(Math.abs(m.z)) && Math.abs(m.z) >= inner(m.y) && Math.abs(m.z) <= outer ? black : red;
+      list.push(...(flip ? [a, b, d, b, e, d] : [a, d, b, b, d, e]));
+    }
+  for (const [idx, material] of [[red, body], [black, mat(consist.desiro!.black, { roughness: 0.5 })]] as const) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    geo.setIndex(idx);
+    g.add(mesh(geo, material));
+  }
+}
+/**
+ * The lower lamps (see lampLayout), set into the nose: each facing straight ahead, set back as far
+ * as just touches the nose's curve (its face where the surface over its outline is furthest back),
+ * black inside from there out to the surface.
+ */
+function allegraLamps(c: NoseCtx): void {
+  const { g, o, dir } = c;
+  const AWf = frames.get(c)!;
+  const { lamps } = lampLayout(c, AWf);
+  const black = mat(consist.desiro!.black, { roughness: 0.5, side: THREE.DoubleSide });
+  const ahead = new THREE.Vector3(dir, 0, 0);
+  /** How far forward the nose is (dir x) at height y, |z| across. */
+  const surfaceX = (y: number, z: number) => {
+    let [lo, hi] = [0, 1];
+    for (let k = 0; k < 40; k++) {
+      const mid = (lo + hi) / 2;
+      if (Math.abs(AWf.onN(mid, y).z) < z) lo = mid;
+      else hi = mid;
+    }
+    return dir * AWf.onN((lo + hi) / 2, y).x;
+  };
+  const K = 32;
+  for (const side of [-1, 1])
+    for (const l of lamps) {
+      const ring = Array.from({ length: K + 1 }, (_, k) => {
+        const a = (2 * Math.PI * k) / K;
+        const [y, z] = [l.y + l.r * Math.sin(a), l.z + l.r * Math.cos(a)];
+        return { y, z, front: surfaceX(y, z) };
+      });
+      const face = Math.min(...ring.map((q) => q.front));
+      // (its walls: from its face forward to the nose's surface, all round)
+      const pos: number[] = [];
+      for (let k = 1; k <= K; k++)
+        for (const q of [ring[k - 1], ring[k]]) pos.push(dir * face, q.y, side * q.z, dir * q.front, q.y, side * q.z);
+      const idx: number[] = [];
+      for (let k = 0; k < K; k++) idx.push(4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 1, 4 * k + 3, 4 * k + 2);
+      const walls = new THREE.BufferGeometry();
+      walls.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      walls.setIndex(idx);
+      walls.computeVertexNormals();
+      const wm = mesh(walls, black);
+      wm.castShadow = false;
+      g.add(wm);
+      // (the lamp's face at that: lampOn stands its middle 3 cm out, 5 cm thick)
+      lampOn(g, new THREE.Vector3(dir * (face - 0.055), l.y, side * l.z), ahead, l.r, l.head ? lampMaterial('white', o.frontOfTrain) : lampMaterial('red', o.rearOfTrain));
+    }
+}
 function allegraExtras(c: NoseCtx): void {
   const { g, W, xF, dir, surf, normal, tAtY, gridMesh } = c;
   const L = consist.desiro!;
   const pane = desiroPane();
   const AW = frames.get(c)!;
   const CD = L.cabDoor!;
-  // Cab side window: as tall as the passenger windows and level with them
-  const top = RAIL_TOP + L.win[1];
+  // Cab side window: its border's top at the eaves, where its front edge starts (see allegraCDEF);
+  // its bottom level with the passenger windows'
+  const top = c.D.eaves - WIN_SURROUND;
   const bot = RAIL_TOP + L.win[0];
-  const border = mat(0x2b2e31, { roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  const paneD = mat(0x15171a, { roughness: 0.25, metalness: 0.3, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+  const border = mat(L.black, { roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const paneD = mat(L.glass, { roughness: 0.15, metalness: 0.3, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
   // On the curved side of the nose, from the pillar beside the windscreen back to the flat side
   {
     // Its border's front edge runs along EF; the glass is 5 cm inside the border all round
@@ -332,8 +558,8 @@ function allegraExtras(c: NoseCtx): void {
       }, m);
     };
     for (const P of allegraCDEF(c, AW)) {
-      sideBand(P, bot - 0.05, top + 0.05, 0, 0.01, border);
-      sideBand(P, bot, top, 0.05, 0.014, paneD);
+      sideBand(P, bot - WIN_SURROUND, top + WIN_SURROUND, 0, 0.01, border);
+      sideBand(P, bot, top, WIN_SURROUND, 0.014, paneD);
     }
   }
   const dx = xF - dir * CD.centre;
