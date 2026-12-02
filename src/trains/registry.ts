@@ -53,6 +53,7 @@ export const TRAINS: Record<LocoKind, TrainEntry> = {
     platform: 0.35,
     gauge: 1.0,
     sleeper: 1.8,
+    keepLeft: true,
     load: () => Promise.all([import('./units/allegra'), import('./coaches/rhb')]).then(([m, c]) => ({ traction: m.ALLEGRA, coaches: { ...c.RHB_COACHES, drivingTrailer: true } })),
   },
   ubahn: { length: 18.8, carriages: 3, brakes: 'metro', performance: { pull: 1.5, power: 16.0 }, topSpeed: 80, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_C2 })) },
