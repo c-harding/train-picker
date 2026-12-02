@@ -6,7 +6,7 @@ import { camera, controls, frameWanted, moduleListeners, renderer, scene, STILL 
 import { updateRainfall, updateSnowfall } from './weather';
 import { BASE_FOV, cameraView, driverLook, driverView, leaveWalk, setDriverLook, useFov, walking, walkView, flyCamera, moveByKeys, PLATFORM_VIEW, platformView, setDriverLean, setFlight, setSkipRequested, setUserMovedCamera, skipAnimation, updateFlight, updateFog, userMovedCamera } from './camera';
 import { animateStations, refreshStations, stations } from './stations';
-import { restoreSwitchPicks, switchPicks, updatePoints } from './track';
+import { applyPointsParam, restoreSwitchPicks, switchPicks, updatePoints } from './track';
 import { buildWorld } from './world';
 import { placeTrain, setTrainReversed, showTrain, train, trainReversed } from './trains/train';
 import { pantographsSettled, updatePantographs } from './trains/kit/pantograph';
@@ -131,6 +131,9 @@ function start(): void {
     // Driver's view: straight to leaning out if standing at someone's station
     setDriverLean(state.winner ? 1 : 0);
   }
+  // (dev: the points as the query has them, ?points=010; not on a hot reload, which keeps them as they were)
+  const pointsQuery = import.meta.env.DEV && !hot ? new URLSearchParams(location.search).get('points') : null;
+  if (pointsQuery) applyPointsParam(pointsQuery);
   if (!hot && !STILL) startOpeningRun();
   placeTrain(train);
 
@@ -138,7 +141,7 @@ function start(): void {
   // (dev only: for test scripts)
   if (import.meta.env.DEV) {
     const cars = () => train.cars.map((c) => ({ x: c.obj.position.x, z: c.obj.position.z, offset: c.offset }));
-    Object.assign(window, { __debug: { scene, camera, controls, renderer, state, cars } });
+    Object.assign(window, { __debug: { scene, camera, controls, renderer, state, cars, switchPicks, restoreSwitchPicks } });
   }
 
   let last = performance.now();

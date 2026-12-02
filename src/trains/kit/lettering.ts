@@ -115,7 +115,7 @@ export function addEmblemAt(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, 
 }
 
 /** The front logo in DB's style: label in red in a red-outlined white rounded rectangle, at p facing n, height h (none if label is empty). */
-export function addDbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h: number, label: string, maxW: number): void {
+export function addDbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h: number, label: string, maxW: number, reversed = false): void {
   if (!label) return;
   const red = mat(DB_RED, { roughness: 0.45, side: THREE.DoubleSide });
   const white = mat(0xffffff, { roughness: 0.5, side: THREE.DoubleSide });
@@ -135,6 +135,14 @@ export function addDbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h:
   text.computeBoundingBox();
   const tb = text.boundingBox!;
   const w = THREE.MathUtils.clamp(tb.max.x - tb.min.x + 2 * pad, h * 1.45, maxW);
+  // (reversed: the frame and the letters white, nothing between them, the body showing through)
+  if (reversed) {
+    const frame = roundedRect(w, h, h * 0.18) as THREE.Shape;
+    frame.holes.push(roundedRect(w - h * 0.14, h * 0.86, h * 0.12) as THREE.Path);
+    e.add(mesh(new THREE.ShapeGeometry(frame, 8), white));
+    e.add(mesh(text, white, 0, -(tb.min.y + tb.max.y) / 2, 0.006));
+    return;
+  }
   e.add(mesh(new THREE.ShapeGeometry(roundedRect(w, h, h * 0.18) as THREE.Shape, 8), red));
   e.add(mesh(new THREE.ShapeGeometry(roundedRect(w - h * 0.14, h * 0.86, h * 0.12) as THREE.Shape, 8), white, 0, 0, 0.006));
   e.add(mesh(text, red, 0, -(tb.min.y + tb.max.y) / 2, 0.012));

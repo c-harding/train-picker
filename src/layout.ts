@@ -5,7 +5,7 @@ import { consist } from './trains/consist';
 import { CARRIAGE_GAP, TRAIN_WIDTH } from './trains/kit/parts';
 import { carriageAxles } from './trains/kit/carriage';
 import { bogieInset, UNIT_GAP } from './trains/kit/units';
-import { FLANGEWAY, RAIL_W, TUNNEL_BEND, WALL_DEPTH } from './railway';
+import { FLANGEWAY, RAIL_TOP, RAIL_W, STANDARD_GAUGE, TUNNEL_BEND, WALL_DEPTH } from './railway';
 import { state, type Station, type TrainPos } from './state';
 import { apothem, loopLength, loopParts, loopPoint, loopShape, setLoop, STRAIGHT_STATIONS } from './loop';
 
@@ -18,12 +18,17 @@ import { apothem, loopLength, loopParts, loopPoint, loopShape, setLoop, STRAIGHT
 export const CLEARANCE = { inner: 1.743, outer: 1.743, straight: 1.743 };
 /** Number of tracks (?tracks=2): a second track runs outside the train's, all the way round and into the tunnel. */
 export const TRACKS = new URLSearchParams(location.search).get('tracks') === '2' ? 2 : 1;
-/** Free space left between the bodies of two trains passing on neighbouring tracks. */
-const BODY_GAP = 1.0;
+/**
+ * Free space left between the bodies of two trains passing on neighbouring tracks, as track
+ * centres on straight track leave it: on standard gauge as on German main lines (4.0 m for 3 m
+ * wide trains); on narrower gauges as Swiss metre gauge has it (3.20 m, for stock 2.65 m wide); or
+ * the train type's own (see UnitType.bodyGap).
+ */
+const bodyGap = () => consist.unit?.bodyGap ?? (consist.gauge < STANDARD_GAUGE ? 3.2 - 2.65 : 4.0 - 3.0);
 /**
  * Distance between the two tracks' centre lines (0 with one track): room for a train on the
- * inner track swinging out and one on the outer track sagging in, with BODY_GAP between them
- * (4.0 m for 3 m wide trains on straight track, as on German main lines). Set by setTrackClearance.
+ * inner track swinging out and one on the outer track sagging in, with bodyGap between them.
+ * Set by setTrackClearance.
  */
 export let TRACK_SPACING = 0;
 
@@ -275,6 +280,10 @@ function slipsRing(R: number): number {
 
 /** Room left between a vehicle's body and the edge of the bed. */
 export const CLEARANCE_MARGIN = 0.15;
+/** Room left between a tram's body (its doors' steps) and a platform's edge: a tram stop's platforms come close. */
+const TRAM_PLATFORM_GAP = 0.05;
+/** A platform's front edge, for the bed's reach there (with its margin): as far out, or at a tram stop closer in. */
+export const platformEdge = (reach: number) => reach - CLEARANCE_MARGIN + (consist.unit?.tramStops ? TRAM_PLATFORM_GAP : CLEARANCE_MARGIN);
 
 /** A vehicle seen from above: body length, its pivots' distances ahead of and behind its centre, and body width. */
 interface Footprint {
@@ -282,6 +291,12 @@ interface Footprint {
   front: number;
   back: number;
   width: number;
+  /**
+   * (a body narrowing towards its ends) How much narrower each side is s back from an end (front
+   * or back) than width/2; s may be negative beyond it, as far as `beyond` reaches (a bumper).
+   */
+  narrower?: (front: boolean, s: number) => number;
+  beyond?: [number, number];
 }
 /** The train's vehicles from above, from the consist (the world is built before the train). */
 export function footprints(): Footprint[] {
@@ -297,7 +312,16 @@ export function footprints(): Footprint[] {
   // (a multiple unit's car without bogies of its own at an end rests on the bogie it shares at the joint)
   const pivot = (c: (typeof consist.unitCars)[number], front: boolean) =>
     c.len / 2 - ((front ? c.cabFront : c.cabRear) || u.ownBogies ? bogieInset(c, front) : 0);
-  return [...consist.unitCars.map((c) => ({ len: c.len, front: pivot(c, true), back: pivot(c, false), width: consist.dim.width })), ...coaches];
+  return [
+    ...consist.unitCars.map((c): Footprint => {
+      const plan = u.plan?.(c);
+      // (a type placing its own bogies: on the pivots it gives, as the train is placed on them)
+      const gear = u.bogies?.(c, () => {});
+      const [front, back] = gear ? [gear.front, gear.back] : [pivot(c, true), pivot(c, false)];
+      return { len: c.len, front, back, width: consist.dim.width, ...(plan ? { narrower: plan.narrower, beyond: plan.beyond } : {}) };
+    }),
+    ...coaches,
+  ];
 }
 
 /**
@@ -316,17 +340,24 @@ interface OutlinePiece {
   /** 0: the middle, between them; else an end, reaching this far past the pivot ahead. */
   end: number;
   width: number;
+  /** (an end narrowing) How much narrower each side is s back from the end's tip (see Footprint.narrower). */
+  narrower?: (s: number) => number;
 }
 export function outlinePieces(): OutlinePiece[] {
   const middles = new Map<string, OutlinePiece>();
   const ends: OutlinePiece[] = [];
-  for (const { len, front, back, width } of footprints()) {
+  for (const { len, front, back, width, narrower, beyond } of footprints()) {
     const spacing = front + back;
     const key = spacing.toFixed(6);
     if ((middles.get(key)?.width ?? -1) < width) middles.set(key, { spacing, end: 0, width });
-    for (const end of [len / 2 - front, len / 2 - back]) if (end > 1e-6) ends.push({ spacing, end, width });
+    for (const [isFront, end] of [[true, len / 2 - front + (beyond?.[0] ?? 0)], [false, len / 2 - back + (beyond?.[1] ?? 0)]] as const) {
+      if (end <= 1e-6) continue;
+      const over = isFront ? (beyond?.[0] ?? 0) : (beyond?.[1] ?? 0);
+      ends.push({ spacing, end, width, ...(narrower ? { narrower: (s: number) => narrower(isFront, s - over) } : {}) });
+    }
   }
-  const covers = (b: OutlinePiece, a: OutlinePiece) => Math.abs(a.spacing - b.spacing) < 1e-6 && b.end >= a.end && b.width >= a.width;
+  // (a narrowing end covers nothing, nor is covered: their outlines differ)
+  const covers = (b: OutlinePiece, a: OutlinePiece) => !a.narrower && !b.narrower && Math.abs(a.spacing - b.spacing) < 1e-6 && b.end >= a.end && b.width >= a.width;
   // (of ends covering each other both ways, identical, the first stays)
   return [...middles.values(), ...ends.filter((a, i) => !ends.some((b, j) => j !== i && covers(b, a) && (!covers(a, b) || j < i)))];
 }
@@ -340,9 +371,9 @@ export function pieceSide(piece: OutlinePiece, a: [number, number], b: [number, 
   const [ux, uz] = [(b[0] - a[0]) / chord, (b[1] - a[1]) / chord];
   const [t0, t1] = piece.end ? [chord, chord + piece.end] : [0, chord];
   const n = Math.max(1, Math.ceil((t1 - t0) / step));
-  const w = (side * piece.width) / 2;
   for (let i = 0; i <= n; i++) {
     const t = t0 + ((t1 - t0) * i) / n;
+    const w = side * (piece.width / 2 - (piece.end && piece.narrower ? piece.narrower(t1 - t) : 0));
     visit(a[0] + ux * t - uz * w, a[1] + uz * t + ux * w);
   }
 }
@@ -357,14 +388,25 @@ function clearanceFor(R: number) {
   let inner = 0;
   let outer = 0;
   let straight = 0;
-  for (const { len, front, back, width } of footprints()) {
+  for (const { len, front, back, width, narrower, beyond } of footprints()) {
     const end = len / 2;
     straight = Math.max(straight, width / 2);
     inner = Math.max(inner, width / 2 + ((front + back) / 2) ** 2 / (2 * R));
-    outer = Math.max(outer, width / 2 + Math.max(0, (end - front) * (end + back), (end - back) * (end + front)) / (2 * R));
+    if (!narrower) {
+      outer = Math.max(outer, width / 2 + Math.max(0, (end - front) * (end + back), (end - back) * (end + front)) / (2 * R));
+      continue;
+    }
+    // (narrowing ends: each point beyond its pivot, as far out as it swings less as much narrower)
+    for (const [isFront, p, q, over] of [[true, front, back, beyond?.[0] ?? 0], [false, back, front, beyond?.[1] ?? 0]] as const) {
+      const n = 60;
+      for (let i = 0; i <= n; i++) {
+        const x = p + ((end + over - p) * i) / n;
+        outer = Math.max(outer, width / 2 - narrower(isFront, end - x) + ((x - p) * (x + q)) / (2 * R));
+      }
+    }
   }
   const reach = { inner: inner + CLEARANCE_MARGIN, outer: outer + CLEARANCE_MARGIN, straight: straight + CLEARANCE_MARGIN };
-  const least = outer + inner + BODY_GAP;
+  const least = outer + inner + bodyGap();
   return { reach, least, spacing: TRACKS === 2 ? slipSpacing(R, least) : 0 };
 }
 /**
@@ -426,6 +468,18 @@ export function loopReach(d: number): { inner: number; outer: number } {
   }
   return { inner, outer };
 }
+/** Each side's reach (without the margin) of the track o out from the train's, level with d: as loopReach, but for that track alone (for a tram stop's barrier between the tracks, and ?debug=reach). */
+export function trackReach(d: number, o: number): { inner: number; outer: number } {
+  const L = loopLength();
+  let [inner, outer] = [0, 0];
+  for (const c of loopParts(0, L).filter((p) => p.r)) {
+    const [w, len] = [mod(d - c.d0, L), c.d1 - c.d0];
+    const u = len >= L - 1e-9 ? -Infinity : w <= len ? -Math.min(w, len - w) : Math.min(w - len, L - w);
+    const r = runOffReach(c.r + o)(u);
+    [inner, outer] = [Math.max(inner, r.inner - CLEARANCE_MARGIN), Math.max(outer, r.outer - CLEARANCE_MARGIN)];
+  }
+  return { inner, outer };
+}
 /** (two tracks) A loop station's platform outside the outer track: its front edge from that track. */
 export let OUTER_PLATFORM_EDGE = CLEARANCE.outer;
 /**
@@ -435,18 +489,18 @@ export let OUTER_PLATFORM_EDGE = CLEARANCE.outer;
  */
 export function setPlatformEdges(stationS: number[]): void {
   const reach = stationS.map(loopReach);
-  PLATFORM_OUTER = Math.max(...reach.map((c) => c.inner));
+  PLATFORM_OUTER = platformEdge(Math.max(...reach.map((c) => c.inner)));
   PLATFORM_INNER = PLATFORM_OUTER + PLATFORM_DEPTH;
-  OUTER_PLATFORM_EDGE = Math.max(...reach.map((c) => c.outer));
+  OUTER_PLATFORM_EDGE = platformEdge(Math.max(...reach.map((c) => c.outer)));
 }
 
 export function setTrackClearance(R: number): void {
   const c = clearanceFor(R);
   Object.assign(CLEARANCE, c.reach);
   TRACK_SPACING = c.spacing;
-  PLATFORM_OUTER = CLEARANCE.inner;
-  PLATFORM_INNER = CLEARANCE.inner + PLATFORM_DEPTH;
-  setHomePlatformEdge(TRACK_SPACING + CLEARANCE.straight);
+  PLATFORM_OUTER = platformEdge(CLEARANCE.inner);
+  PLATFORM_INNER = PLATFORM_OUTER + PLATFORM_DEPTH;
+  setHomePlatformEdge(TRACK_SPACING + platformEdge(CLEARANCE.straight));
 }
 
 interface RingLayout {
@@ -469,7 +523,7 @@ export function ringLayout(n: number): RingLayout {
 }
 function circleLayout(n: number): RingLayout {
   const slot = TAU / (n + 1); // angle between neighbouring stations (and either side of the points)
-  const scissorsLink = TRACKS === 2 && JUNCTION_LINK === 'scissors';
+  const scissorsLink = hasScissors();
   /** The ring a ring of radius R must be at least, for what it holds. */
   const need = (R: number) => {
     // (two tracks: the double crossover past the points, before the first station)
@@ -502,10 +556,11 @@ function circleLayout(n: number): RingLayout {
  */
 function polygonLayout(n: number): RingLayout {
   const r = MIN_RING_RADIUS();
-  const ownStraight = TRACKS === 2 || n === 1;
+  // (the points a straight of their own for the double crossover, or with one station; else at the first station's)
+  const ownStraight = hasScissors() || n === 1;
   const sides = ownStraight ? n + 1 : n;
   const spare = ownStraight ? 0 : JUNCTION_END + JUNCTION_MARGIN;
-  const straight = Math.max(2 * STATION_HALF() + spare, TRACKS === 2 ? scissorsLength(clearanceFor(r).spacing, r) : 0);
+  const straight = Math.max(2 * STATION_HALF() + spare, hasScissors() ? scissorsLength(clearanceFor(r).spacing, r) : 0);
   setLoop({ sides, straight, corner: r });
   const pitch = straight + (r * TAU) / sides;
   const stationS = Array.from({ length: n }, (_, i) => (i + (ownStraight ? 1 : 0)) * pitch + spare + (straight - spare) / 2);
@@ -513,10 +568,41 @@ function polygonLayout(n: number): RingLayout {
 }
 
 export const RAMP_LEN = 2.665;
-/** The height of the loop's ballast bed's top. */
-export const BED_TOP = 0.041;
-/** The height of the lead-in's ballast bed's top: a touch above the loop's where they overlap. */
-export const LEAD_BED_TOP = 0.062;
+/**
+ * The track's build-up under the rails (heights are measured from the rails' tops down): the
+ * sleepers' top (under the rails' foot) and how deep they are (a tram's half as deep: see
+ * setTrack), the ballast bed under them, and under that the ground.
+ */
+const SLEEPER_TOP = 0.144 + 0.205 / 2;
+const SLEEPER_H = 0.205;
+/** How thick the ballast beds are: the loop's under the sleepers (just into them), the lead-in's a touch more where they overlap. */
+const BED = 0.041;
+const LEAD_BED = BED + 0.021;
+export let SLEEPER = { top: SLEEPER_TOP, h: SLEEPER_H };
+/** The ground's height: as far below the rails as the sleepers and the bed under them reach. */
+export let GROUND_Y = SLEEPER_TOP - SLEEPER_H - 0.0005 - BED;
+/** The heights of the loop's and the lead-in's ballast beds' tops. */
+export let BED_TOP = GROUND_Y + BED;
+export let LEAD_BED_TOP = GROUND_Y + LEAD_BED;
+/** How the track is laid: a railway's, a tram's (on sleepers half as deep), or grass track (see TrainType.track). */
+let TRACK_FORM: 'rail' | 'tram' | 'grass' = 'rail';
+/** (grass track) How far below the rails' tops the grass is: level with them, but for the rails' bright tops showing. */
+const GRASS_BELOW = 0.01;
+/** The road surface's height, where grass track has one (the tunnel, its cutting): just under the rails' tops, over the grass. */
+export const ROAD_Y = RAIL_TOP - GRASS_BELOW / 2;
+/**
+ * A railway's track, a tram's (its sleepers half as deep, so the ground under them as much closer
+ * to the rails), or grass track (the ground up level with the rails, no sleepers or ballast showing).
+ */
+export function setTrack(form: typeof TRACK_FORM): void {
+  TRACK_FORM = form;
+  SLEEPER = { top: SLEEPER_TOP, h: form === 'rail' ? SLEEPER_H : SLEEPER_H / 2 };
+  GROUND_Y = form === 'grass' ? RAIL_TOP - GRASS_BELOW : SLEEPER.top - SLEEPER.h - 0.0005 - BED;
+  BED_TOP = GROUND_Y + BED;
+  LEAD_BED_TOP = GROUND_Y + LEAD_BED;
+}
+/** Whether the track is grass track. */
+export const grassTrack = () => TRACK_FORM === 'grass';
 
 // The lead-in meets the ring at a tangent at x = 0, z = -R: that is the toe of
 // the points. Going back from there (x < 0) the ring curves away from the
@@ -547,6 +633,8 @@ export const JUNCTION_END = 0.82;
  * the points (see scissors).
  */
 export const JUNCTION_LINK = 'scissors' as 'crossover' | 'slip' | 'scissors';
+/** Whether the two tracks are linked by the double crossover: not for stock with doors on one side only (see UnitType.singleSided). */
+const hasScissors = () => TRACKS === 2 && JUNCTION_LINK === 'scissors' && !consist.unit?.singleSided;
 /**
  * (two tracks) Length of the double crossover past the points, along the train's track: each
  * diagonal two curves of radius r reversing halfway across tracks s apart (in how far out it is for
@@ -567,9 +655,10 @@ export function scissorsOffset(s: number, len: number, r: number, d: number): nu
  * (the circle) The double crossover's diagonals' radius on a ring of radius R: a 1:9 turnout's, or
  * gentler where the half of each curving the same way as the ring would otherwise be tighter
  * there than the train can run (their curvatures adding up). The ring must be big enough for that
- * to be no gentler than SCISSORS_MAX_RADIUS (see scissorsRing).
+ * to be no gentler than SCISSORS_MAX_RADIUS (see scissorsRing). (Grass track's trams' as tight as that
+ * allows: no 1:9 turnout's.)
  */
-const circleScissorsRadius = (R: number) => Math.max(CROSSOVER_RADIUS, 1 / (1 / MIN_RING_RADIUS() - 1 / R));
+const circleScissorsRadius = (R: number) => Math.max(grassTrack() ? 0 : CROSSOVER_RADIUS, 1 / (1 / MIN_RING_RADIUS() - 1 / R));
 /** (the circle, two tracks) The smallest ring the double crossover's diagonals can be laid on. */
 const scissorsRing = () => (TRACKS === 2 ? 1 / (1 / MIN_RING_RADIUS() - 1 / SCISSORS_MAX_RADIUS) : 0);
 /**
@@ -583,13 +672,15 @@ const SCISSORS_MAX_RADIUS = 500;
 /**
  * (two tracks) The double crossover just past the points. With straight stations it fills the
  * points' straight, its diagonals as gentle as that allows (no tighter than the corners, no gentler
- * than SCISSORS_MAX_RADIUS); on the circle, see circleScissorsRadius.
+ * than SCISSORS_MAX_RADIUS); grass track's trams' as tight as the corners. On the circle, see
+ * circleScissorsRadius.
  */
 export function scissors(): { length: number; radius: number } | null {
-  if (TRACKS !== 2 || JUNCTION_LINK !== 'scissors') return null;
+  if (!hasScissors()) return null;
   const { straight, corner } = loopShape();
   const s = TRACK_SPACING;
-  const radius = STRAIGHT_STATIONS ? Math.min(SCISSORS_MAX_RADIUS, Math.max(corner, straight ** 2 / (4 * s) + s / 4)) : circleScissorsRadius(corner);
+  const filling = grassTrack() ? 0 : straight ** 2 / (4 * s) + s / 4;
+  const radius = STRAIGHT_STATIONS ? Math.min(SCISSORS_MAX_RADIUS, Math.max(corner, filling)) : circleScissorsRadius(corner);
   return { length: scissorsLength(s, radius), radius };
 }
 
@@ -597,12 +688,19 @@ const BLADE_LEN = 4.92;
 /**
  * A turnout's blade length for a diverging curve of radius R: its heel, where it pivots, must be
  * where the curve's outer rail has drawn a rail width and a flangeway clear of the straight's (so
- * it's clear of the stock rail beside it), never shorter than BLADE_LEN.
+ * it's clear of the stock rail beside it); on ballast never shorter than BLADE_LEN. (Grass track's
+ * trams' points are that short: their heels where the guard rail begins.)
  */
 export const bladeLength = (R: number) => {
   const r = R + consist.halfGauge;
-  return Math.max(BLADE_LEN, Math.sqrt(r * r - (r - RAIL_W - FLANGEWAY) ** 2));
+  return Math.max(grassTrack() ? 0 : BLADE_LEN, Math.sqrt(r * r - (r - RAIL_W - FLANGEWAY) ** 2));
 };
+/**
+ * The double crossover's blades' length along x, for diagonals of radius R. Round the loop they part
+ * from a track's rail as far along that track's centre line, which a rail further out spans in more x:
+ * as long as the outermost rail's need, so every heel is where its rails have parted.
+ */
+export const scissorsBladeLength = (R: number) => bladeLength(R) * (STRAIGHT_STATIONS ? 1 : 1 + (TRACK_SPACING + consist.halfGauge) / loopShape().corner);
 
 /** Diverging radius of the crossover's turnouts: a standard 1:9 turnout's. */
 export const CROSSOVER_RADIUS = 190;

@@ -10,6 +10,8 @@ import { unitDoors } from './trains/kit/units';
 import { state, type Station } from './state';
 import { BED_TOP, LEAD_BED_TOP, HOME_PLATFORM_INNER, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, RAMP_LEN } from './layout';
 import { loopPoint } from './loop';
+import { RAIL_TOP } from './railway';
+import { tramStops } from './tramStop';
 import { REVERSED, snowWhite } from './scene';
 
 export const HOME_COLOR = 0x8e44ad;
@@ -66,12 +68,17 @@ export function drawSign(st: Station, mode: SignMode, force = false): void {
   drawWallLabel(st);
 }
 
+/** Rectangular window: bottom edge height above the platform, glass size. */
+export const WINDOW = { sill: 0.82, halfW: 0.533, h: 1.066 };
+/** The station's name on the building's front: its letters' bottom above the platform, just above the windows (their frames' tops). */
+const WALL_LABEL_BOTTOM = WINDOW.sill + WINDOW.h + 0.103 + 0.287;
+const BOARD_H = 0.5;
 /**
- * Platform name boards: the same artwork as the floating board, on a board between two
- * grey metal posts standing on the ground just behind the platform's back edge (local
- * z = 0), facing the track (+z) and readable from behind too.
+ * Platform name boards, between two grey metal posts on the ground just behind the platform's back
+ * edge (local z = 0), facing the track (+z): their height, bottom (their tops 10 cm below the name on
+ * the building), the posts' width and how far behind the edge they stand.
  */
-export const BOARD = { h: 0.5, bottom: 2.1, post: 0.08, behind: 0.08 };
+export const BOARD = { h: BOARD_H, bottom: WALL_LABEL_BOTTOM - 0.1 - BOARD_H, post: 0.08, behind: 0.08 };
 
 function fillBoard(b: THREE.Group, canvas: HTMLCanvasElement, tex: THREE.Texture): void {
   for (const c of [...b.children]) {
@@ -113,8 +120,6 @@ function drawWallLabel(st: Station): void {
     .catch((err) => console.warn('Wall lettering font failed to load', err));
 }
 
-/** Rectangular window: bottom edge height above the platform, glass size. */
-export const WINDOW = { sill: 0.82, halfW: 0.533, h: 1.066 };
 
 /** A rectangular sash window on the front face (z = front): white frame, glazing bars and sill. */
 function rectWindow(x: number, y: number, front: number, glass: THREE.Material): THREE.Group {
@@ -231,9 +236,9 @@ export function makeStation(name: string, color: number, travelDir: 1 | -1): Sta
     new THREE.BufferGeometry(), // filled in by drawWallLabel once the font has loaded
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }),
   );
-  const windowTop = consist.platformHeight + WINDOW.sill + WINDOW.h + 0.103;
-  wallLabel.position.set(0, windowTop + 0.287, front); // just above the windows, plain wall above
+  wallLabel.position.set(0, consist.platformHeight + WALL_LABEL_BOTTOM, front); // just above the windows, plain wall above
   wallLabel.castShadow = true;
+  if (REVERSED) wallLabel.scale.x = -1; // (its letters flipped back: see REVERSED)
   g.add(wallLabel);
 
   // DB name boards on posts, halfway between each end of the building and the start
@@ -323,14 +328,40 @@ export function addRingPlatform(parent: THREE.Object3D, R: number, a: number): v
   // Ramps off both ends, curving with the platform
   parent.add(curvedRamp(R, a + half, 1, rBack, rOut));
   parent.add(curvedRamp(R, a - half, -1, rBack, rOut));
+  if (tramStops()) for (const dir of [1, -1] as const) parent.add(rampLine(R, a + dir * half, dir, R - PLATFORM_OUTER - 0.287, R - PLATFORM_OUTER - 0.041));
+}
+/** How low a ramp comes down: to the bed's top (its front edge on it), or at a tram stop to the rails' tops (the road surface's). */
+const rampFoot = (bed: number) => (tramStops() ? RAIL_TOP : bed);
+/** (tram stops) The yellow safety line carried on down a curved ramp (see curvedRamp), between radii rA and rB. */
+function rampLine(R: number, start: number, dir: 1 | -1, rA: number, rB: number): THREE.Mesh {
+  const sweep = RAMP_LEN / R;
+  const steps = 12;
+  const pos: number[] = [];
+  const p = (r: number, i: number) => {
+    const a = start + dir * (i / steps) * sweep;
+    const y = consist.platformHeight - (consist.platformHeight - rampFoot(BED_TOP)) * (i / steps) + 0.0015;
+    return new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a));
+  };
+  for (let i = 0; i < steps; i++) {
+    const [a, b, c, e] = [p(rA, i), p(rB, i), p(rB, i + 1), p(rA, i + 1)];
+    const flip = b.clone().sub(a).cross(c.clone().sub(a)).y < 0;
+    for (const v of flip ? [a, c, b, a, e, c] : [a, b, c, a, c, e]) pos.push(v.x, v.y, v.z);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  const m = mesh(geo, edgeMat());
+  m.castShadow = false;
+  return m;
 }
 
 /**
  * Curved platform outside a second track of radius R (two tracks), its front edge at radius
  * rFront, centred on ring angle a: one train long on that track.
  */
-export function addOuterRingPlatform(parent: THREE.Object3D, R: number, rFront: number, a: number): void {
-  const half = consist.length / 2 / R;
+export function addOuterRingPlatform(parent: THREE.Object3D, R: number, rFront: number, a: number, angleR = R): void {
+  // (a tram stop's: the same angle round as the inner platform, radius angleR)
+  const half = consist.length / 2 / angleR;
   const rBack = rFront + PLATFORM_INNER - PLATFORM_OUTER;
   const shape = new THREE.Shape();
   // (wound the same way round as the inside platform's outline: the larger radius first)
@@ -342,8 +373,9 @@ export function addOuterRingPlatform(parent: THREE.Object3D, R: number, rFront: 
     .translate(0, consist.platformHeight, 0);
   parent.add(mesh(slab, platformMat()));
   parent.add(arcSlab(rFront + 0.041, rFront + 0.287, a - half, a + half, 0.003, edgeMat(), consist.platformHeight));
-  parent.add(curvedRamp(R, a + half, 1, rBack, rFront));
-  parent.add(curvedRamp(R, a - half, -1, rBack, rFront));
+  parent.add(curvedRamp(angleR, a + half, 1, rBack, rFront));
+  parent.add(curvedRamp(angleR, a - half, -1, rBack, rFront));
+  if (tramStops()) for (const dir of [1, -1] as const) parent.add(rampLine(angleR, a + dir * half, dir, rFront + 0.041, rFront + 0.287));
 }
 
 /** Angle either side of the station's centre covered by the building's front, on the platform's back edge. */
@@ -371,7 +403,8 @@ export function addLoopPlatform(parent: THREE.Object3D, d: number, side: 1 | -1,
   const half = consist.length / 2;
   const end = half + RAMP_LEN;
   /** The top's height at u: the platform's, sloping to the bed's top down each ramp. */
-  const top = (u: number) => BED_TOP + (H - BED_TOP) * THREE.MathUtils.clamp((end - Math.abs(u)) / RAMP_LEN, 0, 1);
+  const foot = rampFoot(BED_TOP);
+  const top = (u: number) => foot + (H - foot) * THREE.MathUtils.clamp((end - Math.abs(u)) / RAMP_LEN, 0, 1);
   const n = Math.ceil((2 * end) / 0.5);
   const us = Array.from({ length: n + 1 }, (_, i) => -end + (2 * end * i) / n);
   for (const u of [-half, half]) if (!us.includes(u)) us.push(u);
@@ -398,20 +431,21 @@ export function addLoopPlatform(parent: THREE.Object3D, d: number, side: 1 | -1,
   // (each ramp's foot: the step from the bed's top down to the ground, facing on along the loop)
   for (const u of [-end, end]) {
     const on = at(u + Math.sign(u), front(u), 0).sub(at(u, front(u), 0));
-    quad(at(u, front(u), 0), at(u, back, 0), at(u, back, BED_TOP), at(u, front(u), BED_TOP), on);
+    quad(at(u, front(u), 0), at(u, back, 0), at(u, back, foot), at(u, front(u), foot), on);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.computeVertexNormals();
   const slab = mesh(geo, platformMat());
   parent.add(slab);
-  // The yellow safety line, painted flush, following the front edge along the platform
+  // The yellow safety line, painted flush, following the front edge along the platform (at a tram
+  // stop on down its ramps too)
   const line: number[] = [];
-  const flat = us.filter((u) => Math.abs(u) <= half + 1e-9);
+  const flat = tramStops() ? us : us.filter((u) => Math.abs(u) <= half + 1e-9);
   for (let i = 1; i < flat.length; i++) {
     const [u0, u1] = [flat[i - 1], flat[i]];
-    const y = H + 0.0015;
-    const [a, b, c, e] = [at(u0, front(u0) + 0.041, y), at(u1, front(u1) + 0.041, y), at(u1, front(u1) + 0.287, y), at(u0, front(u0) + 0.287, y)];
+    const [y0, y1] = [top(u0) + 0.0015, top(u1) + 0.0015];
+    const [a, b, c, e] = [at(u0, front(u0) + 0.041, y0), at(u1, front(u1) + 0.041, y1), at(u1, front(u1) + 0.287, y1), at(u0, front(u0) + 0.287, y0)];
     const flip = b.clone().sub(a).cross(c.clone().sub(a)).y < 0;
     for (const v of flip ? [a, c, b, a, e, c] : [a, b, c, a, c, e]) line.push(v.x, v.y, v.z);
   }
@@ -432,7 +466,7 @@ function curvedRamp(R: number, start: number, dir: 1 | -1, rIn: number, rOut: nu
   const steps = 12;
   const p = (r: number, i: number, top: boolean) => {
     const a = start + dir * (i / steps) * sweep;
-    const y = top ? consist.platformHeight - (consist.platformHeight - BED_TOP) * (i / steps) : 0;
+    const y = top ? consist.platformHeight - (consist.platformHeight - rampFoot(BED_TOP)) * (i / steps) : 0;
     return [r * Math.cos(a), y, r * Math.sin(a)];
   };
   // Each surface (slope, inner side, outer side) is curved, so it's smooth-shaded on
@@ -479,6 +513,17 @@ export function addStraightPlatform(parent: THREE.Object3D, R: number, x: number
     out.add(box(consist.length, 0.003, 0.246, edgeMat(), x, consist.platformHeight + 0.0015, -R + side * (front + 0.164))); // safety line, painted flush
     out.add(platformRamp(x + consist.length / 2, z, 0));
     out.add(platformRamp(x - consist.length / 2, z, Math.PI));
+    // (a tram stop's safety line on down its ramps)
+    if (tramStops())
+      for (const e of [-1, 1]) {
+        const lz = -R + side * (front + 0.164);
+        const [h0, h1] = [consist.platformHeight, rampFoot(LEAD_BED_TOP)];
+        const len = Math.hypot(RAMP_LEN, h0 - h1);
+        const line = box(len, 0.003, 0.246, edgeMat(), x + e * (consist.length / 2 + RAMP_LEN / 2), (h0 + h1) / 2 + 0.0015, lz);
+        line.rotation.z = -e * Math.atan2(h0 - h1, RAMP_LEN);
+        line.castShadow = false;
+        out.add(line);
+      }
   };
   platform(HOME_PLATFORM_OUTER, -1);
   if (nearFront !== null) platform(nearFront, 1);
@@ -495,7 +540,7 @@ function platformRamp(x: number, z: number, yaw: number): THREE.Mesh {
   const shape = new THREE.Shape();
   shape.moveTo(0, 0);
   shape.lineTo(RAMP_LEN, 0);
-  shape.lineTo(RAMP_LEN, LEAD_BED_TOP);
+  shape.lineTo(RAMP_LEN, rampFoot(LEAD_BED_TOP));
   shape.lineTo(0, consist.platformHeight);
   shape.closePath();
   const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);

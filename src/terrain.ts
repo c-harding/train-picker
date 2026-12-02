@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TUNNEL_BEND, WALL_DEPTH } from './railway';
+import { GROUND_Y } from './layout';
 
 // Ground: flat around the ring, rising in an S-curve into a hill off to the
 // left. The lead-in runs through a cutting in the slope and into a tunnel.
@@ -141,7 +142,7 @@ export function makeTerrain(
     else hi = mid;
   }
   const portalX = (lo + hi) / 2;
-  tunnelMouth.value.set(portalX, ARCH_SPRING / 2, trackZ);
+  tunnelMouth.value.set(portalX, GROUND_Y + ARCH_SPRING / 2, trackZ);
 
   // The cutting runs through the portal wall and ends just behind it, where the ground
   // steps up to the hillside out of sight.
@@ -347,5 +348,7 @@ export function makeTerrain(
     group.add(new THREE.Mesh(endGeo, tunnelFog(new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }))));
   }
 
-  return { height, portalX, curveStartX, roof, rise: hill, group };
+  // (built from its own level, then stood at the ground's: see GROUND_Y; its heights given as they end up)
+  group.position.y = GROUND_Y;
+  return { height: (x, z) => GROUND_Y + height(x, z), portalX, curveStartX, roof: (across) => GROUND_Y + roof(across), rise: (x) => GROUND_Y + hill(x), group };
 }

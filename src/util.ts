@@ -90,7 +90,8 @@ export function arcSlab(rIn: number, rOut: number, a0: number, a1: number, heigh
   return mesh(arcSlabGeometry(rIn, rOut, a0, a1, height, y), material);
 }
 
-export function arcSlabGeometry(rIn: number, rOut: number, a0: number, a1: number, height: number, y = 0): THREE.BufferGeometry {
+/** (caps false: no end faces, where it runs on into something that closes it) */
+export function arcSlabGeometry(rIn: number, rOut: number, a0: number, a1: number, height: number, y = 0, caps = true): THREE.BufferGeometry {
   // Built as strips and two end caps, not an extruded shape: triangulating a whole ring's
   // outline on a big layout takes seconds. One segment per ~0.5 m keeps long arcs smooth.
   const n = Math.max(16, Math.ceil((Math.abs(a1 - a0) * rOut) / 0.513));
@@ -118,7 +119,7 @@ export function arcSlabGeometry(rIn: number, rOut: number, a0: number, a1: numbe
     strip((i, k) => at(i, rOut, k ? y0 : y1)), // outer side
     strip((i, k) => at(i, rIn, k ? y1 : y0)), // inner side
   ];
-  for (const [i, flip] of [[0, false], [n, true]] as const) {
+  for (const [i, flip] of caps ? ([[0, false], [n, true]] as const) : []) {
     const c = [at(i, rIn, y0), at(i, rOut, y0), at(i, rOut, y1), at(i, rIn, y1)];
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(c.flat(), 3));

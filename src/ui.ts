@@ -2,7 +2,7 @@ import { DEBUG, DEBUG_FLAGS, DEBUG_PANEL } from './debug';
 import { getLang, langPicker, t, translatePage } from './i18n';
 import { assignPillColors, loadSignFonts } from './sign';
 import { DEFAULT_NAMES, homeName, ME_KEY, myName, parseNames, randInt, saveNames, setMyName } from './names';
-import { DEFAULT_EMBLEM, DEFAULT_LETTERING, type LocoKind, parseStock, type RollingStock, setStock, stock } from './stock';
+import { DEFAULT_EMBLEM, DEFAULT_LETTERING, type LocoKind, parseStock, type RollingStock, setStock, stock, stockOptgroups } from './stock';
 import { deriveStock, loadTrainType, TRAINS } from './trains/registry';
 import { state, type TrainPos } from './state';
 import { CROSSOVER_RADIUS, crossoverAt, scissors, slip2At, slipAt, TRACK_SPACING, TRACKS } from './layout';
@@ -13,7 +13,7 @@ import { cameraView, leanBackThen, parseCameraView, resetCamera, safeInsets, set
 import { parseWeather, setWeather, showWeather, weather } from './weather';
 import { drawSign, homeStation, refreshStations, showHomeStation, stations } from './stations';
 import { buildWorld } from './world';
-import { pointsSummary, pointsUnder } from './track';
+import { pointsParam, pointsSummary, pointsUnder } from './track';
 import { canReverse, placeTrain, setTrainReversed, showTrain, train, trainReversed } from './trains/train';
 import { route } from './network';
 import { banner, bannerText, fitHudUnderBanner, hideBanner, namesInput, pickBtn, removeInput, showBanner } from './hud';
@@ -246,6 +246,7 @@ function settingsQuery(): string[] {
   if (myName) q.push('me=me');
   if (cameraView !== parseCameraView(null)) q.push(`view=${cameraView}`);
   if (weather !== parseWeather(null)) q.push(`weather=${weather}`);
+  if (import.meta.env.DEV) q.push(`points=${pointsParam()}`);
   q.push(`lang=${getLang()}`, `debug=${[...DEBUG].join('+')}`);
   return q.map((p, i) => `${i ? '&' : '?'}${p}`);
 }
@@ -334,6 +335,7 @@ function syncStockUrl(): void {
 }
 {
   const locoSelect = document.getElementById('loco') as HTMLSelectElement;
+  locoSelect.replaceChildren(...stockOptgroups());
   const carriagesInput = document.getElementById('carriages') as HTMLInputElement;
   const lengthInput = document.getElementById('carriage-length') as HTMLInputElement;
   const emblemInput = document.getElementById('emblem') as HTMLInputElement;

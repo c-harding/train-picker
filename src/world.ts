@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { assignPillColors } from './sign';
 import { hillClearance, makeTerrain } from './terrain';
-import { disposeTree, indexedGeo, mat } from './util';
+import { box, disposeTree, indexedGeo, mat } from './util';
 import { homeName } from './names';
 import { consist } from './trains/consist';
 import { state } from './state';
-import { BED_TOP, LEAD_BED_TOP, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, scissorsOffset, setPlatformEdges, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, runTrack, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startS, STATION_HALF, TUNNEL_BEND } from './layout';
+import { scissorsBladeLength, trackReach, BED_TOP, GROUND_Y, grassTrack, LEAD_BED_TOP, platformEdge, ROAD_Y, setTrack, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, scissorsOffset, setPlatformEdges, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, runTrack, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startS, STATION_HALF, TUNNEL_BEND } from './layout';
 import { camera, groundMat, scene, sun } from './scene';
 import { resetCamera, setFitPoints, STATION_VIEW_LOWEST, setFogBase, setGroundHeight, setTreeGrid, updateFog } from './camera';
 import { showWeather } from './weather';
 import { DEBUG } from './debug';
 import { makeForest, setForestLeafTiles, WORLD_SCALE } from './forest';
+import { addTramStop, CROSSING, tramStops } from './tramStop';
 import { addLoopPlatform, addOuterRingPlatform, addRingPlatform, addStraightPlatform, BOARD, buildingFront, FIGURE_FROM_BACK, figureDoor, HOME_COLOR, makeStation, refreshStations, setHomePlatform, setHomeStation, setSignScale, setStations, showHomeStation, signCentreY, signHeight, STATION_COLORS, stations } from './stations';
 import { buildNetwork, junctionPaths, layAt, layRoute, posAt, route } from './network';
 import { junctionBedGeometry } from './bed';
@@ -80,6 +81,7 @@ function leadBallastGeometry(R: number, leadStart: number, homeEnds: number[], h
 }
 
 export function buildWorld(): void {
+  setTrack(consist.type.track === 'grass' ? 'grass' : tramStops() ? 'tram' : 'rail');
   // (where the train's middle is, read against the layout as it was built: rebuilt, it goes back
   // there, whatever the train now; the switches stay as they were set)
   const trainMid = state.s - builtLeadAhead;
@@ -125,6 +127,9 @@ export function buildWorld(): void {
   // (the bore as wide as the bed round its curve)
   const tunnelReach = { inner: runOffReach(R)(-Infinity).inner, outer: runOffReach(R + TRACK_SPACING)(-Infinity).outer };
   const reach = Math.max(tunnelReach.inner, tunnelReach.outer);
+  // (grass track: the grass drawn as if a little further off, so the road surfaces just above it,
+  // millimetres up, still win over it seen from far away)
+  Object.assign(groundMat, { polygonOffset: grassTrack(), polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
   const terrain = makeTerrain(-R - mid, slopeStart, groundMat, mid + reach, R + mid, groundSize, groundSize * WORLD_SCALE, mid, tubeBore(reach, TRACKS === 2));
   world.add(terrain.group);
   setTunnelMouthX(terrain.portalX);
@@ -140,16 +145,37 @@ export function buildWorld(): void {
   // The home platform's edge: the bed's reach along its whole length (wider only where the
   // lead-in widens towards a curve)
   const homeEnds = [homeX - STATION_HALF(), homeX + STATION_HALF()];
-  setHomePlatformEdge(TRACK_SPACING + Math.max(...homeEnds.map((x) => leadReach(x, leadStart).outer)));
+  setHomePlatformEdge(TRACK_SPACING + platformEdge(Math.max(...homeEnds.map((x) => leadReach(x, leadStart).outer))));
   // (two tracks: a second home platform on the near side of the train's track, where it stops)
-  const homeNear = TRACKS === 2 ? Math.max(...homeEnds.map((x) => leadReach(x, leadStart).inner)) : null;
+  const homeNear = TRACKS === 2 ? platformEdge(Math.max(...homeEnds.map((x) => leadReach(x, leadStart).inner))) : null;
 
   // Ballast beds
   const ballastMat = mat(0x9a8f80, { roughness: 1 });
-  ballastMat.visible = !DEBUG.has('no-ballast');
+  // (none on grass track: the grass up level with the rails instead, see setTrack)
+  ballastMat.visible = !DEBUG.has('no-ballast') && !grassTrack();
+  // (grass track: a road surface instead through the cutting to the tunnel, and on round in it: see buildTunnelTrack)
+  if (grassTrack()) {
+    const [z0, z1] = [-(R + TRACK_SPACING) - tunnelReach.outer, -R + tunnelReach.inner];
+    // (on to the home stop's crossing, if it's a tram stop: its outer edge, see addTramStop)
+    const roadEnd = tramStops() ? Math.max(slopeStart, homeX - consist.length / 2 - RAMP_LEN - CROSSING.w) : slopeStart;
+    const road = box(roadEnd - leadStart, ROAD_Y - GROUND_Y, z1 - z0, mat(0xd8d2c4), (leadStart + roadEnd) / 2, (GROUND_Y + ROAD_Y) / 2, (z0 + z1) / 2);
+    road.castShadow = false;
+    road.receiveShadow = true;
+    world.add(road);
+  }
   const ballast = new THREE.Mesh(loopBandGeometry((d) => -loopReach(d).inner, (d) => TRACK_SPACING + loopReach(d).outer, BED_TOP), ballastMat);
   ballast.receiveShadow = true;
   world.add(ballast);
+  // (?debug=reach) Each track's own reach, as a coloured band just over the bed: the train's red, the outer blue
+  if (DEBUG.has('reach'))
+    for (const [o, color, y] of [[0, 0xff3030, 0.004], ...(TRACKS === 2 ? [[TRACK_SPACING, 0x3060ff, 0.008]] : [])] as [number, number, number][]) {
+      const band = new THREE.Mesh(
+        loopBandGeometry((d) => o - trackReach(d, o).inner, (d) => o + trackReach(d, o).outer, Math.max(BED_TOP, GROUND_Y) + y),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false }),
+      );
+      band.renderOrder = 3;
+      world.add(band);
+    }
   const leadBallast = new THREE.Mesh(leadBallastGeometry(R, leadStart, homeEnds, homeNear), ballastMat);
   leadBallast.position.y = LEAD_BED_TOP;
   leadBallast.receiveShadow = true;
@@ -186,17 +212,23 @@ export function buildWorld(): void {
   const scissorsLink = ({ length, radius }: { length: number; radius: number }, mirrored: boolean): Link => {
     const s = TRACK_SPACING;
     const line = loopLine(rc, (d) => (mirrored ? s - scissorsOffset(s, length, radius, d) : scissorsOffset(s, length, radius, d)), 0, length);
-    const b = bladeLength(radius);
-    const [o0, o1] = mirrored ? [s, 0] : [0, s];
+    const b = scissorsBladeLength(radius);
     const x = (d: number, o: number) => loopPoint(d, o).x;
-    return { from: 0, to: line.x(length), z: line.z, spans: [[0, x(b, o0)], [x(length - b, o1), x(length, o1)]], ends: mirrored ? ['ring2', 'ring1'] : ['ring1', 'ring2'] };
+    // (the far end: on each rail of the track it joins from where that rail meets the diagonal's,
+    // round the curve apart along x)
+    const hg = consist.halfGauge;
+    const oFar = mirrored ? 0 : s;
+    const farRails = [x(length, oFar - hg), x(length, oFar + hg)].map((t): [number, number] => [t - b, t]) as [[number, number], [number, number]];
+    // (each blade b along x from its toe, as the junction lays it: see buildJunction's scBlades)
+    return { from: 0, to: line.x(length), z: line.z, spans: [[0, b], [Math.min(...farRails.map((r) => r[0])), Math.max(...farRails.map((r) => r[1]))]], farRails, ends: mirrored ? ['ring2', 'ring1'] : ['ring1', 'ring2'] };
   };
   const links: Link[] = scissors
     ? [scissorsLink(scissors, false), scissorsLink(scissors, true)]
     : crossover
     ? [{ ...crossover, z: (x) => crossoverZ(R, TRACK_SPACING, crossover.from, crossover.to, x), spans: [[crossover.from, crossover.from + bladeLength(CROSSOVER_RADIUS)], [crossover.to - bladeLength(CROSSOVER_RADIUS), crossover.to]], ends: ['lead1', 'lead2'] }]
     : [...(slip ? [slipLink(slip, ['lead1', 'ring2'])] : []), ...(slip2 ? [slipLink(slip2, ['ring2', 'lead1']), mirrorLink(slip2)] : [])];
-  const sleepers = buildSleepers(rc, leadStart, two ? { R2: rc + TRACK_SPACING, links, scissors: scissors?.length } : null);
+  const sleepers = buildSleepers(rc, leadStart, two ? { R2: rc + TRACK_SPACING, links, scissors } : null);
+  sleepers.mesh.visible = !grassTrack();
   world.add(track(sleepers.mesh));
   world.add(track(buildJunction(rc, leadStart, two ? { R2: rc + TRACK_SPACING, crossover, slip, slip2, scissors } : null, sleepers.yawAt)));
   restoreSwitchPicks(picks);
@@ -236,7 +268,16 @@ export function buildWorld(): void {
   setHomeStation(home);
   home.group.position.set(homeX, 0, -R - HOME_PLATFORM_INNER);
   world.add(home.group);
-  setHomePlatform(addStraightPlatform(world, R, homeX, homeNear));
+  const homePlatform = addStraightPlatform(world, R, homeX, homeNear);
+  setHomePlatform(homePlatform);
+  // (a tram stop: the road surface, guard rails and crossings, shown with the platforms; o across
+  // away from the loop)
+  if (tramStops()) {
+    const depth = HOME_PLATFORM_INNER - HOME_PLATFORM_OUTER;
+    // (one track: out to the ballast's edge on the near side)
+    const near = homeNear === null ? { front: (u: number) => -leadReach(homeX + u, leadStart).inner, back: -leadReach(homeX, leadStart).inner } : { front: () => -homeNear, back: -(homeNear + depth) };
+    addTramStop(homePlatform, { at: (u, o) => new THREE.Vector3(homeX + u, 0, -R - o), tracks: TRACKS === 2 ? [0, TRACK_SPACING] : [0], low: near, high: { front: () => HOME_PLATFORM_OUTER, back: HOME_PLATFORM_INNER }, half: consist.length / 2, building: 'high' });
+  }
   // (two tracks) The home station's three boards on the near platform: just beyond its back edge,
   // facing the track
   if (homeNear !== null) {
@@ -276,10 +317,22 @@ export function buildWorld(): void {
     st.group.rotation.y = loopYaw(st.d) + Math.PI;
     world!.add(st.group);
     if (r) addRingPlatform(world!, R, JOIN_ANGLE + st.d / R);
-    else addLoopPlatform(world!, st.d, -1, (u) => loopReach(st.d + u).inner, PLATFORM_INNER);
+    else addLoopPlatform(world!, st.d, -1, (u) => platformEdge(loopReach(st.d + u).inner), PLATFORM_INNER);
     if (TRACKS === 2) {
-      if (r) addOuterRingPlatform(world!, R2, R2 + OUTER_PLATFORM_EDGE, JOIN_ANGLE + st.d / R);
-      else addLoopPlatform(world!, st.d, 1, (u) => TRACK_SPACING + loopReach(st.d + u).outer, TRACK_SPACING + OUTER_PLATFORM_EDGE + PLATFORM_INNER - PLATFORM_OUTER);
+      if (r) addOuterRingPlatform(world!, R2, R2 + OUTER_PLATFORM_EDGE, JOIN_ANGLE + st.d / R, tramStops() ? R : R2);
+      else addLoopPlatform(world!, st.d, 1, (u) => TRACK_SPACING + platformEdge(loopReach(st.d + u).outer), TRACK_SPACING + OUTER_PLATFORM_EDGE + PLATFORM_INNER - PLATFORM_OUTER);
+    }
+    // (a tram stop: the road surface between the platforms, guard rails and crossings)
+    if (tramStops()) {
+      const low = { front: (u: number) => (r ? -PLATFORM_OUTER : -platformEdge(loopReach(st.d + u).inner)), back: -PLATFORM_INNER };
+      const high =
+        TRACKS === 2
+          ? { front: (u: number) => TRACK_SPACING + (r ? OUTER_PLATFORM_EDGE : platformEdge(loopReach(st.d + u).outer)), back: TRACK_SPACING + OUTER_PLATFORM_EDGE + PLATFORM_INNER - PLATFORM_OUTER }
+          : // (one track: out to the ballast's edge, which is laid as wide as for two)
+            { front: (u: number) => TRACK_SPACING + loopReach(st.d + u).outer, back: TRACK_SPACING + loopReach(st.d).outer };
+      // (the middle of the space between the trams: the train's track's reach outwards, the outer one's inwards)
+      const between = (u: number) => (trackReach(st.d + u, 0).outer + TRACK_SPACING - trackReach(st.d + u, TRACK_SPACING).inner) / 2;
+      addTramStop(world!, { at: (u, o) => { const q = loopPoint(st.d + u, o); return new THREE.Vector3(q.x, 0, q.z); }, tracks: TRACKS === 2 ? [0, TRACK_SPACING] : [0], low, high, half: consist.length / 2, building: 'low', between });
     }
     // Name boards: just behind the platform's back edge, facing the track, halfway (along it)
     // between the building's ends and the platform's ends

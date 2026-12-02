@@ -56,6 +56,11 @@ export const TRAINS: Record<LocoKind, TrainEntry> = {
     keepLeft: true,
     load: () => Promise.all([import('./units/allegra'), import('./coaches/rhb')]).then(([m, c]) => ({ traction: m.ALLEGRA, coaches: { ...c.RHB_COACHES, drivingTrailer: true } })),
   },
+  // (one tram per carriage, its sections by its length: see FLEXITY)
+  flexity: { length: 27.6, carriages: 1, brakes: 'tram', performance: { pull: 1.0, power: 8.0 }, topSpeed: 70, platform: 0.32, gauge: 1.0, sleeper: 1.8, load: () => import('./units/flexity').then((m) => ({ traction: m.FLEXITY })) },
+  // Munich's R2.2 (27.39 m over couplings, 3 × 120 kW, 30.9 t empty, 60 km/h; 1.0 m/s² and the
+  // platform height unverified), on grass track; its sections are its carriages
+  munichr: { length: 27.394 / 3, carriages: 3, brakes: 'tram', performance: { pull: 1.0, power: 360 / 40 }, topSpeed: 60, platform: 0.3, track: 'grass', load: () => import('./units/munichR').then((m) => ({ traction: m.MUNICH_R })) },
   ubahn: { length: 18.8, carriages: 3, brakes: 'metro', performance: { pull: 1.5, power: 16.0 }, topSpeed: 80, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_C2 })) },
   ubahna: { length: 18.0, carriages: 4, brakes: 'metro', performance: { pull: 1.1, power: 11.0 }, topSpeed: 80, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_A })) },
   // (a car's body 17.676 m and 232 mm to the next; London's standard platform height for tube stock, below its floor)

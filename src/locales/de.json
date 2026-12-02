@@ -99,6 +99,7 @@
       "deLong": "Deutschland Fernverkehr",
       "deRegional": "Deutschland Regionalverkehr",
       "london": "London Underground",
+      "tram": "Straßenbahnen",
       "sbahn": "S-Bahn",
       "steam": "Dampf",
       "swiss": "Schweiz",
@@ -118,6 +119,8 @@
     "title": "Rollmaterial",
     "train": "Zug",
     "tube73": "London Underground 1973 Stock",
+    "flexity": "Innsbrucker Flexity-Straßenbahn",
+    "munichr": "Münchner Tram R2.2",
     "ubahn": "Münchner U-Bahn C2",
     "ubahna": "Münchner U-Bahn A"
   }

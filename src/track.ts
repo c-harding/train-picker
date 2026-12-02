@@ -7,19 +7,44 @@ import { wireStagger } from './trains/kit/pantograph';
 import { consist } from './trains/consist';
 import { state } from './state';
 import { STILL } from './scene';
-import { bladeLength, JUNCTION_LINK, loopReach, scissorsOffset, OUTER_PLATFORM_EDGE, type Slip, slipZ, CLEARANCE, HOME_PLATFORM_INNER, TRACKS, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, JUNCTION_END, junctionStart, sharedTimbersFrom, RAMP_LEN, runTrack, SLEEPER_PITCH, tangentYaw, CROSSOVER_RADIUS, TUNNEL_BEND } from './layout';
+import { bladeLength, scissorsBladeLength, grassTrack, GROUND_Y, LEAD_BED_TOP, ROAD_Y, JUNCTION_LINK, loopReach, scissorsOffset, OUTER_PLATFORM_EDGE, type Slip, slipZ, CLEARANCE, HOME_PLATFORM_INNER, TRACKS, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, JUNCTION_END, junctionStart, sharedTimbersFrom, RAMP_LEN, runTrack, SLEEPER, SLEEPER_PITCH, tangentYaw, CROSSOVER_RADIUS, TUNNEL_BEND } from './layout';
 import { BUILDING, stations } from './stations';
 import { DEBUG } from './debug';
 import { loopDAt, loopLength, loopNearest, loopOut, loopParts, loopPoint, loopRadius, loopShape, loopSlabGeometry, loopTrackLength, STRAIGHT_STATIONS } from './loop';
-import { type JunctionRail, layJunction } from './junction';
+import { GROOVE_FLOOR, GROOVE_Y, GUARD_H, GUARD_OFF, GUARD_W, type JunctionRail, layJunction } from './junction';
+import { tramStops } from './tramStop';
 
 type V = [number, number];
 
+/** (grass track) The grooves' insides: the rails' steel, a little darker (its floor and walls lit apart, so it reads as a slot). */
+const GROOVE_COLOR = 0x4a5056;
+/**
+ * (grass track) A groove: a box from its floor up to its opening just over the grass, drawn twice.
+ * Its top, after everything else at its place, marks the screen where its opening shows (stencil
+ * 1, drawing nothing); then its inside (seen from within: its floor and walls) is drawn there over
+ * whatever hid it, the grass included: each part of the opening shows one of them, so the order
+ * among them doesn't matter.
+ */
+const grooveMask = () => new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+const grooveInside = () => mat(GROOVE_COLOR, { roughness: 0.6, metalness: 0.3, side: THREE.BackSide, depthTest: false, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc });
+function grooveMeshes(geo: THREE.BufferGeometry): THREE.Object3D[] {
+  const [mask, inside] = [new THREE.Mesh(geo, grooveMask()), new THREE.Mesh(geo, grooveInside())];
+  mask.renderOrder = 1;
+  inside.renderOrder = 2;
+  for (const m of [mask, inside]) m.castShadow = m.receiveShadow = false;
+  return [mask, inside];
+}
+/** (grass track) How deep a plain guard rail reaches below the rails' tops: only its top shows over the grass. */
+const GUARD_DEPTH = 0.05;
+/** How far plain rails run on into the junction's where they meet (see buildJunction). */
+const JOIN_OVERLAP = 0.01;
 /** A curved rail of radius r between angles a0..a1 (about the origin), with the rectangular cross-section. */
 const railArc = (r: number, a0: number, a1: number) =>
   arcSlabGeometry(r - RAIL_W / 2, r + RAIL_W / 2, a0, a1, RAIL_H, RAIL_Y - RAIL_H / 2);
-/** How far the toe of an open blade stands off from its stock rail. */
-const BLADE_THROW = 0.226;
+/** (a railway's) How far the toe of an open blade stands off from its stock rail. */
+const RAIL_THROW = 0.226;
+/** (grass track) The most a tram's blade toe opens: half as much again as a flangeway. */
+const TRAM_THROW = 1.5 * FLANGEWAY;
 
 /**
  * The junction is built about the centre of the loop's corner behind the points (the circle's
@@ -71,14 +96,14 @@ const ringGap = (r: number, x: number, z: number) => (x > 0 && STRAIGHT_STATIONS
 const SLEEPER_W = 0.451;
 const SLEEPER_GAP = 0.205;
 
-export function buildSleepers(R: number, leadStart: number, outer: { R2: number; links: Link[]; scissors?: number } | null): { mesh: THREE.InstancedMesh; yawAt: (x: number, z: number) => number; nearest: SleeperAt } {
+export function buildSleepers(R: number, leadStart: number, outer: { R2: number; links: Link[]; scissors?: { length: number; radius: number } | null } | null): { mesh: THREE.InstancedMesh; yawAt: (x: number, z: number) => number; nearest: SleeperAt } {
   const L = consist.sleeperLen;
   const links = outer?.links ?? [];
   const dummy = new THREE.Object3D();
   const matrices: THREE.Matrix4[] = [];
   const laid: [number, number, number][] = [];
   const add = (x: number, z: number, yaw: number, len: number) => {
-    dummy.position.set(x, 0.144, z);
+    dummy.position.set(x, SLEEPER.top - SLEEPER.h / 2, z);
     dummy.rotation.set(0, yaw, 0);
     dummy.scale.set(1, 1, len);
     dummy.updateMatrix();
@@ -112,9 +137,9 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
   const xLast = lastSquare(JUNCTION_END);
   // The train's ring shares square timbers past the toe too with a link carrying the lead-in on
   // there (the mirrored slip), until they're a sleeper's length (and a gap) apart
-  // (the circle's double crossover, `scissors` long round from the points, lies on long radial timbers
-  // across both tracks instead: see below)
-  const radialScissors = !STRAIGHT_STATIONS && outer?.scissors ? outer.scissors : 0;
+  // (the circle's double crossover, `scissors` long round from the points, lies on radial timbers
+  // instead: see below)
+  const radialScissors = !STRAIGHT_STATIONS && outer?.scissors ? outer.scissors.length : 0;
   const onward = radialScissors ? undefined : links.find((l) => l.ends[0] === 'ring1');
   let ringTo = JUNCTION_END;
   if (onward) while (ringTo < R && onward.z(ringTo) - ringZ(R, ringTo) > -L - SLEEPER_GAP) ringTo += 0.05;
@@ -161,18 +186,34 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
 
   // Round the loop: square to it, except where the junction's square ones take over
   const dz = junctionShift(R);
-  // (the circle's double crossover: long timbers square to the loop, across both tracks and the
-  // diagonals between them, from the junction's square ones to a pitch past its far end; each ring's
-  // own on from there)
+  // (the circle's double crossover: rows of timbers square to the loop, from the junction's square
+  // ones to a pitch past its far end, each ring's own on from there. Along each, a sleeper's worth
+  // under each track and each diagonal, merged where they'd touch, as the junction's are: by its
+  // ends each track's own, lengthened under the diagonal beside it; between, long ones across both)
   const sharedTo = radialScissors + SLEEPER_PITCH;
-  if (radialScissors && outer) {
+  if (radialScissors && outer?.scissors) {
     const s = outer.R2 - R;
+    const { length, radius } = outer.scissors;
     const d0 = R * Math.asin(xLast / R);
     const n = Math.round((sharedTo - d0) / SLEEPER_PITCH);
     for (let i = 1; i <= n; i++) {
       const d = d0 + ((sharedTo - d0) * i) / n;
-      const q = loopPoint(d, s / 2);
-      add(q.x, q.z - dz, mod(-loopPoint(d).psi + Math.PI, TAU) - Math.PI, s + L);
+      const off = scissorsOffset(s, length, radius, d);
+      const os = [0, s, ...(d < length ? [off, s - off] : [])].sort((a, b) => a - b);
+      const yaw = mod(-loopPoint(d).psi + Math.PI, TAU) - Math.PI;
+      const lay = (lo: number, hi: number) => {
+        const q = loopPoint(d, (lo + hi) / 2);
+        add(q.x, q.z - dz, yaw, hi - lo);
+      };
+      let [lo, hi] = [os[0] - L / 2, os[0] + L / 2];
+      for (const o of os.slice(1)) {
+        if (o - L / 2 - hi < SLEEPER_GAP) hi = Math.max(hi, o + L / 2);
+        else {
+          lay(lo, hi);
+          [lo, hi] = [o - L / 2, o + L / 2];
+        }
+      }
+      lay(lo, hi);
     }
   }
   for (const { r, from, to } of rings) {
@@ -216,7 +257,7 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
     }
   }
 
-  const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(SLEEPER_W, 0.205, 1), mat(0x6b4a2f), matrices.length);
+  const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(SLEEPER_W, SLEEPER.h, 1), mat(0x6b4a2f), matrices.length);
   matrices.forEach((m, i) => sleepers.setMatrixAt(i, m));
   sleepers.castShadow = true;
   sleepers.receiveShadow = true;
@@ -272,25 +313,32 @@ const MOTOR_REACH = 1.538;
 
 /**
  * A switch blade along rail r (heel to toe, as it lies closed), pivoting at its heel; open, its
- * toe swings BLADE_THROW to r's flange side. Its running edge is r's; its back follows the inside
+ * toe swings its throw to r's flange side. Its running edge is r's; its back follows the inside
  * face of its stock rail (the other route's rail it lies against), so it tapers to nothing at the
- * toe and lies flush against it, never more than a rail's width.
+ * toe and lies flush against it, never more than a rail's width. With `opens` (the toe's throw), its
+ * back is cut away from the stock rail instead wherever that throw, turning it about its heel, would
+ * leave less than a flangeway beside the stock rail (so a short blade needs only a small throw).
  */
-function bladeOutline(r: JunctionRail, stock: JunctionRail, path: V[]): V[] {
+function bladeOutline(r: JunctionRail, stock: JunctionRail, path: V[], opens?: number): V[] {
   const face = (q: JunctionRail, x: number) => q.z(x) + (q.flange * RAIL_W) / 2;
+  // (each point's distance along from the heel, path[0])
+  const along = path.map((_, i) => path.slice(1, i + 1).reduce((l, p, j) => l + Math.hypot(p[0] - path[j][0], p[1] - path[j][1]), 0));
+  const len = along[along.length - 1];
   const edges = path.map(([x, z], i): [V, V] => {
     const [q, o] = [path[Math.min(i + 1, path.length - 1)], path[Math.max(i - 1, 0)]];
     // (the unit normal towards +z)
     const l = Math.hypot(q[0] - o[0], q[1] - o[1]) * Math.sign(q[0] - o[0]);
     const [nx, nz] = [-(q[1] - o[1]) / l, (q[0] - o[0]) / l];
-    const w = THREE.MathUtils.clamp((face(stock, x) - face(r, x)) * -r.flange, 0, RAIL_W);
+    // (opened, a point d from the heel moves opens·d/len off the stock rail: the rest of a flangeway it keeps back when closed)
+    const keep = opens === undefined ? 0 : Math.max(0, FLANGEWAY - (opens * along[i]) / len);
+    const w = THREE.MathUtils.clamp((face(stock, x) - face(r, x)) * -r.flange - keep, 0, RAIL_W);
     const at = (off: number): V => [x + nx * off, z + nz * off];
     return [at((r.flange * RAIL_W) / 2), at(r.flange * (RAIL_W / 2 - w))];
   });
   return [...edges.map((e) => e[0]), ...edges.map((e) => e[1]).reverse()];
 }
 
-function makeBlade(path: V[], outline: V[], open: V, material: THREE.Material): Blade {
+function makeBlade(path: V[], outline: V[], open: V, material: THREE.Material, throwBy = RAIL_THROW): Blade {
   const [hx, hz] = path[0];
   const shape = new THREE.Shape(outline.map(([x, z]) => new THREE.Vector2(x - hx, z - hz)));
   const geo = new THREE.ExtrudeGeometry(shape, { depth: RAIL_H, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, RAIL_H / 2, 0);
@@ -301,7 +349,36 @@ function makeBlade(path: V[], outline: V[], open: V, material: THREE.Material): 
   const [tx, tz] = [path[path.length - 1][0] - hx, path[path.length - 1][1] - hz];
   const len = path.slice(1).reduce((l, p, i) => l + Math.hypot(p[0] - path[i][0], p[1] - path[i][1]), 0);
   const sign = Math.sign(tz * open[0] - tx * open[1]) || 1;
-  return { pivot, closedYaw: 0, openYaw: (sign * BLADE_THROW) / len };
+  return { pivot, closedYaw: 0, openYaw: (sign * throwBy) / len };
+}
+
+/**
+ * (grass track) The least throw that swings a blade's whole outline (turned about its heel, see
+ * makeBlade) clear of the flanges' way beside its stock rail: every point of it at least a
+ * flangeway out from the stock rail's face, or still behind it; found by halving, and `spare` more.
+ */
+function leastThrow(path: V[], outline: V[], open: V, stock: JunctionRail, spare: number, most: number): number {
+  const [hx, hz] = path[0];
+  const [tx, tz] = [path[path.length - 1][0] - hx, path[path.length - 1][1] - hz];
+  const len = path.slice(1).reduce((l, p, i) => l + Math.hypot(p[0] - path[i][0], p[1] - path[i][1]), 0);
+  const sign = Math.sign(tz * open[0] - tx * open[1]) || 1;
+  const face = (x: number) => stock.z(x) + (stock.flange * RAIL_W) / 2;
+  const clear = (t: number) => {
+    const yaw = (sign * t) / len;
+    const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+    return outline.every(([x, z]) => {
+      // (turning by +yaw: as three.js turns about y)
+      const [dx, dz] = [x - hx, z - hz];
+      const [px, pz] = [hx + dx * c + dz * s, hz - dx * s + dz * c];
+      if (px < stock.x0 || px > stock.x1) return true;
+      const o = (pz - face(px)) * stock.flange;
+      return o >= FLANGEWAY - 1e-4 || o <= -RAIL_W + 1e-4;
+    });
+  };
+  let [lo, hi] = [0, most];
+  if (!clear(hi)) return most;
+  for (let i = 0; i < 30; i++) [lo, hi] = clear((lo + hi) / 2) ? [lo, (lo + hi) / 2] : [(lo + hi) / 2, hi];
+  return Math.min(most, hi + spare);
 }
 
 /**
@@ -334,6 +411,8 @@ interface Points {
   /** Which way (±z) blade a's toe swings open. */
   aOpen: 1 | -1;
   bladeLen: number;
+  /** How far its blades' toes swing. */
+  throwBy: number;
   /** 0 = set for the straight route, 1 = for the diverging one. */
   k: number;
   /** (?debug=red-rail) Each route's red rails along the blades, shown once the points are set for it. */
@@ -369,6 +448,14 @@ export function onSwitchChange(f: () => void): void {
 /** How each switch has been set by hand (null: left at rest), to carry over a hot reload. */
 export function switchPicks(): Partial<Record<SwitchId, number | null>> {
   return Object.fromEntries(layoutSwitches.map((sw) => [sw.id, sw.picked]));
+}
+/** (dev: ?points=) Each switch's route as a digit, in the layout's order: "010", the second thrown. */
+export function pointsParam(): string {
+  return layoutSwitches.map((sw) => switchRoute(sw.id)).join('');
+}
+/** (dev: ?points=) Sets the switches to the routes such a string gives, at once; any it leaves out, or not 0 or 1, as they rest. */
+export function applyPointsParam(s: string): void {
+  restoreSwitchPicks(Object.fromEntries(layoutSwitches.map((sw, i) => [sw.id, s[i] === '1' ? 1 : s[i] === '0' ? 0 : null])));
 }
 /** Sets the switches as saved, at once (their blades already across). */
 export function restoreSwitchPicks(picks: Partial<Record<SwitchId, number | null>>): void {
@@ -462,8 +549,23 @@ function buildSwitch(a: JunctionRail, b: JunctionRail, toeX: number, back: 1 | -
   });
   const [pa, pb] = [path(a, toeX), path(b, toeB)];
   // (each blade lies against the other route's rail on its side: the other blade rail's partner)
-  const [oa, ob] = [bladeOutline(a, b.partner!, pa), bladeOutline(b, a.partner!, pb)];
-  const [ba, bb] = [makeBlade(pa, oa, [0, a.flange], railMat), makeBlade(pb, ob, [0, b.flange], railMat)];
+  // (grass track: tongues cut to open no more than TRAM_THROW, moving only as far as the flanges need past them: see leastThrow)
+  // (cut for a little less, the spare the throw is given beyond the least that clears)
+  const spare = 0.005;
+  const opens = grassTrack() ? TRAM_THROW - spare : undefined;
+  const [oa, ob] = [bladeOutline(a, b.partner!, pa, opens), bladeOutline(b, a.partner!, pb, opens)];
+  const throwBy = opens ? Math.max(leastThrow(pa, oa, [0, a.flange], b.partner!, spare, TRAM_THROW), leastThrow(pb, ob, [0, b.flange], a.partner!, spare, TRAM_THROW)) : RAIL_THROW;
+  // (how far each blade swings open, from nothing at its heel to the throw at its toe: along its own
+  // rail and the stock rail it lies against, whose guards the junction sets back to clear it)
+  for (const [rs, p] of [[[a, b.partner!], pa], [[b, a.partner!], pb]] as const) {
+    const [heel, toe] = [p[0][0], p[p.length - 1][0]];
+    const [lo, hi] = [Math.min(heel, toe), Math.max(heel, toe)];
+    for (const r of rs) {
+      const before = r.swing;
+      r.swing = (x) => Math.max(before?.(x) ?? 0, x < lo || x > hi ? 0 : (throwBy * Math.abs(x - heel)) / (hi - lo));
+    }
+  }
+  const [ba, bb] = [makeBlade(pa, oa, [0, a.flange], railMat, throwBy), makeBlade(pb, ob, [0, b.flange], railMat, throwBy)];
   g.add(ba.pivot, bb.pivot);
   const steel = mat(0x4d5656, { metalness: 0.5, roughness: 0.5 });
   // The stretcher gear, parallel to the timbers (turned by gearYaw): the bar across between the
@@ -473,22 +575,28 @@ function buildSwitch(a: JunctionRail, b: JunctionRail, toeX: number, back: 1 | -
   const gear = new THREE.Group();
   gear.position.set(barX, 0, (a.z(barX) + b.z(barX)) / 2);
   gear.rotation.y = gearYaw;
-  const rodLen = motorReach - half - MOTOR_D / 2 + 0.05; // (from the rail to just inside the motor)
-  const bar = box(0.123, 0.082, 2 * half, steel, 0, 0.267, 0);
+  // (the blades, moving across together, stand their throw closer than their rails: the bar between them)
+  const barHalf = half - throwBy / 2;
+  const rodLen = motorReach - barHalf - MOTOR_D / 2 + 0.05; // (from the bar's end to just inside the motor)
+  const bar = box(0.123, 0.082, 2 * barHalf, steel, 0, 0.267, 0);
   const rod = box(0.103, 0.082, rodLen, steel, 0, 0.267, 0);
   const motor = box(1.025, 0.615, MOTOR_D, mat(0x7f8c8d), 0, 0.308, motorSide * motorReach);
   gear.add(bar, rod, motor);
   g.add(gear);
-  // (each route's red from its own toe)
+  // (each route's red: on each rail from where that rail's blade, or the blade lying against it,
+  // starts; a's rail and b's partner (a's stock rail) from a's toe, b's and a's partner from b's)
   const span = (toe: number) => [Math.min(toe, toe + back * bladeLen), Math.max(toe, toe + back * bladeLen)] as const;
-  const red = DEBUG.has('red-rail') ? ([redRoute(a, ...span(toeX)), redRoute(b, ...span(toeB))] as [THREE.Object3D, THREE.Object3D]) : null;
+  // (the diverging route's rails run on at their toes onto a's partner and a: ending square to those)
+  const red = DEBUG.has('red-rail') ? ([redRoute(a, ...span(toeX), ...span(toeB)), redRoute(b, ...span(toeB), ...span(toeX), [{ x: toeB, z: a.partner!.z }, { x: toeX, z: a.z }])] as [THREE.Object3D, THREE.Object3D]) : null;
   if (red) g.add(...red);
-  return { group: g, motor, points: { a: ba, b: bb, bar, rod, rodAt: motorSide * (half + rodLen / 2), aOpen: a.flange, bladeLen, k: 0, red }, sweep: [...bladeSweep(pa, oa, ba.openYaw), ...bladeSweep(pb, ob, bb.openYaw)] };
+  return { group: g, motor, points: { a: ba, b: bb, bar, rod, rodAt: motorSide * (barHalf + rodLen / 2), aOpen: a.flange, bladeLen, throwBy, k: 0, red }, sweep: [...bladeSweep(pa, oa, ba.openYaw), ...bladeSweep(pb, ob, bb.openYaw)] };
 }
 
 /** (?debug=red-rail) The red flange space along the route of rail r and its partner, from x0 to x1 (see buildRedRails). */
-function redRoute(r: JunctionRail, x0: number, x1: number): THREE.Mesh {
-  const parts = [r, r.partner!].map((q) => redStrip(q.z, x0, x1, q.flange * (RAIL_W / 2 + FLANGEWAY / 2)));
+function redRoute(r: JunctionRail, x0: number, x1: number, p0 = x0, p1 = x1, joins: [{ x: number; z: (x: number) => number }, { x: number; z: (x: number) => number }] | null = null): THREE.Mesh {
+  // (the rail from x0 to x1, its partner from p0 to p1; each ending square to the rail it runs on onto, if given)
+  const strip = (q: JunctionRail, a: number, b: number, join?: { x: number; z: (x: number) => number }) => redStrip(q.z, a, b, q.flange * (RAIL_W / 2 + FLANGEWAY / 2), join);
+  const parts = [strip(r, x0, x1, joins?.[0]), strip(r.partner!, p0, p1, joins?.[1])];
   const m = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshBasicMaterial({ color: 0xff0000 }));
   parts.forEach((p) => p.dispose());
   return m;
@@ -498,17 +606,20 @@ function redRoute(r: JunctionRail, x0: number, x1: number): THREE.Mesh {
  * (?debug=red-rail) A red bar along the line z(x) set off by o along its normal, from x0 to x1: one
  * strip, each section square to the line, so it neither cracks round a curve nor ends askew.
  */
-function redStrip(z: (x: number) => number, x0: number, x1: number, o: number): THREE.BufferGeometry {
+function redStrip(z: (x: number) => number, x0: number, x1: number, o: number, join?: { x: number; z: (x: number) => number }): THREE.BufferGeometry {
   const n = Math.max(1, Math.ceil((x1 - x0) / 0.25));
   const pos: number[] = [];
   for (let i = 0; i <= n; i++) {
     const x = x0 + ((x1 - x0) * i) / n;
-    const k = (z(x + 1e-4) - z(x - 1e-4)) / 2e-4;
+    // (at the end where it runs on onto another rail, `join`: its section square to that rail, as
+    // that rail's own red starts there, so the two meet without a step)
+    const zz = join && Math.abs(x - join.x) < 1e-9 ? join.z : z;
+    const k = (zz(x + 1e-4) - zz(x - 1e-4)) / 2e-4;
     const l = Math.hypot(1, k);
     const [nx, nz] = [-k / l, 1 / l];
     for (const side of [-1, 1]) {
       const w = o + (side * FLANGEWAY) / 2;
-      for (const y of [RED_BOTTOM, RED_BOTTOM + RED_H]) pos.push(x + nx * w, y, z(x) + nz * w);
+      for (const y of [RED_BOTTOM, RED_BOTTOM + RED_H]) pos.push(x + nx * w, y, zz(x) + nz * w);
     }
   }
   // (four corners per section: inner bottom, inner top, outer bottom, outer top)
@@ -583,13 +694,18 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   // (straight stations: the double crossover on the straight ahead of the toes, the tracks on past it)
   const sc = outer?.scissors?.length ?? 0;
   const Rd = outer?.scissors?.radius ?? R;
-  const bx = bladeLength(Rd);
+  const bx = scissorsBladeLength(Rd);
   /** (the double crossover) x level with d round the loop, on a rail o out from the train's track. */
   const ringX = (d: number, o: number) => loopPoint(d, o).x;
   const xEnd1 = mirror ? Math.max(xEnd, -crossingX(R) + margin) : sc ? ringX(sc, consist.halfGauge) + xEnd : xEnd;
   const xEnd2 = mirror ? mirror.ring[1] + xEnd : sc ? ringX(sc, R2 - R + consist.halfGauge) + xEnd : xEnd;
-  /** The scissors' blades on a ring's rail o out from the train's track, facing the other track: at its toes, and where the diagonals join. */
-  const scBlades = (o: number): [number, number][] => (sc ? [[0, ringX(bx, o)], [ringX(sc - bx, o), ringX(sc, o)]] : []);
+  /**
+   * The scissors' blades on a ring's rail o out from the train's track, facing the other track: at
+   * its toes, and where the diagonals join. Each bx along x from its toe, as buildSwitch lays the
+   * blade (not bx round the curve, which reaches less far along x: the fixed rail would start short of
+   * the blade's heel, and its end show beside it).
+   */
+  const scBlades = (o: number): [number, number][] => (sc ? [[0, bx], [ringX(sc, o) - bx, ringX(sc, o)]] : []);
   const Rc = CROSSOVER_RADIUS;
   const bc = bladeLength(Rc);
 
@@ -618,9 +734,8 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
     const [near, far] = [reach(prefer), reach(-prefer)];
     return far < near ? buildSwitch(a, b, toeX, back, -prefer as 1 | -1, len, railMat, far, toeB, yaw) : buildSwitch(a, b, toeX, back, prefer, len, railMat, near, toeB, yaw);
   };
-  const onRing = onRingOf;
-  /** The links' rail pairs and the x between their switches' blades (for the red rails). */
-  const linkReds: [JunctionRail, JunctionRail, number, number][] = [];
+  /** The links' rail pairs, the x between their switches' blades (for the red rails), and where the second rail's red ends if not level with the first's (round a curve their blades are apart). */
+  const linkReds: [JunctionRail, JunctionRail, number, number, number?][] = [];
   const b1 = bladeLength(R);
   // (with the mirror, the lead-in's rails carry on past the toe as its rails: straight, then curving)
   const lead = (o: number) => (mirror ? (x: number) => (x < mirror.to ? -R + o : circle(mirror.centre, slip2!.centre[1], slip2!.radius - o, true)(x)) : line(-R + o));
@@ -638,8 +753,8 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
     const b2 = bladeLength(R2);
     const A2 = add(line(-R2 + hg), xw, 0, -1, [[-b2, 0], ...(crossover ? [[crossover.to - bc, crossover.to] as [number, number]] : [])]);
     const S2 = add(line(-R2 - hg), xw, 0, 1);
-    const O2 = add(ring(R2 + hg), xr2, xEnd2, 1, [[-b2, 0], ...(slip ? [[onRing(slip.to)[1] - bsFar, onRing(slip.to)[1]] as [number, number]] : [])]);
-    const I2 = add(ring(R2 - hg), xr2, xEnd2, -1, slip2 ? [[onRing(slip2.from)[0], onRing(slip2.from)[0] + slip2.blades[0]], [mirror!.ring[0] - slip2.blades[0], mirror!.ring[0]]] : scBlades(R2 - R - hg));
+    const O2 = add(ring(R2 + hg), xr2, xEnd2, 1, [[-b2, 0], ...(slip ? [[onRingOf(slip.to)[1] - bsFar, onRingOf(slip.to)[1]] as [number, number]] : [])]);
+    const I2 = add(ring(R2 - hg), xr2, xEnd2, -1, slip2 ? [[onRingOf(slip2.from)[0], onRingOf(slip2.from)[0] + slip2.blades[0]], [mirror!.ring[0] - slip2.blades[0], mirror!.ring[0]]] : scBlades(R2 - R - hg));
     pair(A2, S2);
     pair(O2, I2);
     switches.push({ ...buildSwitch(A2, O2, 0, -1, -1, b2, railMat), rest: mainRest(2), id: 'main2' });
@@ -659,13 +774,21 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
         return { z: l.z, x0: l.x(0), x1: l.x(sc), at: l.x };
       };
       const [ap, am, bm, bp] = [diagonal(-hg, false), diagonal(hg, false), diagonal(hg, true), diagonal(-hg, true)];
-      const Ap = add(ap.z, ap.x0, ap.x1, -1, [[ap.x0, ap.at(bx)]]);
-      const Am = add(am.z, am.x0, am.x1, 1, [[am.at(sc - bx), am.x1]]);
-      const Bm = add(bm.z, bm.x0, bm.x1, 1, [[bm.x0, bm.at(bx)]]);
-      const Bp = add(bp.z, bp.x0, bp.x1, -1, [[bp.at(sc - bx), bp.x1]]);
+      // (each blade bx along x from its toe, as on the rings: see scBlades)
+      const Ap = add(ap.z, ap.x0, ap.x1, -1, [[ap.x0, ap.x0 + bx]]);
+      const Am = add(am.z, am.x0, am.x1, 1, [[am.x1 - bx, am.x1]]);
+      const Bm = add(bm.z, bm.x0, bm.x1, 1, [[bm.x0, bm.x0 + bx]]);
+      const Bp = add(bp.z, bp.x0, bp.x1, -1, [[bp.x1 - bx, bp.x1]]);
+      // (each fixed end, where its rail runs on onto a ring's at a slight angle, cut along that
+      // ring's rail: each cut square to its own line, the two would leave a sliver of a notch)
+      Ap.joins = [null, I2];
+      Am.joins = [O1, null];
+      Bm.joins = [null, O1];
+      Bp.joins = [I2, null];
       pair(Ap, Am);
       pair(Bm, Bp);
-      linkReds.push([Ap, Am, ringX(bx, s / 2), ringX(sc - bx, s / 2)], [Bm, Bp, ringX(bx, s / 2), ringX(sc - bx, s / 2)]);
+      // (each diagonal's red between its two switches' blades: bx along x from each toe, see below)
+      linkReds.push([Ap, Am, bx, ap.x1 - bx, am.x1 - bx], [Bm, Bp, bx, bm.x1 - bx, bp.x1 - bx]);
       // (the far ones turned with the track there, as its timbers are)
       switches.push({ ...switchAt(O1, Ap, 0, 1, bx, 1), rest: () => 0, mirror: true, id: 'mirror' });
       switches.push({ ...switchAt(I2, Am, ringX(sc, s - hg), -1, bx, -1, am.x1), rest: () => 0, mirror: true, id: 'mirrorRing' });
@@ -690,7 +813,7 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
       // other there: the lead-in's −z one and the slip's +z one, then the ring's −z one and the
       // slip's +z one again
       const { from, to, centre: [cx, cz], radius } = slip;
-      const [toP, toM] = onRing(to);
+      const [toP, toM] = onRingOf(to);
       const Sp = add(circle(cx, cz, radius + hg, false), from, toP, -1, [[from, from + bs], [toP - bsFar, toP]]);
       const Sm = add(circle(cx, cz, radius - hg, false), from, toM, 1);
       pair(Sp, Sm);
@@ -704,7 +827,7 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
       // facing each other there: the ring's +z one and the slip's −z one, then the lead-in's +z one
       // and the slip's −z one again
       const { from, to, centre: [cx, cz], radius, blades: [bA, bB] } = slip2;
-      const [frP, frM] = onRing(from);
+      const [frP, frM] = onRingOf(from);
       const Bm = add(circle(cx, cz, radius + hg, true), frM, to, 1, [[frM, frM + bA], [to - bB, to]]);
       const Bp = add(circle(cx, cz, radius - hg, true), frP, to, -1);
       pair(Bm, Bp);
@@ -719,7 +842,7 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   }
   // (?debug=red-rail) The links' own red rails, along their rails between their switches' blades
   if (DEBUG.has('red-rail') && linkReds.length) {
-    const parts = linkReds.flatMap(([a, b, x0, x1]) => [a, b].map((r) => redStrip(r.z, x0, x1, r.flange * (RAIL_W / 2 + FLANGEWAY / 2))));
+    const parts = linkReds.flatMap(([a, b, x0, x1, bx1 = x1]) => ([[a, x1], [b, bx1]] as const).map(([r, e]) => redStrip(r.z, x0, e, r.flange * (RAIL_W / 2 + FLANGEWAY / 2))));
     g.add(new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshBasicMaterial({ color: 0xff0000 })));
   }
   layoutSwitches = switches.map(({ group, points: p, rest, motor, id }) => {
@@ -734,15 +857,41 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   if (mirrorGang.length > 1) for (const sw of mirrorGang) sw.gang = mirrorGang;
   const xoGang = layoutSwitches.filter((_, i) => switches[i].xo);
   if (xoGang.length > 1) for (const sw of xoGang) sw.gang = xoGang;
-  const laid = layJunction(rails, switches.flatMap((s) => s.sweep));
+  const grass = grassTrack();
+  const laid = layJunction(rails, switches.flatMap((s) => s.sweep), grass);
   g.add(mesh(laid.rails, railMat), mesh(laid.guards, guardRailMat()), mesh(laid.plates, railMat));
-  // Elsewhere: the lead-ins up to the junction, and the rings round from it
-  if (xw > leadStart) for (const { z } of plain) g.add(box(xw - leadStart, RAIL_H, RAIL_W, railMat, (leadStart + xw) / 2, RAIL_Y, z));
+  if (laid.grooves) g.add(...grooveMeshes(laid.grooves));
+  // Elsewhere: the lead-ins up to the junction, and the rings round from it (grass track: each with a
+  // guard rail beside it, on its flange side, as the junction's: see GUARD_OFF)
+  const guardMat = guardRailMat();
+  const [gy0, gy1] = [RAIL_TOP - GUARD_DEPTH, RAIL_Y - RAIL_H / 2 + GUARD_H];
+  /** Towards a rail's track's middle (±1 across): the side its flanges and its guard are on. */
+  const inward = (rail: number, centres: number[]) => Math.sign(centres.reduce((c, q) => (Math.abs(q - rail) < Math.abs(c - rail) ? q : c)) - rail);
+  if (xw > leadStart)
+    for (const { z } of plain) {
+      g.add(box(xw - leadStart, RAIL_H, RAIL_W, railMat, (leadStart + xw) / 2, RAIL_Y, z));
+      if (grass) {
+        const side = inward(z, [-R, ...(outer ? [-outer.R2] : [])]);
+        g.add(box(xw - leadStart, gy1 - gy0, GUARD_W, guardMat, (leadStart + xw) / 2, (gy0 + gy1) / 2, z + side * GUARD_OFF));
+        g.add(...grooveMeshes(new THREE.BoxGeometry(xw - leadStart, GROOVE_Y - GROOVE_FLOOR, FLANGEWAY).translate((leadStart + xw) / 2, (GROOVE_Y + GROOVE_FLOOR) / 2, z + side * (RAIL_W / 2 + FLANGEWAY / 2))));
+      }
+    }
   // (round the loop: from where the junction's rails end past the toe, to where they start behind it)
   const dz = junctionShift(R);
   for (const { r, from, to } of rings) {
-    const [d0, d1] = [to > 0 && STRAIGHT_STATIONS ? to : R * Math.asin(to / r), loopLength() + R * Math.asin(from / r)];
-    for (const geo of loopSlabGeometry(d0, d1, r - R - RAIL_W / 2, r - R + RAIL_W / 2, RAIL_H, RAIL_Y - RAIL_H / 2)) g.add(mesh(geo.translate(0, 0, -dz), railMat));
+    // (each end run JOIN_OVERLAP into the junction's rail: its ends, cut from polygons rounded to
+    // 0.1 mm, don't quite meet these exact ones, and the crack shows the dark end faces)
+    const [d0, d1] = [(to > 0 && STRAIGHT_STATIONS ? to : R * Math.asin(to / r)) - JOIN_OVERLAP, loopLength() + R * Math.asin(from / r) + JOIN_OVERLAP];
+    // (no end faces: inside the junction's rails, their top edges would flicker through its top)
+    for (const geo of loopSlabGeometry(d0, d1, r - R - RAIL_W / 2, r - R + RAIL_W / 2, RAIL_H, RAIL_Y - RAIL_H / 2, false)) g.add(mesh(geo.translate(0, 0, -dz), railMat));
+    if (grass) {
+      const side = inward(r, [R, ...(outer ? [outer.R2] : [])]);
+      const o = r - R + side * GUARD_OFF;
+      for (const geo of loopSlabGeometry(d0, d1, o - GUARD_W / 2, o + GUARD_W / 2, gy1 - gy0, gy0, false)) g.add(mesh(geo.translate(0, 0, -dz), guardMat));
+      // (and the groove between, over the grass: see GROOVE_Y)
+      const og = r - R + side * (RAIL_W / 2 + FLANGEWAY / 2);
+      for (const geo of loopSlabGeometry(d0, d1, og - FLANGEWAY / 2, og + FLANGEWAY / 2, GROOVE_Y - GROOVE_FLOOR, GROOVE_FLOOR)) g.add(...grooveMeshes(geo.translate(0, 0, -dz)));
+    }
   }
   g.position.z = dz;
   g.traverse((c) => {
@@ -770,6 +919,11 @@ export interface Link {
   spans: [[number, number], [number, number]];
   /** The track each end is on: the train's lead-in, the outer one's, or either ring. */
   ends: [LinkEnd, LinkEnd];
+  /**
+   * (round a curve) The far end's blades on each of that track's rails (its inner, then its outer):
+   * level with the toe they're apart along x, so each rail's red breaks for its own.
+   */
+  farRails?: [[number, number], [number, number]];
 }
 
 /** (?debug=red-rail) The red bars' depth, and their bottom: from 5 mm below the rail top. */
@@ -807,13 +961,15 @@ export function buildRedRails(R: number, leadStart: number, outer: { R2: number;
    * stations) a straight ahead.
    */
   const rc = loopShape().corner;
-  const ring = (r: number, x0: number, x1: number) =>
+  /** (only the inner rail, side 0, or the outer, side 1, if given) */
+  const ring = (r: number, x0: number, x1: number, side?: 0 | 1) =>
     new THREE.Mesh(
-      mergeGeometries([-d, d].flatMap((o) => {
+      mergeGeometries((side === undefined ? [-d, d] : [side ? d : -d]).flatMap((o) => {
         const rr = rc + r - R + Math.sign(o) * consist.halfGauge;
         const at = (x: number) => mod(x > 0 && STRAIGHT_STATIONS ? x : rc * Math.asin(x / rr), loopLength());
+        // (run on a little into the next red at each end, so no crack shows between them: see JOIN_OVERLAP)
         const d0 = at(x0);
-        return loopSlabGeometry(d0, at(x1) + (at(x1) <= d0 ? loopLength() : 0), r - R + o - W / 2, r - R + o + W / 2, H, bottom);
+        return loopSlabGeometry(d0 - JOIN_OVERLAP, at(x1) + (at(x1) <= d0 ? loopLength() : 0) + JOIN_OVERLAP, r - R + o - W / 2, r - R + o + W / 2, H, bottom);
       }))!,
       material,
     );
@@ -822,24 +978,25 @@ export function buildRedRails(R: number, leadStart: number, outer: { R2: number;
   const links = outer?.links ?? [];
   /** The links' blades on a track, as x spans in order along it (round a ring from its points: x > 0 first). */
   const order = ([u]: number[]) => (u < 0 ? TAU * R : 0) + u;
-  const gaps = (track: LinkEnd) => links.flatMap((l) => l.ends.flatMap((e, i) => (e !== track ? [] : [l.spans[i]]))).sort((u, v) => order(u) - order(v));
+  const gaps = (track: LinkEnd, side?: 0 | 1) => links.flatMap((l) => l.ends.flatMap((e, i) => (e !== track ? [] : [i === 1 && side !== undefined && l.farRails ? l.farRails[side] : l.spans[i]]))).sort((u, v) => order(u) - order(v));
   /** The pieces from x0 to x1 between the gaps, each added as piece(from, to). */
   const between = (spans: number[][], x0: number, x1: number, piece: (a: number, b: number) => THREE.Object3D) => {
     let at = x0;
     for (const [u, v] of spans) {
-      g.add(piece(at, u));
+      // (none where a gap starts right where the last ended: round a ring that would be all the way round)
+      if (u - at > 1e-6) g.add(piece(at, u));
       at = v;
     }
     g.add(piece(at, x1));
   };
-  // (from the far end of any blades on its far side from the points)
-  g.add(ring(R, gaps('ring1')[0]?.[1] ?? 0, -bladeLength(R)));
+  // (round the ring from the points, broken at every link's blades on it: each rail at its own)
+  for (const side of [0, 1] as const) between(gaps('ring1', side), 0, -bladeLength(R), (a, b) => ring(R, a, b, side));
   between(gaps('lead1'), leadStart, -bladeLength(R), (a, b) => line(-R, a, b));
   g.add(arc(leadStart, 0, R, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2));
   if (outer) {
     const { R2 } = outer;
     // (round the ring from the points, so the gaps short of it come in order along it)
-    between(gaps('ring2'), 0, -bladeLength(R2), (a, b) => ring(R2, a, b));
+    for (const side of [0, 1] as const) between(gaps('ring2', side), 0, -bladeLength(R2), (a, b) => ring(R2, a, b, side));
     between(gaps('lead2'), leadStart, -bladeLength(R2), (a, b) => line(-R2, a, b));
     g.add(arc(leadStart, 0, R2, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2));
   }
@@ -863,7 +1020,7 @@ function setPoints(p: Points, k: number): void {
   a.pivot.rotation.y = a.closedYaw + k * a.openYaw;
   b.pivot.rotation.y = b.closedYaw + (1 - k) * b.openYaw;
   // The bar shifts across with the blades (by their throw at the bar's position)
-  const shift = BLADE_THROW * ((p.bladeLen - BAR_FROM_TOE) / p.bladeLen) * (k - 0.5) * p.aOpen;
+  const shift = p.throwBy * ((p.bladeLen - BAR_FROM_TOE) / p.bladeLen) * (k - 0.5) * p.aOpen;
   bar.position.z = shift;
   rod.position.z = shift + p.rodAt;
 }
@@ -933,42 +1090,57 @@ function darkenInTunnel(geo: THREE.BufferGeometry, x0: number, R: number): THREE
  */
 export function buildTunnelTrack(R: number, x0: number, bed: [number, number] | null): THREE.Group {
   const g = new THREE.Group();
+  const grass = grassTrack();
   if (bed) {
     // World angles −π/2 − TUNNEL_BEND..−π/2 about (x0, 0); RingGeometry's θ maps to world −θ once laid flat.
+    // (grass track: a road surface instead, just under the rails' tops)
     const ballastGeo = new THREE.RingGeometry(bed[0], bed[1], Math.ceil((TUNNEL_BEND * bed[1]) / 0.513), 4, Math.PI / 2, TUNNEL_BEND) // (fine enough for the fade)
       .rotateX(-Math.PI / 2)
-      .translate(x0, 0.062, 0);
+      .translate(x0, grass ? ROAD_Y : LEAD_BED_TOP, 0);
     const ballast = new THREE.Mesh(
       darkenInTunnel(ballastGeo, x0, R),
-      tunnelFog(mat(0x9a8f80, { roughness: 1, vertexColors: true })),
+      tunnelFog(mat(grass ? 0xd8d2c4 : 0x9a8f80, { roughness: 1, vertexColors: true })),
     );
-    ballast.visible = !DEBUG.has('no-ballast');
+    ballast.visible = grass || !DEBUG.has('no-ballast');
     g.add(ballast);
   }
 
   const count = Math.floor((TUNNEL_BEND * R) / SLEEPER_PITCH);
-  const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(SLEEPER_W, 0.205, consist.sleeperLen), tunnelFog(mat(0x6b4a2f)), count);
+  const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(SLEEPER_W, SLEEPER.h, consist.sleeperLen), tunnelFog(mat(0x6b4a2f)), count);
   const dummy = new THREE.Object3D();
   const shade = new THREE.Color();
   for (let k = 0; k < count; k++) {
     const phi = -Math.PI / 2 - ((k + 0.5) * SLEEPER_PITCH) / R;
     const x = x0 + R * Math.cos(phi);
     const z = R * Math.sin(phi);
-    dummy.position.set(x, 0.144, z);
+    dummy.position.set(x, SLEEPER.top - SLEEPER.h / 2, z);
     dummy.rotation.set(0, tangentYaw(phi), 0);
     dummy.updateMatrix();
     sleepers.setMatrixAt(k, dummy.matrix);
     const l = tunnelLight(x, z, x0, R);
     sleepers.setColorAt(k, shade.setRGB(l, l, l));
   }
-  g.add(sleepers);
+  if (!grass) g.add(sleepers);
 
   // The same steel as outside (unlit grey would show the dark rail sides light), faded with depth
   const railMat = tunnelFog(polishedTops(plainRailMat()));
   railMat.vertexColors = true;
-  for (const r of [R - consist.halfGauge, R + consist.halfGauge]) {
+  for (const [r, inward] of [[R - consist.halfGauge, 1], [R + consist.halfGauge, -1]] as const) {
     const rail = railArc(r, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2).translate(x0, 0, 0);
     g.add(mesh(darkenInTunnel(rail, x0, R), railMat));
+    // (grass track: its guard rail too, on its flange side)
+    if (grass) {
+      const [y0, y1] = [RAIL_TOP - GUARD_DEPTH, RAIL_Y - RAIL_H / 2 + GUARD_H];
+      const rg = r + inward * GUARD_OFF;
+      const guard = arcSlabGeometry(rg - GUARD_W / 2, rg + GUARD_W / 2, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2, y1 - y0, y0).translate(x0, 0, 0);
+      const guardMat = tunnelFog(guardRailMat());
+      guardMat.vertexColors = true;
+      g.add(mesh(darkenInTunnel(guard, x0, R), guardMat));
+      // (its groove: on the road surface in here, see buildTunnelTrack's bed)
+      const rf = r + inward * (RAIL_W / 2 + FLANGEWAY / 2);
+      const top = ROAD_Y + 0.0005;
+      g.add(...grooveMeshes(arcSlabGeometry(rf - FLANGEWAY / 2, rf + FLANGEWAY / 2, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2, top - GROOVE_FLOOR, GROOVE_FLOOR).translate(x0, 0, 0)));
+    }
   }
   // The fade alone darkens them: the hill's shadow would fall across in a hard edge
   g.traverse((o) => (o.receiveShadow = false));
@@ -1252,7 +1424,7 @@ function rampedRail(pts: [number, number][], rail: { top: number; h: number; w: 
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setIndex(idx);
   // Insulators along its full height, each moved to where a sleeper crosses under it
-  const sleeperTop = 0.144 + 0.205 / 2;
+  const sleeperTop = SLEEPER.top;
   const dummy = new THREE.Object3D();
   const [s0, s1] = [ends[0] ? ramp + 0.3 : 0.3, total - (ends[1] ? ramp + 0.3 : 0.3)];
   const n = Math.max(1, Math.ceil((s1 - s0) / (INSULATOR_PITCH - SLEEPER_PITCH)));
@@ -1412,6 +1584,8 @@ const LINK_SAG = 0.3;
 const SYSTEM_HEIGHT = 1.4;
 /** Masts stand this far from the track centre. */
 const MAST_OFFSET = 3.0;
+/** A tram's mast arm (see tramMast): how far above the contact wire, and how far out past the furthest wire it reaches. */
+const TRAM_ARM = { above: 0.6, beyond: 0.3 };
 
 /**
  * Longest span on a curve of radius R: the wire runs straight between supports,
@@ -1448,8 +1622,9 @@ export function buildCatenary(
 
   /** Wires, built once every support is known (a portal adds supports to the wires under it). */
   const wires: [THREE.Vector3[], boolean, boolean][] = [];
-  /** Wire spans through support points: contact wire, plus supporting wire and droppers if `full`. */
+  /** Wire spans through support points: contact wire, plus supporting wire and droppers if `full` (a tram's: the contact wire alone, as on most tramways). */
   const buildWire = (pts: THREE.Vector3[], full: boolean, closed: boolean) => {
+    full &&= !tramStops();
     const n = closed ? pts.length : pts.length - 1;
     for (let i = 0; i < n; i++) {
       const a = pts[i];
@@ -1473,10 +1648,21 @@ export function buildCatenary(
   const post = (x: number, z: number, tx: number, tz: number) =>
     parts.push({ geo: new THREE.BoxGeometry(0.22, top, 0.22).rotateY(Math.atan2(tx - x, tz - z)).translate(x, top / 2, z), m: steel });
   /** Masts, built once the portals are known (one standing in a portal's way gives way to it). */
-  const masts: [number, number, THREE.Vector3][] = [];
-  const mast = (mx: number, mz: number, w: THREE.Vector3) => masts.push([mx, mz, w]);
-  /** A mast at (mx, mz) with a cantilever reaching over to the wire point w. */
-  const buildMast = (mx: number, mz: number, w: THREE.Vector3) => {
+  const masts: [number, number, THREE.Vector3[]][] = [];
+  /** A mast at (mx, mz) carrying the wire point w; returns it, for a tram's to carry the other track's too. */
+  const mast = (mx: number, mz: number, w: THREE.Vector3) => {
+    const m: (typeof masts)[number] = [mx, mz, [w]];
+    masts.push(m);
+    return m;
+  };
+  /**
+   * A mast at (mx, mz) carrying the wire points ws: a railway's with a cantilever over to its one;
+   * a tram's a pole with an arm reaching out over them all, each wire hung from it, and a stay.
+   */
+  const buildMast = (mx: number, mz: number, ws: THREE.Vector3[]) => {
+    const far = ws.reduce((f, w) => (Math.hypot(w.x - mx, w.z - mz) > Math.hypot(f.x - mx, f.z - mz) ? w : f));
+    if (tramStops()) return tramMast(mx, mz, ws, far);
+    const w = far;
     post(mx, mz, w.x, w.z);
     // Cantilever: an arm at the supporting wire's height, a registration arm to the
     // contact wire, and a brace
@@ -1490,11 +1676,28 @@ export function buildCatenary(
     rod(v(mx, CONTACT_WIRE_Y + 0.25, mz), v(w.x, CONTACT_WIRE_Y + 0.02, w.z), 0.03, steel);
     rod(v(mx, CONTACT_WIRE_Y + 0.25, mz), v(mx + ux * len * 0.6, messY, mz + uz * len * 0.6), 0.03, steel);
   };
+  /** (a tram's: see buildMast) Its arm TRAM_ARM.above the contact wire, out past the furthest wire point `far`. */
+  const tramMast = (mx: number, mz: number, ws: THREE.Vector3[], far: THREE.Vector3) => {
+    post(mx, mz, far.x, far.z);
+    const [dx, dz] = [far.x - mx, far.z - mz];
+    const len = Math.hypot(dx, dz);
+    const [ux, uz] = [dx / len, dz / len];
+    const armY = CONTACT_WIRE_Y + TRAM_ARM.above;
+    const reach = len + TRAM_ARM.beyond;
+    rod(v(mx, armY, mz), v(mx + ux * reach, armY, mz + uz * reach), 0.04, steel);
+    // (the stay: from the pole's top to most of the way out)
+    rod(v(mx, top - 0.1, mz), v(mx + ux * reach * 0.8, armY, mz + uz * reach * 0.8), 0.012, wireMat);
+    // (each wire hung from the arm, level with it along the arm)
+    for (const w of ws) {
+      const t = (w.x - mx) * ux + (w.z - mz) * uz;
+      rod(v(w.x, CONTACT_WIRE_Y, w.z), v(mx + ux * t, armY, mz + uz * t), 0.015, steel);
+    }
+  };
 
   // Where masts may not stand
   const nearLeadIn = (x: number, z: number) => Math.abs(z + R) < MAST_OFFSET - 0.4 && x > terrain.portalX - 2 && x < 3;
   const nearRing = (x: number, z: number) => Math.abs(loopNearest(x, z).o) < MAST_OFFSET - 0.4;
-  const onHill = (x: number, z: number) => terrain.height(x, z) > 0.3;
+  const onHill = (x: number, z: number) => terrain.height(x, z) - GROUND_Y > 0.3; // (above the flat ground)
   /** How far from d to d0 round the loop, either way. */
   const apart = (d: number, d0: number) => Math.abs(mod(d - d0 + loopLength() / 2, loopLength()) - loopLength() / 2);
   /** Whether level with d, a track o out from the train's has a platform beside it (a station's length along that track: less along the train's, round a curve further out). */
@@ -1543,7 +1746,10 @@ export function buildCatenary(
    * the lead-in; with two, each track's stand on its own outer side (`side`: +1 outside the
    * ring and towards −z of the lead-in, −1 the other way), on the platforms at stations.
    */
-  const trackWire = (r: number, side: 1 | -1 | null) => {
+  /** (a tram's two tracks) Each support of the train's track: where along (d round the loop, or x on the lead-in) and its mast, if not a portal's; the outer track's wire hangs from the same. */
+  type Supports = { ring: { d: number; out: number; mast: (typeof masts)[number] | null }[]; lead: { x: number; mast: (typeof masts)[number] }[] };
+  const trackWire = (r: number, side: 1 | -1 | null, shared?: Supports): Supports => {
+    const used: Supports = { ring: [], lead: [] };
     // Round the loop (this track o out from the train's): round each corner as few supports as
     // the curve allows, the wire pulled outwards at each; along each straight long spans, an even
     // number, the wire zigzagging either side of the centre (outwards at the corners' supports)
@@ -1584,18 +1790,25 @@ export function buildCatenary(
       const q = loopPoint(d, o + out * wireStagger());
       return v(q.x, CONTACT_WIRE_Y, q.z);
     };
-    for (const { d: d0, out, nudge } of ringSupports) {
-      const d = [0, 1, -1, 2, -2, 3, -3].map((j) => clearOfStations(d0 + j * nudge)).find((d) => ringMast(d));
-      if (d !== undefined) {
+    if (shared)
+      shared.ring.forEach(({ d, out, mast: m }) => {
         ringPts.push(wireAt(d, out));
-        mast(...ringMast(d)!, ringPts[ringPts.length - 1]);
-        continue;
+        m?.[2].push(ringPts[ringPts.length - 1]);
+      });
+    else
+      for (const { d: d0, out, nudge } of ringSupports) {
+        const d = [0, 1, -1, 2, -2, 3, -3].map((j) => clearOfStations(d0 + j * nudge)).find((d) => ringMast(d));
+        if (d !== undefined) {
+          ringPts.push(wireAt(d, out));
+          used.ring.push({ d, out, mast: mast(...ringMast(d)!, ringPts[ringPts.length - 1]) });
+          continue;
+        }
+        const portal = ringPortal(clearOfStations(d0));
+        if (!portal) continue;
+        ringPts.push(wireAt(clearOfStations(d0), out));
+        used.ring.push({ d: clearOfStations(d0), out, mast: null });
+        portals.push(portal);
       }
-      const portal = ringPortal(clearOfStations(d0));
-      if (!portal) continue;
-      ringPts.push(wireAt(clearOfStations(d0), out));
-      portals.push(portal);
-    }
     wires.push([ringPts, true, true]);
     trackWires.push([ringPts, true]);
 
@@ -1613,15 +1826,22 @@ export function buildCatenary(
       const mz = -r - side * (platform ?? MAST_OFFSET);
       return clearOfTracks(x, mz) && !onHill(x, mz) ? mz : null;
     };
-    for (let k = 0; k < leadN; k++) {
-      // As on the ring, a support moves along to where its mast can stand
-      const x0 = leadFrom + (-leadFrom * k) / leadN;
-      const x = [0, 1, -1, 2, -2, 3, -3].map((j) => x0 + j * 0.1 * MAX_SPAN).find((x) => leadMast(x) !== null);
-      if (x === undefined) continue;
-      const w = v(x, CONTACT_WIRE_Y, -r + (k % 2 ? 1 : -1) * wireStagger());
-      leadPts.push(w);
-      mast(x, leadMast(x)!, w);
-    }
+    if (shared)
+      shared.lead.forEach(({ x, mast: m }, k) => {
+        const w = v(x, CONTACT_WIRE_Y, -r + (k % 2 ? 1 : -1) * wireStagger());
+        leadPts.push(w);
+        m[2].push(w);
+      });
+    else
+      for (let k = 0; k < leadN; k++) {
+        // As on the ring, a support moves along to where its mast can stand
+        const x0 = leadFrom + (-leadFrom * k) / leadN;
+        const x = [0, 1, -1, 2, -2, 3, -3].map((j) => x0 + j * 0.1 * MAX_SPAN).find((x) => leadMast(x) !== null);
+        if (x === undefined) continue;
+        const w = v(x, CONTACT_WIRE_Y, -r + (k % 2 ? 1 : -1) * wireStagger());
+        leadPts.push(w);
+        used.lead.push({ x, mast: mast(x, leadMast(x)!, w) });
+      }
     // The junction end is the ring's support there, so both wires meet on its arm
     leadPts.push(ringPts[0]);
     wires.push([leadPts, true, false]);
@@ -1643,6 +1863,7 @@ export function buildCatenary(
       rod(v(w.x - out.x, roofY, w.z - out.z), v(w.x + out.x, roofY, w.z + out.z), 0.04, steel);
       rod(v(w.x, CONTACT_WIRE_Y, w.z), v(w.x, roofY, w.z), 0.02, steel);
     }
+    return used;
   };
   /** Portals' posts, in plan. */
   const portals: [[number, number], [number, number]][] = [];
@@ -1651,8 +1872,9 @@ export function buildCatenary(
   /** Where wires are clamped together: the point, and the directions the wires leave it in. */
   const clamps: [THREE.Vector3, THREE.Vector3[]][] = [];
   if (two) {
-    trackWire(R, -1);
-    trackWire(R + two.s, 1);
+    // (a tram's: one mast for both, beside the train's track, its arm across both)
+    const supports = trackWire(R, -1);
+    trackWire(R + two.s, 1, tramStops() ? supports : undefined);
   } else trackWire(R, null);
 
   // Each link's wire (the crossover's or a slip's): straight between supports along it, each as
@@ -1824,18 +2046,23 @@ export function buildCatenary(
     // A mast by a post or under the beam goes, and its support slides along the track to under the
     // beam, which carries it
     for (let i = masts.length - 1; i >= 0; i--) {
-      const [mx, mz, w] = masts[i];
+      const [mx, mz, ws] = masts[i];
       const { t, off } = under(v(mx, 0, mz));
       const nearPost = Math.min(Math.hypot(mx - x0, mz - z0), Math.hypot(mx - x1, mz - z1)) < 3;
-      const spanned = under(w).t > 0 && under(w).t < 1; // (else nothing would take its place)
+      const spanned = ws.every((w) => under(w).t > 0 && under(w).t < 1); // (else nothing would take its place)
       if (!spanned || (!nearPost && !(t > 0 && t < 1 && Math.abs(off) < 2))) continue;
-      const [pts, , closed] = wires.find(([pts]) => pts.includes(w))!;
-      const k = pts.indexOf(w);
-      const [prev, next] = [pts[closed ? (k + pts.length - 1) % pts.length : k - 1], pts[closed ? (k + 1) % pts.length : k + 1]];
-      if (!prev || !next) continue; // (a wire's end keeps its mast)
+      // (each wire it carries: the points either side, if it's not a wire's end, which keeps its mast)
+      const around = ws.map((w) => {
+        const [pts, , closed] = wires.find(([pts]) => pts.includes(w))!;
+        const k = pts.indexOf(w);
+        return [pts[closed ? (k + pts.length - 1) % pts.length : k - 1], pts[closed ? (k + 1) % pts.length : k + 1]];
+      });
+      if (around.some(([prev, next]) => !prev || !next)) continue;
       masts.splice(i, 1);
-      const d = next.clone().sub(prev);
-      w.addScaledVector(d, -under(w).off / ((d.x * bz - d.z * bx) / Math.sqrt(len2)));
+      ws.forEach((w, j) => {
+        const d = around[j][1].clone().sub(around[j][0]);
+        w.addScaledVector(d, -under(w).off / ((d.x * bz - d.z * bx) / Math.sqrt(len2)));
+      });
     }
     for (const [pts, , closed] of wires) {
       for (let i = pts.length - (closed ? 1 : 2); i >= 0; i--) {

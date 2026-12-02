@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mat, shared } from './util';
 
-export const renderer = new THREE.WebGLRenderer({ antialias: true });
+// (a stencil buffer: grass track's grooves are cut into the view with it, see track.ts)
+export const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
 /** Width kept clear at the window's right for the driving controls (the scene draws in the rest). */
 let reservedRight = 0;
 export const viewWidth = () => innerWidth - reservedRight;

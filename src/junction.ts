@@ -9,10 +9,10 @@ import { FLANGEWAY, RAIL_H, RAIL_TOP, RAIL_W, RAIL_Y } from './railway';
  */
 
 /** Guard rails (check and wing rails): half a rail's width, a flangeway from the rail they guard. */
-const GUARD_W = RAIL_W / 2;
-const GUARD_OFF = RAIL_W / 2 + FLANGEWAY + GUARD_W / 2;
+export const GUARD_W = RAIL_W / 2;
+export const GUARD_OFF = RAIL_W / 2 + FLANGEWAY + GUARD_W / 2;
 /** Their tops 0.5 mm below the running rails', so where the two meet the rail's bright top shows. */
-const GUARD_H = RAIL_H - 0.0005;
+export const GUARD_H = RAIL_H - 0.0005;
 /** How far along its rail a guard reaches past a break, and the gap below which two guards are one. */
 const GUARD_REACH = 1;
 /** How far in from a switch's toe a rail's flangeway starts, where the rail starts or ends lying on another. */
@@ -26,6 +26,8 @@ const BASE = RAIL_Y - RAIL_H / 2;
 const PLATE_TOP = RAIL_TOP - 0.1;
 /** How far a plate reaches under the rail beside it. */
 const PLATE_TUCK = 0.005;
+/** How far a guard set back for a swinging blade stands clear of it, open. */
+const SWING_CLEAR = 0.005;
 /** Polygon coordinates in tenths of a millimetre (the clipping works in integers). */
 const SCALE = 10000;
 /** Rails are sampled at multiples of this along x, so lines along the same rail share their points. */
@@ -43,6 +45,10 @@ export interface JunctionRail {
   partner: JunctionRail | null;
   /** Stretches (x) taken by switch blades: not laid as fixed rail, but the flanges still run along them. */
   blades: [number, number][];
+  /** The rail it runs on onto at x0 and at x1, if any: its end there cut square to that rail, so the two meet without a notch. */
+  joins?: [JunctionRail | null, JunctionRail | null];
+  /** How far a switch blade along it at x swings open, onto its flange side (none: 0). */
+  swing?: (x: number) => number;
 }
 
 /** The junction's solids, in plan: the cut running rails, the guard rails, and the plates under them. */
@@ -50,7 +56,12 @@ export interface Junction {
   rails: THREE.BufferGeometry;
   guards: THREE.BufferGeometry;
   plates: THREE.BufferGeometry;
+  /** (grass track) The flangeways' and the blades' room as dark grooves, over the grass, in plan. */
+  grooves: THREE.BufferGeometry | null;
 }
+/** (grass track) The grooves' opening, just over the grass (see setTrack), and their floor: as deep as the guard rails reach. */
+export const GROOVE_Y = RAIL_TOP - 0.009;
+export const GROOVE_FLOOR = RAIL_TOP - 0.045;
 
 const slope = (r: JunctionRail, x: number) => (r.z(x + 1e-4) - r.z(x - 1e-4)) / 2e-4;
 /** The unit normal to rail r at x, towards +z. */
@@ -76,12 +87,21 @@ const minus = (a: Paths64, b: Paths64): Paths64 => difference(copy(a), copy(b), 
 const meet = (a: Paths64, b: Paths64): Paths64 => intersect(copy(a), copy(b), FillRule.NonZero);
 const fromPath = (p: Path64): V[] => p.map(({ x, y }) => [x / SCALE, y / SCALE]);
 
-/** The band along rail r from xa to xb between offsets o0 and o1 from its centre, its ends square to the rail. */
-function band(r: JunctionRail, xa: number, xb: number, o0: number, o1: number): Path64 {
+/** The band along rail r from xa to xb between offsets o0 and o1 from its centre (each fixed, or by x), its ends square to the rail. */
+function band(r: JunctionRail, xa: number, xb: number, o0: number | ((x: number) => number), o1: number | ((x: number) => number)): Path64 {
   const xs = [xa];
-  for (let x = (Math.floor(xa / STEP) + 1) * STEP; x < xb - 1e-6; x += STEP) xs.push(x);
+  // (none within a quarter step of either end: a sliver there shades as a seam across the rail)
+  for (let x = (Math.floor(xa / STEP) + 1) * STEP; x < xb - STEP / 4; x += STEP) if (x > xa + STEP / 4) xs.push(x);
   xs.push(xb);
-  return toPath([...xs.map((x) => off(r, x, o0)), ...xs.reverse().map((x) => off(r, x, o1))]);
+  // (at an end where it runs on onto another rail: across along that rail's normal, through the same point)
+  const at = (x: number, by: number | ((x: number) => number)) => {
+    const o = typeof by === 'number' ? by : by(x);
+    const j = x === r.x0 ? r.joins?.[0] : x === r.x1 ? r.joins?.[1] : null;
+    if (!j) return off(r, x, o);
+    const [nx, nz] = normal(j, x);
+    return [x + nx * o, r.z(x) + nz * o] as V;
+  };
+  return toPath([...xs.map((x) => at(x, o0)), ...xs.reverse().map((x) => at(x, o1))]);
 }
 /** Offsets from rail r's centre, from a to b on its flange side, in order. */
 const flangeSide = (r: JunctionRail, a: number, b: number): [number, number] => (r.flange > 0 ? [a, b] : [-b, -a]);
@@ -178,11 +198,32 @@ function breaksOf(r: JunctionRail, fixed: Paths64, others: Paths64): { breaks: [
 }
 
 /**
+ * How far rail r's guard stands set back at x, to clear the blades swinging open along it (see
+ * JunctionRail.swing): by as much as they'd come within SWING_CLEAR of it, eased off either side at
+ * FLARE_ANGLE (sampled along x, a half step apart, between which it's linear).
+ */
+function setBackOf(r: JunctionRail): (x: number) => number {
+  if (!r.swing) return () => 0;
+  const h = STEP / 2;
+  const n = Math.max(1, Math.ceil((r.x1 - r.x0) / h));
+  const xs = Array.from({ length: n + 1 }, (_, i) => r.x0 + ((r.x1 - r.x0) * i) / n);
+  const s = xs.map((x) => Math.max(0, r.swing!(x) + SWING_CLEAR - FLANGEWAY));
+  const ease = ((r.x1 - r.x0) / n) * Math.tan(FLARE_ANGLE);
+  for (let i = 1; i <= n; i++) s[i] = Math.max(s[i], s[i - 1] - ease);
+  for (let i = n - 1; i >= 0; i--) s[i] = Math.max(s[i], s[i + 1] - ease);
+  return (x) => {
+    const t = THREE.MathUtils.clamp(((x - r.x0) / (r.x1 - r.x0)) * n, 0, n);
+    const i = Math.min(Math.floor(t), n - 1);
+    return s[i] + (s[i + 1] - s[i]) * (t - i);
+  };
+}
+
+/**
  * Lays a junction's rails (in world x, z), with `bladeAreas` the plan of everything the switch
  * blades sweep through (kept clear of guards and plates). Returns the geometry, standing on the
  * rails' base.
  */
-export function layJunction(rails: JunctionRail[], bladeAreas: V[][]): Junction {
+export function layJunction(rails: JunctionRail[], bladeAreas: V[][], everywhere = false): Junction {
   // Where a rail starts or ends lying on another (at a switch's toe) its flangeway starts a little
   // in: the other's carries on there, on the same side, and a square end would nick the other rail
   const liesOn = (r: JunctionRail, x: number) => rails.some((o) => o !== r && x >= o.x0 && x <= o.x1 && Math.abs(o.z(x) - r.z(x)) < 1e-3);
@@ -209,17 +250,32 @@ export function layJunction(rails: JunctionRail[], bladeAreas: V[][]): Junction 
       }
     }
   });
+  // (grooved rail all over, grass track's: a guard all along every rail, cut where flanges or blades need the room)
+  if (everywhere) for (const r of rails) guardRuns.get(r)!.push([r.x0, r.x1]);
   const allRails = union(...cut);
   const obstacles = union(flangeways, allRails, bladeAreas.map(toPath));
   const guards: Paths64[] = [];
   const plates: Paths64[] = [];
+  const setBackGrooves: Path64[] = [];
   for (const [r, runs] of guardRuns) {
     const clamped = runs.map(([a, b]): [number, number] => [Math.max(a, r.x0), Math.min(b, r.x1)]).filter(([a, b]) => b > a);
     const reachX = GUARD_JOIN / Math.hypot(1, slope(r, (r.x0 + r.x1) / 2));
+    // (set back from the rail where a blade along it swings open further than its flangeway, clear of it)
+    // (eased back beyond a blade's toe at the flared ends' angle, rather than stepping)
+    const back = setBackOf(r);
+    /** Between a and b out on its flange side, a set back (or not) and b set back. */
+    const setBack = (a: number, b: number, aToo: boolean): [(x: number) => number, (x: number) => number] => {
+      const [ea, eb] = [(x: number) => r.flange * (a + (aToo ? back(x) : 0)), (x: number) => r.flange * (b + back(x))];
+      return r.flange > 0 ? [ea, eb] : [eb, ea];
+    };
     for (const [g0, g1] of mergeIntervals(clamped, reachX)) {
-      guards.push([band(r, g0, g1, ...flangeSide(r, GUARD_OFF - GUARD_W / 2, GUARD_OFF + GUARD_W / 2))]);
-      plates.push([band(r, g0, g1, ...flangeSide(r, RAIL_W / 2 - PLATE_TUCK, GUARD_OFF + GUARD_W / 2))]);
+      guards.push([band(r, g0, g1, ...setBack(GUARD_OFF - GUARD_W / 2, GUARD_OFF + GUARD_W / 2, true))]);
+      // (its groove out to the guard where that's set back, so no ground shows between them)
+      if (r.swing) setBackGrooves.push(band(r, g0, g1, ...setBack(RAIL_W / 2, GUARD_OFF - GUARD_W / 2, false)));
+      plates.push([band(r, g0, g1, ...setBack(RAIL_W / 2 - PLATE_TUCK, GUARD_OFF + GUARD_W / 2, false))]);
       for (const [xe, outward] of [[g0, -1], [g1, 1]] as const) {
+        // (none where the guard carries on beyond the junction along the plain rail: see buildJunction)
+        if (everywhere && (xe === r.x0 || xe === r.x1)) continue;
         const f = flare(r, xe, outward, obstacles);
         if (f) {
           guards.push(f.guard);
@@ -235,6 +291,7 @@ export function layJunction(rails: JunctionRail[], bladeAreas: V[][]): Junction 
     rails: solid(cut, BASE, BASE + RAIL_H),
     guards: solid(guardSets, BASE, BASE + GUARD_H),
     plates: solid(plates.map((set) => minus(set, plateHoles)), BASE, PLATE_TOP),
+    grooves: everywhere ? solid([minus(union(flangeways, setBackGrooves, bladeAreas.map(toPath)), allRails)], GROOVE_FLOOR, GROOVE_Y) : null,
   };
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { box, flatOn, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
@@ -27,9 +28,17 @@ export interface NoseType {
   sides?: (f: NoseFrame, mid: THREE.Curve<THREE.Vector2>) => THREE.Curve<THREE.Vector2>;
   /** The roof's section (height over the arch's rise, u from −1 to 1; default a semicircle) and the plan's rounding back at u (default archRound). */
   roof?: (u: number) => number;
-  plan?: (u: number) => number;
+  plan?: (u: number, y: number) => number;
+  /** How deep the rounding in plan is at height y (default noseRound(): the same at every height); its flanks set back as far. */
+  planDepth?: (y: number) => number;
   /** Rounded in plan all the way back to where it meets the body (a semi-ellipse at each height): no flat flanks. */
   semiElliptic?: boolean;
+  /**
+   * The body's half-width at height y and s behind the nose's tip, if its sides curve in towards
+   * the top and bottom or narrow towards the nose: the nose's points across held to it (each
+   * height's at its edge, where it meets the flanks).
+   */
+  halfWidth?: (y: number, s: number) => number;
   /** Height of the profile's point at height y on the section at u, whose top is hu above the body's bottom (default scaled with the arch). */
   lift?: (f: NoseFrame, y: number, hu: number) => number;
   /** A coupled nose cut off on an upright plane just below height y, its outline carried straight down below the tip at tipY. */
@@ -194,7 +203,9 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
   const curveMid = cutSpec ? new StraightBelow(curve0, RAIL_TOP + cutSpec.tipY, xF) : curve0;
   const curve = nose.sides ? nose.sides(f, curveMid) : curveMid;
   // flankTopAt takes the highest crossing at x: an outline round a tip crosses some x twice
-  const flankPts = curve.getPoints(600).map((p) => new THREE.Vector2(p.x - dir * pr, p.y));
+  /** How far back the nose's flanks start at height y: its rounding in plan's depth there. */
+  const depthAt = (y: number) => nose.planDepth?.(y) ?? pr;
+  const flankPts = curve.getPoints(600).map((p) => new THREE.Vector2(p.x - dir * depthAt(p.y), p.y));
   const flankTopAt = (x: number) => {
     let top = -Infinity;
     for (let i = 1; i < flankPts.length; i++) {
@@ -208,10 +219,62 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
   // top corner doesn't stick out past the nose's set-back top
   const profile = new THREE.Shape();
   profile.moveTo(xR - dir * pr, bb);
-  for (const p of curve.getPoints(24)) profile.lineTo(p.x - dir * pr, p.y);
+  for (const p of curve.getPoints(nose.planDepth ? 96 : 24)) profile.lineTo(p.x - dir * depthAt(p.y), p.y);
   profile.closePath();
   const flankMat = nose.flank === undefined ? body : mat(nose.flank, { roughness: 0.5 });
-  if (!nose.semiElliptic) g.add(mesh(new THREE.ExtrudeGeometry(profile, { depth: W, bevelEnabled: false, steps: 1 }).translate(0, 0, -W / 2), flankMat));
+  /**
+   * The flanks held to the body's half-width hw(y, s) (s behind the tip): as grids, each side from
+   * the outline back to the body, the outline's face (front and top) and the bottom across; at the
+   * outline's own points (a ledge in it stays sharp).
+   */
+  const heldFlank = (hw: (y: number, s: number) => number): THREE.BufferGeometry => {
+    const path = curve as THREE.CurvePath<THREE.Vector2>;
+    const line = path.curves?.length ? [...path.curves.map((c) => (c as THREE.LineCurve).v1), (path.curves[path.curves.length - 1] as THREE.LineCurve).v2] : curve.getPoints(200);
+    const pts = line.map((p) => new THREE.Vector2(p.x - dir * depthAt(p.y), p.y));
+    const xBack = xR - dir * pr;
+    const zAt = (x: number, y: number, k: number) => k * hw(y, dir * (xF - x));
+    const pos: number[] = [];
+    const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, e: THREE.Vector3, facing: THREE.Vector3) => {
+      const flip = b.clone().sub(a).cross(c.clone().sub(a)).dot(facing) < 0;
+      for (const v of flip ? [a, c, b, a, e, c] : [a, b, c, a, c, e]) pos.push(v.x, v.y, v.z);
+    };
+    const V3 = (x: number, y: number, k: number) => new THREE.Vector3(x, y, zAt(x, y, k));
+    const [M, K] = [12, 24];
+    // (each side: rows up the outline, columns from it back to the body)
+    for (const k of [-1, 1]) {
+      const out = new THREE.Vector3(0, 0, k);
+      for (let i = 1; i < pts.length; i++)
+        for (let j = 0; j < M; j++) {
+          const xs = (p: THREE.Vector2, m: number) => p.x + ((xBack - p.x) * m) / M;
+          const [a, b] = [pts[i - 1], pts[i]];
+          quad(V3(xs(a, j), a.y, k), V3(xs(a, j + 1), a.y, k), V3(xs(b, j + 1), b.y, k), V3(xs(b, j), b.y, k), out);
+        }
+    }
+    // (the outline's face, across)
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]];
+      // (away from the flank's inside: forward and up)
+      const away = new THREE.Vector3(dir * Math.abs(b.y - a.y), Math.abs(b.x - a.x), 0);
+      if (!away.lengthSq()) continue;
+      for (let j = 0; j < K; j++) {
+        const [k0, k1] = [-1 + (2 * j) / K, -1 + (2 * (j + 1)) / K];
+        quad(V3(a.x, a.y, k0), V3(a.x, a.y, k1), V3(b.x, b.y, k1), V3(b.x, b.y, k0), away);
+      }
+    }
+    // (the bottom, across, from the outline's foot back to the body)
+    const f0 = pts[0];
+    for (let j = 0; j < M; j++)
+      for (let q = 0; q < K; q++) {
+        const xs = (m: number) => f0.x + ((xBack - f0.x) * m) / M;
+        const [k0, k1] = [-1 + (2 * q) / K, -1 + (2 * (q + 1)) / K];
+        quad(V3(xs(j), f0.y, k0), V3(xs(j + 1), f0.y, k0), V3(xs(j + 1), f0.y, k1), V3(xs(j), f0.y, k1), new THREE.Vector3(0, -1, 0));
+      }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    return geo;
+  };
+  if (!nose.semiElliptic) g.add(mesh(nose.halfWidth ? heldFlank(nose.halfWidth) : new THREE.ExtrudeGeometry(profile, { depth: W, bevelEnabled: false, steps: 1 }).translate(0, 0, -W / 2), flankMat));
   const flankStripe = (y0: number, y1: number, color: number) => {
     let poly = [new THREE.Vector2(xR - dir * pr, bb), ...curve.getPoints(48).map((p) => new THREE.Vector2(p.x - dir * pr, p.y))];
     const clip = (pts: THREE.Vector2[], keep: (p: THREE.Vector2) => boolean, y: number) => {
@@ -279,9 +342,10 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
     const p = curveMid.getPoint(t);
     const hu = H0 + rise * roof(u);
     // semi-elliptic: in plan, at each height, from where the nose meets the body round to its front
-    const x = p.x - dir * (nose.semiElliptic ? Math.max(0, (p.x - xR) * dir) : pr) * plan(u);
+    const x = p.x - dir * (nose.semiElliptic ? Math.max(0, (p.x - xR) * dir) : depthAt(p.y)) * plan(u, p.y);
     const yy = nose.lift ? nose.lift(f, p.y, hu) : bb + ((p.y - bb) * hu) / H0;
-    return new THREE.Vector3(x, yy, (u * W) / 2);
+    // (its half-width where it meets the flanks: its rounding in plan's depth there behind the profile)
+    return new THREE.Vector3(x, yy, u * (nose.halfWidth?.(yy, dir * (xF - p.x) + depthAt(p.y)) ?? W / 2));
   };
   const normal = (t: number, u: number) => {
     const e = 1e-3;
@@ -435,10 +499,53 @@ export function noseEmblem(c: NoseCtx, y: number, out: number, h: number, color?
   const t = tAtY(0, y);
   addEmblemAt(g, surf(t, 0).addScaledVector(normal(t, 0), out), normal(t, 0), h, undefined, color);
 }
-export function noseDbLogo(c: NoseCtx, y: number, out: number, h: number, maxW: number): void {
+export function noseDbLogo(c: NoseCtx, y: number, out: number, h: number, maxW: number, reversed = false, bent = false): void {
   const { g, surf, normal, tAtY } = c;
   const t = tAtY(0, y);
-  addDbLogo(g, surf(t, 0).addScaledVector(normal(t, 0), out), normal(t, 0), h, stock.emblem, maxW);
+  if (!bent) {
+    addDbLogo(g, surf(t, 0).addScaledVector(normal(t, 0), out), normal(t, 0), h, stock.emblem, maxW, reversed);
+    return;
+  }
+  // Bent round the nose: drawn flat facing +z, then each point carried round the surface as far
+  // as it lay across, at its own height, standing out along the surface's normal there
+  const flat = new THREE.Group();
+  addDbLogo(flat, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), h, stock.emblem, maxW, reversed);
+  flat.updateMatrixWorld(true);
+  // (u for a distance across from the middle at height yy, from the arc's length along the surface)
+  const N = 200;
+  const arcTable = (yy: number) => {
+    const s = [0];
+    for (let i = 1; i <= N; i++) s.push(s[i - 1] + surf(tAtY(i / N, yy), i / N).distanceTo(surf(tAtY((i - 1) / N, yy), (i - 1) / N)));
+    return s;
+  };
+  const tables = new Map<number, number[]>();
+  const uAt = (d: number, yy: number) => {
+    const key = Math.round(yy * 200);
+    if (!tables.has(key)) tables.set(key, arcTable(key / 200));
+    const s = tables.get(key)!;
+    const a = Math.abs(d);
+    const i = Math.min(N - 1, s.findIndex((v) => v >= a) - 1);
+    const k = i < 0 ? N - 1 : i;
+    return Math.sign(d) * Math.min(1, (k + (a - s[k]) / (s[k + 1] - s[k])) / N);
+  };
+  // (which way +u runs, seen from in front: the flat logo's +x is up × the normal)
+  const n0 = normal(t, 0);
+  const across = new THREE.Vector3(0, 1, 0).cross(n0);
+  const sign = Math.sign(surf(tAtY(0.1, y), 0.1).sub(surf(t, 0)).dot(across)) || 1;
+  flat.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const geo = new TessellateModifier(0.01, 8).modify((o.geometry as THREE.BufferGeometry).clone().applyMatrix4(o.matrixWorld));
+    const p = geo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const yy = y + p.getY(i);
+      const u = uAt(sign * p.getX(i), yy);
+      const tt = tAtY(u, yy);
+      const q = surf(tt, u).addScaledVector(normal(tt, u), out + p.getZ(i));
+      p.setXYZ(i, q.x, q.y, q.z);
+    }
+    geo.computeVertexNormals();
+    g.add(mesh(geo, o.material as THREE.Material));
+  });
 }
 
 /** Orients m to lie flat on a surface with normal n, kept upright. */

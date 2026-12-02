@@ -4,6 +4,7 @@ export const DEBUG_FLAGS = {
   'no-ballast': 'Ballast beds hidden, to see what lies on them',
   'no-trees': 'No forest (quicker to load)',
   points: 'Point motors coloured: grey at rest, amber thrown, red locked',
+  reach: 'Each track’s reach round the loop (how far its trains’ bodies stand out, without the margin): red the train’s track, blue the outer one',
 };
 
 const params = new URLSearchParams(location.search);

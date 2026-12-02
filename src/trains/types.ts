@@ -1,5 +1,5 @@
-import type { BrakeKind } from './brakes';
 import * as THREE from 'three';
+import type { BrakeKind } from './brakes';
 import type { SideBuffer } from './kit/buffers';
 import type { EMU_SPECS } from './kit/units';
 import type { NoseType } from './kit/nose';
@@ -57,8 +57,8 @@ export interface UnitCar {
   /** Pantograph at the front / rear end of the body, if any. */
   pantoFront: Panto;
   pantoRear: Panto;
-  /** (ICE 2, ICE L) Which car of the set: the power car, an intermediate car, the end car or the driving trailer. */
-  role?: 'power' | 'coach' | 'endCar' | 'drivingTrailer';
+  /** (ICE 2, ICE L) Which car of the set: the power car, an intermediate car, the end car or the driving trailer; (a single-ended tram) its rear section. */
+  role?: 'power' | 'coach' | 'endCar' | 'drivingTrailer' | 'tramRear';
   /** (an ICE L intermediate car) Turned round, its door towards the driving trailer (cars 13-16), not the locomotive. */
   iclTurned?: boolean;
   /** (an ICE L intermediate car) No door, laid out as car 11. */
@@ -70,6 +70,8 @@ export interface UnitCar {
   /** (Berlin 481) The cab end at the front / rear is a plain shunting end, not a full cab. */
   flatFront?: boolean;
   flatRear?: boolean;
+  /** (a low-floor tram) No wheels of its own: carried between its neighbours' ends (see placeTrain). */
+  hung?: boolean;
 }
 /**
  * Railjet bands, on its locomotive and coaches: a bright stripe along the side (RJ_STRIPE_Y),
@@ -225,6 +227,30 @@ export interface UnitType extends TractionBase {
   drawbars?: (cars: Car[]) => Drawbar[];
   /** Cars within a unit short-coupled, with no way through between them: no bellows. */
   shortCoupled?: boolean;
+  /** The bellows' colour between cars (default near-black rubber). */
+  jointColor?: number;
+  /** The body's half-width at height y, if its sides curve in towards the top and bottom (the bellows follow it). */
+  halfWidth?: (y: number) => number;
+  /** Its stations are tram stops (see tramStop.ts): a road surface between the platforms, their ramps down to the rails' tops, crossings beyond. */
+  tramStops?: boolean;
+  /** (with tramStops) A railing down the middle between its stops' tracks, from one crossing to the other (see STOP_BARRIER). */
+  stopBarrier?: boolean;
+  /** How far in from the body's sides (halfWidth) the bellows' widest folds stand (default 0.1: their ends meeting the body inside its edge). */
+  jointInset?: number;
+  /**
+   * (a body narrowing towards its ends) A car's plan: how much narrower each side is s back from its
+   * front or back end than its full width, s negative beyond it as far as `beyond` reaches; for the
+   * track's clearances (see layout's footprints).
+   */
+  plan?: (c: UnitCar) => { narrower: (front: boolean, s: number) => number; beyond: [number, number] };
+  /** The gap left between two of it passing on neighbouring tracks (default by gauge: see layout's bodyGap). */
+  bodyGap?: number;
+  /** Single-ended: a cab at its front only, so it can't be driven back the other way. */
+  singleEnded?: boolean;
+  /** Its doors are on one side only (its right): two tracks then have no double crossover, as it couldn't serve the platforms beyond. */
+  singleSided?: boolean;
+  /** The driver's eye height above the rails' top (default 2.7 m: a floor about 1.2 m up). */
+  driverEye?: number;
   /** A single axle under each gangway between cars (not the power car's): its frame colour. */
   gangwayAxles?: number;
 }
@@ -276,6 +302,8 @@ export interface TrainType extends TrainVehicles {
   sleeper?: number;
   /** How hard it brakes: its kind of train's rates (see brakes.ts). */
   brakes: BrakeKind;
+  /** Its track: grass track (the ground level with the rails, grooved rails all over: Munich's trams'), if not on sleepers. */
+  track?: 'grass';
   /** (driving) Its starting acceleration (m/s²) and its power per unit mass (W/kg, at the rails), as its usual formation's; default a rough pair by kind (see drive.ts). */
   performance?: { pull: number; power: number };
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TAU } from './util';
 import type { TrainParts } from './trains/train';
-import { tunnelMouthX } from './layout';
+import { LEAD_BED_TOP, tunnelMouthX } from './layout';
 import { hemi, scene, STILL, sun } from './scene';
 import { PUFF_EXTENT, smokeTexture } from './smokeTexture';
 
@@ -140,7 +140,7 @@ export function updateConfetti(dt: number): void {
     if (p.life <= 0) continue;
     p.life -= dt;
     const pos = p.mesh.position;
-    if (pos.y > 0.062) {
+    if (pos.y > LEAD_BED_TOP) {
       p.vel.y -= 14.35 * dt;
       p.vel.multiplyScalar(1 - 1.2 * dt);
       pos.addScaledVector(p.vel, dt);
@@ -148,7 +148,7 @@ export function updateConfetti(dt: number): void {
       p.mesh.rotation.y += p.spin.y * dt;
       p.mesh.rotation.z += p.spin.z * dt;
     } else {
-      pos.y = 0.062;
+      pos.y = LEAD_BED_TOP;
       p.mesh.rotation.set(-Math.PI / 2, 0, p.mesh.rotation.z);
     }
     (p.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, p.life);

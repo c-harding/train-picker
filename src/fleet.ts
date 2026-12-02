@@ -3,7 +3,7 @@ import { langPicker, type MessageKey, t } from './i18n';
 import { loadLetterFont } from './wallLetters';
 import { box, disposeTree, mat } from './util';
 import { RAIL_H, RAIL_W, RAIL_Y } from './railway';
-import { type LocoKind, MIN_LENGTH, setStock, stock } from './stock';
+import { LOCO_KINDS, type LocoKind, MIN_LENGTH, setStock, stock, stockOptgroups } from './stock';
 import { consist } from './trains/consist';
 import { deriveStock, loadTrainType, stockLength } from './trains/registry';
 import { state } from './state';
@@ -18,17 +18,6 @@ import { buildTrain, partObjects, placeTrain } from './trains/train';
 
 export const FLEET = /\/fleet\/?$/.test(location.pathname);
 /** The trains in groups, as the main panel's list (index.html): by country, then service. */
-const STOCK_GROUPS: [string, LocoKind[]][] = [
-  ['steam', ['compact', 'full']],
-  ['deLong', ['ice2', 'icel', 'taurus']],
-  ['deRegional', ['flirt', 'lint']],
-  ['sbahn', ['s423', 's481']],
-  ['ubahn', ['ubahna', 'ubahn']],
-  ['austria', ['railjet', 'rjkiss', 'kiss', 'desiro']],
-  ['swiss', ['allegra']],
-  ['london', ['tube73']],
-];
-const FLEET_KINDS: LocoKind[] = STOCK_GROUPS.flatMap(([, kinds]) => kinds);
 const FLEET_COUNTS = Array.from({ length: 12 }, (_, i) => i + 1);
 /** Lengths offered (besides each type's default). */
 const FLEET_LENGTHS = Array.from({ length: (30 - MIN_LENGTH) / 2 + 1 }, (_, i) => MIN_LENGTH + 2 * i);
@@ -94,13 +83,7 @@ export function startFleet(): void {
   // Under the same headings as the main panel's list
   const kindSel = select(
     'stock.train',
-    STOCK_GROUPS.map(([group, kinds]) => {
-      const og = document.createElement('optgroup');
-      og.dataset.i18nLabel = `stock.groups.${group}`;
-      og.label = t(`stock.groups.${group}` as MessageKey);
-      for (const k of kinds) og.append(option(k, `stock.${k}` as MessageKey));
-      return og;
-    }),
+    stockOptgroups(),
     kept?.[0] ?? 'all',
   );
   const countSel = select('stock.carriages', FLEET_COUNTS.map((n) => option(String(n), undefined, String(n))), kept?.[1] ?? '3');
@@ -168,8 +151,8 @@ export function startFleet(): void {
       rows.remove(c);
       disposeTree(c);
     }
-    const pick = <T,>(sel: HTMLSelectElement, all: T[], one: (v: string) => T) => (sel.value === 'all' ? all : [one(sel.value)]);
-    const kinds = pick(kindSel, FLEET_KINDS, (v) => v as LocoKind);
+    const pick = <T,>(sel: HTMLSelectElement, all: readonly T[], one: (v: string) => T) => (sel.value === 'all' ? all : [one(sel.value)]);
+    const kinds = pick(kindSel, LOCO_KINDS, (v) => v as LocoKind);
     const counts = pick(countSel, FLEET_COUNTS, Number);
     const lengths = pick<number | null>(lengthSel, [null, ...FLEET_LENGTHS], (v) => (v === 'default' ? null : Number(v)));
     await loadLetterFont();

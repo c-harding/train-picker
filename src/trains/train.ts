@@ -31,6 +31,14 @@ function jointProfile(): [number, number][] {
   const D = consist.dim;
   const hw = (D.width - 0.2) / 2;
   const [jb, jt] = consist.unit?.joint?.() ?? [D.bodyBottom + 0.05, D.eaves + 0.05];
+  // (a body whose sides curve: the bellows' sides as far in from them all the way up)
+  const curved = consist.unit?.halfWidth;
+  if (curved) {
+    const n = 24;
+    const inset = consist.unit?.jointInset ?? D.width / 2 - hw;
+    const side = Array.from({ length: n + 1 }, (_, i) => jb + ((jt - jb) * i) / n).map((yy) => [curved(yy) - inset, yy] as [number, number]);
+    return [...side, ...[...side].reverse().map(([z, yy]) => [-z, yy] as [number, number])];
+  }
   const y0 = jb;
   let y1 = jt;
   const r = 0.3;
@@ -79,7 +87,8 @@ function makeJoint(profile: [number, number][]): THREE.Mesh {
       idx.push(a, b, a + P, b, b + P, a + P);
     }
   geo.setIndex(idx);
-  const m = new THREE.Mesh(geo, jointMat);
+  const color = consist.unit?.jointColor;
+  const m = new THREE.Mesh(geo, color === undefined ? jointMat : mat(color, { roughness: 0.9, side: THREE.DoubleSide }));
   m.frustumCulled = false;
   m.castShadow = false;
   m.receiveShadow = true;
@@ -151,8 +160,9 @@ function placeJoints(p: TrainParts): void {
     const pos = j.geometry.getAttribute('position') as THREE.BufferAttribute;
     for (let r = 0; r < JOINT_RINGS; r++) {
       const t = r / (JOINT_RINGS - 1);
-      // Folds: every other ring tucked in a little, except the two end rings
-      const tuck = r > 0 && r < JOINT_RINGS - 1 && r % 2 === 1 ? 0.06 : 0;
+      // Folds: every other ring tucked in a little; the end rings (inside the bodies, see
+      // JOINT_EMBED) and the next ones out, at the bodies' faces, not: so they meet them at their widest
+      const tuck = r > 1 && r < JOINT_RINGS - 2 && r % 2 === 0 ? 0.06 : 0;
       for (let i = 0; i < P; i++) {
         const [z, y] = profile[i];
         const len = Math.hypot(z, y - cy);
@@ -267,7 +277,7 @@ export function showTrain(): void {
 /** Whether the train is being driven from its back. */
 export const trainReversed = () => pantoSwap.reversed;
 /** Whether the train has a cab at its back too, to be driven from (a multiple unit, or coaches ending in a driving trailer). */
-export const canReverse = () => !!consist.unit || !!consist.coaches.at(-1)?.drivingTrailer;
+export const canReverse = () => (consist.unit ? !consist.unit.singleEnded : !!consist.coaches.at(-1)?.drivingTrailer);
 /** Turns the train round to be driven from its back (or front again): its end lamps swapped, its pantographs too (moving there, unless `instant`). */
 export function setTrainReversed(reversed: boolean, instant = false): void {
   if (pantoSwap.reversed === reversed) return;
@@ -356,9 +366,11 @@ function placeCouplings(p: TrainParts): void {
 
 const wheelWorld = new THREE.Vector3();
 const bufferPoint = new THREE.Vector3();
+const [hungA, hungB] = [new THREE.Vector3(), new THREE.Vector3()];
 
 export function placeTrain(p: TrainParts): void {
-  for (const c of p.cars) {
+  for (const [ci, c] of p.cars.entries()) {
+    if (!isCoach(ci) && consist.unitCars[ci]?.hung) continue; // (carried by its neighbours: below)
     // The body rests on its two pivots, each on the track: it sits at their midpoint,
     // pointing from one to the other (on a curve that's slightly inside the track)
     const pf = c.pivotFront ?? c.pivot;
@@ -404,6 +416,18 @@ export function placeTrain(p: TrainParts): void {
       d.pistonRod.scale.x = pistonLen;
       d.pistonRod.position.x = headX + pistonLen / 2;
     }
+  }
+  // A hung car (a low-floor tram's) between the facing ends of the cars either side of it: midway
+  // between them, pointing from the one behind to the one ahead
+  for (const [k, c] of p.cars.entries()) {
+    if (isCoach(k) || !consist.unitCars[k]?.hung) continue;
+    const [ahead, behind] = [p.cars[k - 1], p.cars[k + 1]];
+    if (!ahead || !behind) continue;
+    const a = ahead.obj.localToWorld(hungA.set(-carLen(k - 1) / 2, 0, 0));
+    const b = behind.obj.localToWorld(hungB.set(carLen(k + 1) / 2, 0, 0));
+    c.obj.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2);
+    c.obj.rotation.y = Math.atan2(-(a.z - b.z), a.x - b.x);
+    c.obj.updateMatrixWorld();
   }
   placeCouplings(p);
   placeGangways(p);

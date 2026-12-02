@@ -159,7 +159,7 @@ export function loopParts(d0: number, d1: number): { d0: number; d1: number; r: 
  * A slab following the loop from d0 to d1, from offset o0 to o1, `height` tall from y (a curved one
  * round the corners, a box along the straights).
  */
-export function loopSlabGeometry(d0: number, d1: number, o0: number, o1: number, height: number, y = 0): THREE.BufferGeometry[] {
+export function loopSlabGeometry(d0: number, d1: number, o0: number, o1: number, height: number, y = 0, caps = true): THREE.BufferGeometry[] {
   return loopParts(d0, d1).map((p) => {
     const a = loopPoint(p.d0);
     if (!p.r) {
@@ -170,6 +170,6 @@ export function loopSlabGeometry(d0: number, d1: number, o0: number, o1: number,
     }
     const { g } = segmentAt((p.d0 + p.d1) / 2);
     const [a0, a1] = [a.psi - Math.PI / 2, a.psi - Math.PI / 2 + (p.d1 - p.d0) / p.r];
-    return arcSlabGeometry(p.r + o0, p.r + o1, a0, a1, height, y).translate(g.cx, 0, g.cz);
+    return arcSlabGeometry(p.r + o0, p.r + o1, a0, a1, height, y, caps).translate(g.cx, 0, g.cz);
   });
 }

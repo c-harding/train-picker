@@ -99,6 +99,7 @@
       "deLong": "German long distance",
       "deRegional": "German regional",
       "london": "London Underground",
+      "tram": "Trams",
       "sbahn": "S-Bahn",
       "steam": "Steam",
       "swiss": "Switzerland",
@@ -118,6 +119,8 @@
     "title": "Rolling stock",
     "train": "Train",
     "tube73": "London Underground 1973 Stock",
+    "flexity": "Innsbruck Flexity tram",
+    "munichr": "Munich R2.2 tram",
     "ubahn": "Munich U-Bahn C2",
     "ubahna": "Munich U-Bahn A"
   }

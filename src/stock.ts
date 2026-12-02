@@ -1,7 +1,35 @@
 import * as THREE from 'three';
+import { type MessageKey, t } from './i18n';
 
-const LOCO_KINDS = ['compact', 'full', 'taurus', 'railjet', 's423', 'flirt', 'lint', 'desiro', 'kiss', 'rjkiss', 'allegra', 'ubahn', 'ubahna', 'tube73', 's481', 'ice2', 'icel'] as const;
-export type LocoKind = (typeof LOCO_KINDS)[number];
+/** The train types, in the groups (and order) the picker and the fleet page offer them in: each group's name (stock.groups.…) and its types. */
+const STOCK_GROUPS = [
+  ['steam', ['compact', 'full']],
+  ['deLong', ['ice2', 'icel', 'taurus']],
+  ['deRegional', ['flirt', 'lint']],
+  ['sbahn', ['s423', 's481']],
+  ['ubahn', ['ubahna', 'ubahn']],
+  ['austria', ['railjet', 'rjkiss', 'kiss', 'desiro']],
+  ['swiss', ['allegra']],
+  ['london', ['tube73']],
+  ['tram', ['flexity', 'munichr']],
+] as const;
+export type LocoKind = (typeof STOCK_GROUPS)[number][1][number];
+export const LOCO_KINDS: readonly LocoKind[] = STOCK_GROUPS.flatMap(([, kinds]) => kinds);
+
+/** The train types as a select's option groups (translated now, and again with the page). */
+export function stockOptgroups(): HTMLOptGroupElement[] {
+  return STOCK_GROUPS.map(([group, kinds]) => {
+    const og = document.createElement('optgroup');
+    og.dataset.i18nLabel = `stock.groups.${group}`;
+    og.label = t(og.dataset.i18nLabel as MessageKey);
+    for (const k of kinds) {
+      const o = new Option(t(`stock.${k}` as MessageKey), k);
+      o.dataset.i18n = `stock.${k}`;
+      og.append(o);
+    }
+    return og;
+  });
+}
 /** Rolling stock: which train type, how many carriages, and how long they are. */
 export interface RollingStock {
   loco: LocoKind;
