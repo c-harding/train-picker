@@ -12,7 +12,7 @@ import { UNIT_WHEEL_R } from './kit/units';
 import { GANGWAY, gangwayShape } from './kit/carriage';
 import { state } from '../state';
 import { trackPose } from '../layout';
-import { redraw, scene } from '../scene';
+import { redraw, REVERSED, scene } from '../scene';
 
 /** A built train: its cars and what joins them, placed on the track every frame by placeTrain. */
 export interface TrainParts {
@@ -257,6 +257,8 @@ export function showTrain(): void {
     disposeTree(o);
   }
   train = letterFontLoaded() && consist ? buildTrain() : noParts();
+  // (?reverse: each car and Talgo set mirrored across its centre line, so seen in the mirrored picture it's the right way round)
+  if (REVERSED) for (const o of [...train.cars.map((c) => c.obj), ...train.talgoSets.map((t) => t.obj)]) o.scale.z = -1;
   for (const o of partObjects(train)) scene.add(o);
   if (pantoSwap.reversed) setEndLamps(train, true);
   redraw();

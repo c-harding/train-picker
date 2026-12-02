@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { REVERSED } from './scene';
 import { mod, TAU } from './util';
 import { consist } from './trains/consist';
 import { CARRIAGE_GAP, TRAIN_WIDTH } from './trains/kit/parts';
@@ -65,9 +66,11 @@ export function setTunnelCurveX(v: typeof tunnelCurveX): void {
 
 /**
  * The track the train runs round the loop on: its own (1), or with two tracks the outer one (2)
- * for stock that keeps left (going round, the outer track is on the left). The usual path is on it.
+ * for stock that keeps left (going round, the outer track is on the left). Seen mirrored (?reverse),
+ * it goes round the other way, so the other way round: the outer for stock that keeps right. The
+ * usual path is on it.
  */
-export const runTrack = (): 1 | 2 => (TRACKS === 2 && consist.type.keepLeft ? 2 : 1);
+export const runTrack = (): 1 | 2 => (TRACKS === 2 && !!consist.type.keepLeft !== REVERSED ? 2 : 1);
 /** The run track's radius round a circle (and round its tunnel's bend). */
 const runRadius = () => state.radius + (runTrack() === 2 ? TRACK_SPACING : 0);
 /** How much longer than the train's own track the run track is along a stretch of the loop: by the ratio of the radii round corners. */

@@ -4,7 +4,7 @@ import { consist, driverPose } from './trains/consist';
 import { TRAIN_WIDTH } from './trains/kit/parts';
 import { state, type Station } from './state';
 import { OUTER_PLATFORM_EDGE, PLATFORM_INNER, PLATFORM_OUTER, runTrack, TRACK_SPACING } from './layout';
-import { camera, CAMERA_NEAR, controls, moduleListeners, renderer, scene, setCameraNear, viewWidth } from './scene';
+import { camera, CAMERA_NEAR, controls, moduleListeners, pointerNdc, renderer, REVERSED, scene, setCameraNear, viewWidth } from './scene';
 import { loopLength, loopNearest, loopOut, loopPoint, loopRadius } from './loop';
 import { BOARD, BUILDING, homeStation, signCentreY, signHeight, stations, WINDOW } from './stations';
 import { train, trainReversed } from './trains/train';
@@ -180,8 +180,7 @@ renderer.domElement.addEventListener('wheel', (e) => {
   e.preventDefault();
   if (cameraView === 'driver') return widenBy(Math.exp(e.deltaY * 0.0015));
   if (walking()) return void (walkFov = THREE.MathUtils.clamp(walkFov * Math.exp(e.deltaY * 0.0015), DRIVER_FOV[0], DRIVER_FOV[1]));
-  const rect = renderer.domElement.getBoundingClientRect();
-  zoomRay.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
+  zoomRay.setFromCamera(pointerNdc(e), camera);
   const moving = new Set<THREE.Object3D>();
   for (const c of train.cars) c.obj.traverse((o) => moving.add(o));
   // (fixed, solid things only: not the train, the signs, falling snow (points) or rain (lines))
@@ -233,10 +232,11 @@ export function setFitPoints(v: typeof fitPoints): void {
 /**
  * Viewing direction for the default shot: about 33° above the ground, swung 20°
  * round to the right of straight-on, so the lead-in runs diagonally from the
- * tunnel at the back left and the junction sits towards the right.
+ * tunnel at the back left and the junction sits towards the right. (?reverse: from the far side, in
+ * the picture shown mirrored, the layout seen as if mirrored front to back: the tunnel at the front left.)
  */
 const VIEW_AZIMUTH = THREE.MathUtils.degToRad(20);
-const VIEW_DIR = new THREE.Vector3(2.1 * Math.sin(VIEW_AZIMUTH), 1.35, 2.1 * Math.cos(VIEW_AZIMUTH)).normalize();
+const VIEW_DIR = new THREE.Vector3(2.1 * Math.sin(VIEW_AZIMUTH), 1.35, 2.1 * Math.cos(VIEW_AZIMUTH) * (REVERSED ? -1 : 1)).normalize();
 export let userMovedCamera = false;
 export function setUserMovedCamera(v: typeof userMovedCamera): void {
   userMovedCamera = v;
@@ -256,7 +256,9 @@ document.body.append(safeProbe);
 moduleListeners.signal.addEventListener('abort', () => safeProbe.remove()); // (hot reload: the next version adds its own)
 export function safeInsets(): { l: number; r: number; t: number; b: number } {
   const cs = getComputedStyle(safeProbe);
-  return { l: parseFloat(cs.paddingLeft) || 0, r: parseFloat(cs.paddingRight) || 0, t: parseFloat(cs.paddingTop) || 0, b: parseFloat(cs.paddingBottom) || 0 };
+  const [l, r] = [parseFloat(cs.paddingLeft) || 0, parseFloat(cs.paddingRight) || 0];
+  // (?reverse: the picture's shown mirrored, so its left is the screen's right)
+  return { l: REVERSED ? r : l, r: REVERSED ? l : r, t: parseFloat(cs.paddingTop) || 0, b: parseFloat(cs.paddingBottom) || 0 };
 }
 /** Centre the camera's view on the safe area: its middle is where the camera looks. */
 function centreOnSafeArea(): void {
@@ -637,7 +639,7 @@ addEventListener('pointermove', (e) => {
   // (dragging the scene round, so what's under the pointer stays with it: a screen's height of
   // drag turns the view by its field of view)
   const perPixel = THREE.MathUtils.degToRad(camera.fov) / innerHeight;
-  const [dx, dy] = [(e.clientX - dragFrom.x) * perPixel, (e.clientY - dragFrom.y) * perPixel];
+  const [dx, dy] = [(e.clientX - dragFrom.x) * perPixel * (REVERSED ? -1 : 1), (e.clientY - dragFrom.y) * perPixel];
   if (cameraView === 'driver') lookBy(-dx, dy);
   else turnWalk(-dx, -dy);
   dragFrom = { x: e.clientX, y: e.clientY };

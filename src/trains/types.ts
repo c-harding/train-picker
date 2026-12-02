@@ -268,7 +268,7 @@ export interface TrainType extends TrainVehicles {
   platform: number;
   /** The station boards' style (default DB's). */
   signs?: 'mvg' | 'lu';
-  /** Whether it keeps left on double track (London's), running round the loop on the outer track. */
+  /** Whether it keeps left on double track (London's, Switzerland's), running round the loop on the outer track (the inner, ?reverse). */
   keepLeft?: boolean;
   /** Track gauge and sleeper length, if not standard. */
   gauge?: number;

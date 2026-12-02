@@ -37,7 +37,29 @@ export function setCameraNear(near: number): void {
   camera.near = near;
   camera.updateProjectionMatrix();
 }
+/**
+ * (?reverse) The map seen mirrored front to back: the tunnel at the front left and the trains running
+ * round the other way. Only the picture is mirrored, left to right, and the overview looks from the
+ * far side (see VIEW_DIR), which together come to the same: the canvas is shown flipped, the pointer
+ * read flipped to match, and the trains and the world's lettering flipped back where they're built,
+ * so they read the right way round.
+ */
+export const REVERSED = new URLSearchParams(location.search).has('reverse');
+if (REVERSED) renderer.domElement.style.transform = 'scaleX(-1)';
+/** The pointer's position over the canvas, as normalised device coordinates (see REVERSED). */
+export function pointerNdc(e: { clientX: number; clientY: number }): THREE.Vector2 {
+  const r = renderer.domElement.getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width) * 2 - 1;
+  return new THREE.Vector2(REVERSED ? -x : x, -((e.clientY - r.top) / r.height) * 2 + 1);
+}
 export const controls = new OrbitControls(camera, renderer.domElement);
+// (reversed: a drag sideways turns or pans the picture the way it's dragged)
+if (REVERSED) {
+  const c = controls as unknown as { _rotateLeft: (a: number) => void; _panLeft: (d: number, m: THREE.Matrix4) => void };
+  const [rotateLeft, panLeft] = [c._rotateLeft.bind(c), c._panLeft.bind(c)];
+  c._rotateLeft = (a) => rotateLeft(-a);
+  c._panLeft = (d, m) => panLeft(-d, m);
+}
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.47;
 controls.minDistance = 10.25;

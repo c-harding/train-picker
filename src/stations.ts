@@ -10,7 +10,7 @@ import { unitDoors } from './trains/kit/units';
 import { state, type Station } from './state';
 import { BED_TOP, LEAD_BED_TOP, HOME_PLATFORM_INNER, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, RAMP_LEN } from './layout';
 import { loopPoint } from './loop';
-import { snowWhite } from './scene';
+import { REVERSED, snowWhite } from './scene';
 
 export const HOME_COLOR = 0x8e44ad;
 export const STATION_COLORS =[0xe74c3c, 0x3498db, 0x27ae60, 0x9b59b6, 0xf39c12, 0x16a085, 0xd35400, 0x2c3e50];
@@ -35,11 +35,17 @@ const SIGN_GAP = 0.82;
 /** Height of a board's centre: its bottom sits a little above the roof, however big it is. */
 export const signCentreY = () => SIGN_Y - SIGN_HEIGHT / 2 + SIGN_GAP * signScale + signHeight() / 2;
 
+/** (?reverse) A texture of lettering drawn flipped, so it reads the right way round in the mirrored picture. */
+function readable(tex: THREE.Texture): THREE.Texture {
+  if (REVERSED) [tex.repeat.x, tex.offset.x] = [-1, 1];
+  return tex;
+}
+
 export function drawSign(st: Station, mode: SignMode, force = false): void {
   if (st.mode === mode && !force) return;
   st.mode = mode;
   const canvas = drawSignCanvas(st.name, mode);
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = readable(new THREE.CanvasTexture(canvas));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   // Canvas size changes with the text, so use a fresh texture rather than resizing one.
@@ -52,7 +58,7 @@ export function drawSign(st: Station, mode: SignMode, force = false): void {
   // The platform boards never get the winner's yellow frame: that's for the floating board
   if (st.boards.length) {
     const plain = mode === 'winner' ? drawSignCanvas(st.name, 'normal') : canvas;
-    const plainTex = plain === canvas ? tex : new THREE.CanvasTexture(plain);
+    const plainTex = plain === canvas ? tex : readable(new THREE.CanvasTexture(plain));
     plainTex.colorSpace = THREE.SRGBColorSpace;
     plainTex.anisotropy = 4;
     for (const b of [...st.boards, ...st.oppositeBoards]) fillBoard(b, plain, plainTex);
@@ -256,6 +262,7 @@ export function makeStation(name: string, color: number, travelDir: 1 | -1): Sta
     m.position.set((e * w) / 2, wallLabel.position.y, z);
     m.rotation.y = (e * Math.PI) / 2; // local +z, the letters' front, facing out from the wall
     m.castShadow = true;
+    if (REVERSED) m.scale.x = -1;
     g.add(m);
     return m;
   });

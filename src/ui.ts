@@ -8,7 +8,7 @@ import { state, type TrainPos } from './state';
 import { CROSSOVER_RADIUS, crossoverAt, scissors, slip2At, slipAt, TRACK_SPACING, TRACKS } from './layout';
 import { loopShape, STRAIGHT_STATIONS } from './loop';
 import * as THREE from 'three';
-import { camera, CAMERA_NEAR, controls, moduleListeners, renderer, setCameraNear } from './scene';
+import { camera, CAMERA_NEAR, controls, moduleListeners, pointerNdc, renderer, REVERSED, setCameraNear } from './scene';
 import { cameraView, leanBackThen, parseCameraView, resetCamera, safeInsets, setCameraView, setDriverLean, setLeanBackThen, skipAnimation } from './camera';
 import { parseWeather, setWeather, showWeather, weather } from './weather';
 import { drawSign, homeStation, refreshStations, showHomeStation, stations } from './stations';
@@ -84,8 +84,7 @@ pickBtn.addEventListener('click', (e) => {
   const el = renderer.domElement;
   const ray = new THREE.Raycaster();
   const aim = (e: PointerEvent) => {
-    const r = el.getBoundingClientRect();
-    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+    ray.setFromCamera(pointerNdc(e), camera);
     return ray;
   };
   let down: { x: number; y: number } | null = null;
@@ -242,6 +241,7 @@ function settingsQuery(): string[] {
   if (stock.lettering !== DEFAULT_LETTERING) q.push(`lettering=${encodeURIComponent(stock.lettering)}`);
   if (TRACKS === 2) q.push('tracks=2');
   if (STRAIGHT_STATIONS) q.push('stations=straight');
+  if (REVERSED) q.push('reverse');
   q.push(`names=${state.names.length}`);
   if (myName) q.push('me=me');
   if (cameraView !== parseCameraView(null)) q.push(`view=${cameraView}`);

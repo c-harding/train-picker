@@ -20,6 +20,7 @@ import { FLEET, fleetUI, startFleet } from './fleet';
 import { type Drive, state, type TrainPos } from './state';
 import { posToS, runTrack } from './layout';
 import './ui';
+import { recordFrame } from './recording';
 import { deriveStock, loadTrainType } from './trains/registry';
 import { stock } from './stock';
 
@@ -190,7 +191,10 @@ function start(): void {
     updateSnowfall(dt);
     updateRainfall(dt);
     updateFog();
-    if (frameWanted(camera, state.s)) renderer.render(scene, camera);
+    if (frameWanted(camera, state.s)) {
+      renderer.render(scene, camera);
+      recordFrame();
+    }
   });
   if (FLEET) startFleet();
 }

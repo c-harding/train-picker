@@ -1,5 +1,5 @@
 import { state } from './state';
-import { renderer } from './scene';
+import { renderer, REVERSED } from './scene';
 import { cameraView, DRIVER_LEAN_TIME, driverLean, flight, frameCamera, setFlight, setInStationView, setLeanBackThen, setOnFlightLanded, setUserMovedCamera } from './camera';
 import { refreshStations } from './stations';
 import { placeTrain, train } from './trains/train';
@@ -13,6 +13,20 @@ import { pick, setQueuedTrip, setRunListener, startOpeningRun } from './trip';
 // ---------------------------------------------------------------------------
 
 export let recording: { rec: MediaRecorder; chunks: Blob[] } | null = null;
+/**
+ * (?reverse) What's recorded: the canvas is only shown flipped (see REVERSED), so each frame is
+ * copied flipped onto this one, which is recorded instead.
+ */
+const mirror = REVERSED ? document.createElement('canvas') : null;
+/** Called after each frame is drawn (while its pixels are still there to copy). */
+export function recordFrame(): void {
+  if (!recording || !mirror) return;
+  const src = renderer.domElement;
+  if (mirror.width !== src.width || mirror.height !== src.height) [mirror.width, mirror.height] = [src.width, src.height];
+  const g = mirror.getContext('2d')!;
+  g.setTransform(-1, 0, 0, 1, src.width, 0);
+  g.drawImage(src, 0, 0);
+}
 const recordBtn = document.getElementById('record') as HTMLButtonElement;
 const cancelRecordBtn = document.getElementById('record-cancel') as HTMLButtonElement;
 
@@ -20,7 +34,8 @@ function startRecording(): void {
   if (recording) return;
   const types = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm'];
   const mimeType = types.find((t) => MediaRecorder.isTypeSupported(t));
-  const rec = new MediaRecorder(renderer.domElement.captureStream(60), {
+  if (mirror) [mirror.width, mirror.height] = [renderer.domElement.width, renderer.domElement.height];
+  const rec = new MediaRecorder((mirror ?? renderer.domElement).captureStream(60), {
     ...(mimeType ? { mimeType } : {}),
     videoBitsPerSecond: 10_000_000,
   });
