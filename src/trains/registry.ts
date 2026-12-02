@@ -16,45 +16,52 @@ export const stockCarriages = (s: RollingStock) => s.carriages ?? TRAINS[s.loco]
 const ecCoaches = () => import('./coaches/coach').then((m) => m.COACHES);
 const steam = (spec: 'COMPACT_LOCO' | 'FULL_LOCO') => () =>
   Promise.all([import('./locos/steam'), ecCoaches()]).then(([m, coaches]) => ({ traction: { ...m.STEAM_LOCO, spec: m[spec] }, coaches }));
+/**
+ * Each type's `performance`: starting acceleration (m/s²) and power per unit mass at the rails
+ * (W/kg), for its usual formation in service (the Munich C2: 0–80 km/h in 15 s); starting
+ * acceleration, where unknown, from starting tractive effort over mass (Taurus and Railjet, ICE 2,
+ * ICE L, steam: estimates). Steam: three quarters of indicated power at the rails; LINT: four fifths
+ * of its engines'.
+ */
 export const TRAINS: Record<LocoKind, TrainEntry> = {
-  compact: { length: 9, carriages: 2, topSpeed: 40, platform: 0.76, load: steam('COMPACT_LOCO') },
-  full: { length: 19.46, carriages: 2, topSpeed: 100, platform: 0.76, load: steam('FULL_LOCO') },
+  compact: { length: 9, carriages: 2, brakes: 'steam', performance: { pull: 0.35, power: 2.3 }, topSpeed: 40, platform: 0.76, load: steam('COMPACT_LOCO') },
+  full: { length: 19.46, carriages: 2, brakes: 'steam', performance: { pull: 0.35, power: 4.6 }, topSpeed: 100, platform: 0.76, load: steam('FULL_LOCO') },
   taurus: {
     length: 26.4,
     carriages: 2,
-    topSpeed: 230,
+    brakes: 'intercity', performance: { pull: 0.6, power: 12.8 }, topSpeed: 230,
     platform: 0.76,
     load: () => Promise.all([import('./locos/taurus'), ecCoaches()]).then(([m, c]) => ({ traction: { ...m.TAURUS_LOCO, livery: DB_LOCO }, coaches: { ...c, livery: EC_COACHES } })),
   },
   railjet: {
     length: 26.5,
     carriages: 2,
-    topSpeed: 230,
+    brakes: 'intercity', performance: { pull: 0.7, power: 14.2 }, topSpeed: 230,
     platform: 0.55,
     load: () => Promise.all([import('./locos/taurus'), ecCoaches()]).then(([m, c]) => ({ traction: { ...m.TAURUS_LOCO, livery: RJ_LOCO }, coaches: { ...c, livery: RJ_COACHES, drivingTrailer: true } })),
   },
-  s423: { length: 15.46, carriages: 4, topSpeed: 140, platform: 0.95, load: () => import('./units/s423').then((m) => ({ traction: m.S423 })) },
-  flirt: { length: 16.5, carriages: 3, topSpeed: 160, platform: 0.76, load: () => import('./units/flirt').then((m) => ({ traction: m.FLIRT })) },
-  lint: { length: 23.79, carriages: 2, topSpeed: 120, platform: 0.76, load: () => import('./units/lint').then((m) => ({ traction: m.LINT })) },
-  desiro: { length: 24.4, carriages: 3, topSpeed: 160, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.DESIRO })) },
-  kiss: { length: 26.1, carriages: 4, topSpeed: 200, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.KISS })) },
-  rjkiss: { length: 26.1, carriages: 4, topSpeed: 200, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.RJ_KISS })) },
+  s423: { length: 15.46, carriages: 4, brakes: 'regional', performance: { pull: 1.0, power: 19.7 }, topSpeed: 140, platform: 0.95, load: () => import('./units/s423').then((m) => ({ traction: m.S423 })) },
+  flirt: { length: 16.5, carriages: 3, brakes: 'regional', performance: { pull: 1.2, power: 17.4 }, topSpeed: 160, platform: 0.76, load: () => import('./units/flirt').then((m) => ({ traction: m.FLIRT })) },
+  lint: { length: 23.79, carriages: 2, brakes: 'regional', performance: { pull: 0.6, power: 6.9 }, topSpeed: 120, platform: 0.76, load: () => import('./units/lint').then((m) => ({ traction: m.LINT })) },
+  desiro: { length: 24.4, carriages: 3, brakes: 'regional', performance: { pull: 1.1, power: 16.8 }, topSpeed: 160, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.DESIRO })) },
+  kiss: { length: 26.1, carriages: 4, brakes: 'regional', performance: { pull: 1.0, power: 17.4 }, topSpeed: 200, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.KISS })) },
+  rjkiss: { length: 26.1, carriages: 4, brakes: 'regional', performance: { pull: 0.9, power: 12.5 }, topSpeed: 200, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.RJ_KISS })) },
   allegra: {
     length: 15.3,
     carriages: 3,
-    topSpeed: 100,
+    brakes: 'regional', performance: { pull: 1.0, power: 19.0 }, topSpeed: 100,
     platform: 0.35,
     gauge: 1.0,
     sleeper: 1.8,
     load: () => Promise.all([import('./units/allegra'), import('./coaches/rhb')]).then(([m, c]) => ({ traction: m.ALLEGRA, coaches: { ...c.RHB_COACHES, drivingTrailer: true } })),
   },
-  ubahn: { length: 18.8, carriages: 3, topSpeed: 80, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_C2 })) },
-  ubahna: { length: 18.0, carriages: 4, topSpeed: 80, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_A })) },
+  ubahn: { length: 18.8, carriages: 3, brakes: 'metro', performance: { pull: 1.5, power: 16.0 }, topSpeed: 80, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_C2 })) },
+  ubahna: { length: 18.0, carriages: 4, brakes: 'metro', performance: { pull: 1.1, power: 11.0 }, topSpeed: 80, platform: 1.05, signs: 'mvg', load: () => import('./units/ubahn').then((m) => ({ traction: m.UBAHN_A })) },
   // (a car's body 17.676 m and 232 mm to the next; London's standard platform height for tube stock, below its floor)
-  tube73: { length: 17.676 + 0.232, carriages: 6, topSpeed: 72, platform: 0.52, signs: 'lu', keepLeft: true, load: () => import('./units/tube73').then((m) => ({ traction: m.TUBE_1973 })) },
-  s481: { length: 18.05, carriages: 4, topSpeed: 100, platform: 0.95, load: () => import('./units/s481').then((m) => ({ traction: m.S481 })) },
-  ice2: { length: 26.4, carriages: 2, topSpeed: 280, platform: 0.76, load: () => import('./units/ice2').then((m) => ({ traction: m.ICE2 })) },
-  icel: { length: 13.72, carriages: 6, topSpeed: 230, platform: 0.76, load: () => import('./units/icel').then((m) => ({ traction: m.ICEL })) },
+  tube73: { length: 17.676 + 0.232, carriages: 6, brakes: 'metro', performance: { pull: 1.2, power: 4.1 }, topSpeed: 72, platform: 0.52, signs: 'lu', keepLeft: true, load: () => import('./units/tube73').then((m) => ({ traction: m.TUBE_1973 })) },
+  s481: { length: 18.05, carriages: 4, brakes: 'regional', performance: { pull: 1.0, power: 8.5 }, topSpeed: 100, platform: 0.95, load: () => import('./units/s481').then((m) => ({ traction: m.S481 })) },
+  ice2: { length: 26.4, carriages: 2, brakes: 'intercity', performance: { pull: 0.49, power: 10.5 }, topSpeed: 280, platform: 0.76, load: () => import('./units/ice2').then((m) => ({ traction: m.ICE2 })) },
+  icel: { length: 13.72, carriages: 6, brakes: 'intercity', performance: { pull: 0.68, power: 14.5 }, topSpeed: 230, platform: 0.76, load: () => import('./units/icel').then((m) => ({ traction: m.ICEL })) },
 };
 
 const loaded = new Map<LocoKind, TrainType>();

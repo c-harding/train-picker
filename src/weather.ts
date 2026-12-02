@@ -6,7 +6,7 @@ import { forestLeafTiles } from './forest';
 // Weather (?weather=snow|rain, or the Environment radio buttons). Snow: white
 // ground, snow on the trees and roofs, an overcast sky and snow falling round the
 // camera. Rain: a dull grey sky, dark wet grass and rain streaks.
-type Weather = 'clear' | 'snow' | 'rain';
+export type Weather = 'clear' | 'snow' | 'rain';
 export const parseWeather = (v: string | null): Weather => (v === 'snow' || v === 'rain' ? v : 'clear');
 export let weather = parseWeather(new URLSearchParams(location.search).get('weather'));
 export function setWeather(v: typeof weather): void {

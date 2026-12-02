@@ -10,6 +10,7 @@ import { refreshStations } from './stations';
 import { runSpeed, setDrivePick, setOff, setQueuedTrip, setRespawn, tripDuration, tunnelStartS } from './trip';
 import { type Drive, state, type Station } from './state';
 import { consist } from './trains/consist';
+import { brakeRate } from './trains/brakes';
 import { canReverse, placeTrain, setTrainReversed, train, trainReversed } from './trains/train';
 import { pantographsSettled } from './trains/kit/pantograph';
 
@@ -18,8 +19,9 @@ import { pantographsSettled } from './trains/kit/pantograph';
  * anywhere between (marked in four notches each way; the keys move a notch at a time), and the
  * emergency brake below. Under power the train pulls with all it can up to its base speed, then
  * with its full power (pull falling off as 1/speed), against rolling resistance and air drag, so
- * full power levels off at its top speed. Braking is a set amount per notch, whatever the speed;
- * coasting it just rolls to a stop, far more gently.
+ * full power levels off at its top speed. Braking: each notch a quarter of the train's full service
+ * braking (its kind's, at its speed, held back by grip in snow: see brakes.ts); coasting it just
+ * rolls to a stop, far more gently.
  */
 
 /**
@@ -28,32 +30,41 @@ import { pantographsSettled } from './trains/kit/pantograph';
  * train still levels off at its own top speed.)
  */
 const QUICKER = 3;
-/** Deceleration (m/s², before QUICKER) at full service braking (each notch a quarter of it), and the emergency brake's. */
-const BRAKE = 0.9;
-const EMERGENCY = 1.3;
 const EMERGENCY_NOTCH = -5;
 /** Rolling resistance (m/s²): what's left coasting slowly. */
 const ROLLING = 0.04;
 /**
- * The train's pull and resistance, per unit mass: the most it can pull (a multiple unit, with
- * motors under every few axles, more than a locomotive hauling coaches), its power (reaching that
- * pull up to a sixth of its top speed), and air drag's coefficient (so at top speed full power just
- * balances it all).
+ * How much faster than its top speed a train's full power could take it (where it would just
+ * balance the resistance): real trains keep some in hand at their top speed, their controls
+ * holding them there.
+ */
+const POWER_IN_HAND = 1.1;
+/**
+ * The train's pull and resistance, per unit mass: the most it can pull (its starting
+ * acceleration), its power (W/kg; reaching that pull up to power/pull), as its type gives them
+ * (see TrainType.performance), and air drag's coefficient (so full power just balances it all
+ * POWER_IN_HAND past its top speed). A type without its own figures: a multiple unit (motors
+ * under every few axles) pulling 1.0 m/s², a locomotive hauling coaches 0.5, each reaching it up
+ * to a sixth of its top speed.
  */
 function model() {
   const vMax = consist.type.topSpeed / 3.6;
-  const pull = consist.unit ? 1.0 : 0.5;
-  const power = (pull * vMax) / 6;
-  const drag = (power / vMax - ROLLING) / (vMax * vMax);
-  return { pull, power, drag };
+  const own = consist.type.performance;
+  const pull = own?.pull ?? (consist.unit ? 1.0 : 0.5);
+  const power = own ? own.power : (pull * vMax) / 6;
+  const vBalance = own ? POWER_IN_HAND * vMax : vMax;
+  const drag = Math.max(0, (power / vBalance - ROLLING) / (vBalance * vBalance));
+  return { pull, power, drag, vMax };
 }
 /** Acceleration (m/s², along the way it's going) at speed v with the lever at `notch` (no power until the pantographs are up). */
 function acceleration(v: number, notch: number): number {
-  const { pull, power, drag } = model();
+  const { pull, power, drag, vMax } = model();
   const resistance = ROLLING + drag * v * v;
   if (notch > 0 && !pantographsSettled()) return v > 0 ? -QUICKER * resistance : 0;
-  if (notch > 0) return QUICKER * ((notch / 4) * Math.min(pull, power / Math.max(v, 1e-3)) - resistance);
-  return -QUICKER * (resistance + (notch === EMERGENCY_NOTCH ? EMERGENCY : (-notch / 4) * BRAKE));
+  // (at its top speed, no more pull than holds it there)
+  if (notch > 0) return QUICKER * (Math.min((notch / 4) * Math.min(pull, power / Math.max(v, 1e-3)), v >= vMax ? resistance : Infinity) - resistance);
+  // (each brake notch a quarter of full service braking: the train's own, at its speed, in the weather)
+  return -QUICKER * (resistance + brakeRate(consist.type.brakes, notch === EMERGENCY_NOTCH ? 'emergency' : -notch / 4, v));
 }
 
 /** Which way along the route the train is driven, and its leading end that way (its front, or driving from the back its back). */
@@ -271,8 +282,12 @@ export function updateDriving(dt: number): void {
   // (fading out, it carries on into the dark)
   if (!d || state.run) return;
   const wasMoving = d.v > 0;
+  const { vMax } = model();
+  const wasBelowTop = d.v < vMax;
   d.v = Math.max(0, d.v + acceleration(d.v, d.notch) * dt);
   if (wasMoving && d.v === 0) d.notch = 0; // (come to a stand: the lever back to coast)
+  // (come up to top speed under power: the lever back to the power that holds it there)
+  if (wasBelowTop && d.v >= vMax && d.notch > 0) d.notch = Math.min(d.notch, leverForSpeed(vMax));
   state.s += d.dir * d.v * dt;
   trailPoints();
   if (!fading && tunnelDue()) respawn(() => {});

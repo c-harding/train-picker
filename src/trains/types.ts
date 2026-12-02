@@ -1,3 +1,4 @@
+import type { BrakeKind } from './brakes';
 import * as THREE from 'three';
 import type { SideBuffer } from './kit/buffers';
 import type { EMU_SPECS } from './kit/units';
@@ -273,6 +274,10 @@ export interface TrainType extends TrainVehicles {
   /** Track gauge and sleeper length, if not standard. */
   gauge?: number;
   sleeper?: number;
+  /** How hard it brakes: its kind of train's rates (see brakes.ts). */
+  brakes: BrakeKind;
+  /** (driving) Its starting acceleration (m/s²) and its power per unit mass (W/kg, at the rails), as its usual formation's; default a rough pair by kind (see drive.ts). */
+  performance?: { pull: number; power: number };
 }
 /** A train type as the registry lists it: its vehicles' modules loaded on demand. */
 export interface TrainEntry extends Omit<TrainType, keyof TrainVehicles> {
