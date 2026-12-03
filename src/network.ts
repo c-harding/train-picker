@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CROSSOVER_RADIUS, JOIN_ANGLE, scissorsOffset, leadAt, leadDist, leadMarks, posToS, ringAt, ringDist, runTrack, setTrackPath, type Slip, slipZ, TRACK_SPACING, TUNNEL_BEND } from './layout';
 import { loopLength, loopParts, loopPoint } from './loop';
-import { onSwitchChange, type SwitchId, switchRoute } from './track';
+import { onSwitchChange, type SwitchId, switchRoute } from './switches';
 import { state, type TrainPos } from './state';
 import { consist } from './trains/consist';
 import { mod } from './util';

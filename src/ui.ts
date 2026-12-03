@@ -13,7 +13,7 @@ import { cameraView, leanBackThen, parseCameraView, resetCamera, safeInsets, set
 import { parseWeather, setWeather, showWeather, weather } from './weather';
 import { drawSign, homeStation, refreshStations, showHomeStation, stations } from './stations';
 import { buildWorld } from './world';
-import { pointsParam, pointsSummary, pointsUnder } from './track';
+import { pointsParam, pointsSummary, pointsUnder } from './switches';
 import { canReverse, placeTrain, setTrainReversed, showTrain, train, trainReversed } from './trains/train';
 import { route } from './network';
 import { banner, bannerText, fitHudUnderBanner, hideBanner, namesInput, pickBtn, removeInput, showBanner } from './hud';

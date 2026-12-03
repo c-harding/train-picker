@@ -6,7 +6,7 @@ import { camera, controls, frameWanted, moduleListeners, renderer, scene, STILL 
 import { updateRainfall, updateSnowfall } from './weather';
 import { BASE_FOV, cameraView, driverLook, driverView, leaveWalk, setDriverLook, useFov, walking, walkView, flyCamera, moveByKeys, PLATFORM_VIEW, platformView, setDriverLean, setFlight, setSkipRequested, setUserMovedCamera, skipAnimation, updateFlight, updateFog, userMovedCamera } from './camera';
 import { animateStations, refreshStations, stations } from './stations';
-import { applyPointsParam, restoreSwitchPicks, switchPicks, updatePoints } from './track';
+import { applyPointsParam, restoreSwitchPicks, switchPicks, updatePoints } from './switches';
 import { buildWorld } from './world';
 import { placeTrain, setTrainReversed, showTrain, train, trainReversed } from './trains/train';
 import { pantographsSettled, updatePantographs } from './trains/kit/pantograph';

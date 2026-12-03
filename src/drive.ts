@@ -4,7 +4,7 @@ import { route } from './network';
 import { loopLength } from './loop';
 import { moduleListeners, setReservedRight } from './scene';
 import { cameraView, setDriverLook } from './camera';
-import { freezeSwitches, releaseSwitches, setSwitch, setSwitchLock, type SwitchId, switchRoute } from './track';
+import { freezeSwitches, releaseSwitches, setSwitch, setSwitchLock, type SwitchId, switchRoute } from './switches';
 import { hideBanner, pickBtn, showBanner } from './hud';
 import { refreshStations } from './stations';
 import { runSpeed, setDrivePick, setOff, setQueuedTrip, setRespawn, tripDuration, tunnelStartS } from './trip';
