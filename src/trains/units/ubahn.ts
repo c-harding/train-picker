@@ -51,15 +51,18 @@ const UBA = {
   door: { w: 1.3, bottom: 1.1 /* the floor */, top: 3.0 },
   /** The cab's door: its front edge behind where the nose's corner rounding starts, its width. */
   cabDoor: { front: 0.05, w: 0.6 },
-  /** The front: the windscreen's centre pane (half-width), its side panes (from, to), the destination display (half-width, bottom, top), the lamp housings (width, height). */
-  screenU: 0.55, sideU: [0.62, 0.9995] /* back to where the nose's curve starts */, display: [0.45, 3.08, 3.33], lampW: 0.36, lampY: 0,
+  /** The front: the windscreen's centre pane (half-width), its side panes (from, to), the destination display (half-width, bottom, top), the lamp housings' width. */
+  screenU: 0.55, sideU: [0.62, 0.9995] /* back to where the nose's curve starts */, display: [0.45, 3.08, 3.33], lampW: 0.36,
+  /** The lamps' and the logo between them's height: centred between the floor and the cream band. */
+  get lampY() {
+    return (this.door.bottom + this.band[0]) / 2;
+  },
   /** How wide the roof is flat across the middle (it curves down only beside that). */
   roofFlat: 1.7,
 };
-// The lamps and the logo between them: centred between the floor and the cream band.
-UBA.lampY = (UBA.door.bottom + UBA.band[0]) / 2;
 /** The A-class's real car length (the registry repeats it as the default length). */
 const UBA_LENGTH = 18.0;
+const y = (h: number) => RAIL_TOP + h;
 
 /** The C2's nose in side view, from its face (xF, at the body's bottom) back to where it meets the roof (xR, at the eaves). */
 function ubahnNoseCurve(xF: number, xR: number, bb: number, eaves: number): THREE.CubicBezierCurve {
@@ -140,378 +143,430 @@ function aLayout(c: CarEnds): { doors: number[]; windows: { x: number; w: number
   return windowLayout(c, { margin: [m0, m1], doorW: UBA.door.w, gap, pillar: UBA.pillar, endRatio: () => 1, target });
 }
 
-/** A Munich U-Bahn A-class car: a cab with a narrow door behind it at one end, short-coupled to its partner at the other. */
-export function makeACar(c: UnitCar, index: number): Car {
+/** What an A-class car's parts share: its frame along x and its materials. */
+interface ACar {
+  c: UnitCar;
+  g: THREE.Group;
+  W: number;
+  bb: number;
+  xa: number;
+  xb: number;
+  /** Where the straight body ends: at a coupled end, the end's rounding (UBA.winR) short of it. */
+  ra: number;
+  rb: number;
+  m: { blue: THREE.Material; cream: THREE.Material; dark: THREE.Material; glass: THREE.Material; seam: THREE.Material };
+}
+
+function aCar(c: UnitCar): ACar {
   const D = consist.dim;
-  const g = new THREE.Group();
-  const W = D.width;
-  const bb = D.bodyBottom;
-  const y = (h: number) => RAIL_TOP + h;
-  const blue = mat(UBA.blue, { roughness: 0.45 });
-  const cream = mat(UBA.cream, { roughness: 0.45 });
-  const dark = mat(UBA.under, { roughness: 0.8 });
-  const glass = mat(UBA.glass, { roughness: 0.12, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const seamMat = mat(0x24282c, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const m = {
+    blue: mat(UBA.blue, { roughness: 0.45 }),
+    cream: mat(UBA.cream, { roughness: 0.45 }),
+    dark: mat(UBA.under, { roughness: 0.8 }),
+    glass: mat(UBA.glass, { roughness: 0.12, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    seam: mat(0x24282c, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+  };
   const [xa, xb] = unitBody(c);
-  // At a coupled end the end face curves into the sides and roof, so the straight body stops
-  // the radius short of it.
   const ER = UBA.winR;
-  const ra = c.cabRear ? xa : xa + ER;
-  const rb = c.cabFront ? xb : xb - ER;
+  return { c, g: new THREE.Group(), W: D.width, bb: D.bodyBottom, xa, xb, ra: c.cabRear ? xa : xa + ER, rb: c.cabFront ? xb : xb - ER, m };
+}
+
+/** The A's body: blue, the cream band along the flat sides (which stop at a cab where the nose's corners begin), the roof to aRoof's section. */
+function aBody(k: ACar): void {
+  const { c, g, W, bb, ra, rb, m } = k;
+  const D = consist.dim;
   const bodyL = rb - ra;
-  const mid = (ra + rb) / 2;
-  const sa = c.cabRear ? xa + noseRound() : ra;
-  const sb = c.cabFront ? xb - noseRound() : rb;
-  const sideL = sb - sa;
+  const sa = c.cabRear ? k.xa + noseRound() : ra;
+  const sb = c.cabFront ? k.xb - noseRound() : rb;
   const sideMid = (sa + sb) / 2;
-  g.add(box(sideL, D.eaves - bb, W, blue, sideMid, (bb + D.eaves) / 2, 0));
-  g.add(box(sideL + 0.01, y(UBA.band[1]) - y(UBA.band[0]), W + 0.012, cream, sideMid, (y(UBA.band[0]) + y(UBA.band[1])) / 2, 0));
+  g.add(box(sb - sa, D.eaves - bb, W, m.blue, sideMid, (bb + D.eaves) / 2, 0));
+  g.add(box(sb - sa + 0.01, y(UBA.band[1]) - y(UBA.band[0]), W + 0.012, m.cream, sideMid, (y(UBA.band[0]) + y(UBA.band[1])) / 2, 0));
   const roof = new THREE.CylinderGeometry(W / 2, W / 2, bodyL, 48, 1, false, 0, Math.PI)
     .rotateZ(Math.PI / 2)
     .scale(1, D.roofRise / (W / 2), 1);
-  // (to the A's section: each point of the arch raised or lowered to it at its place across)
   const rp = roof.attributes.position;
   for (let i = 0; i < rp.count; i++) if (rp.getY(i) > 1e-6) rp.setY(i, D.roofRise * aRoof(rp.getZ(i) / (W / 2)));
   roof.computeVertexNormals();
   if (c.cabFront) curveRoofEnd(roof, bodyL / 2, -1, W / 2, noseRound(), false, aPlan);
   if (c.cabRear) curveRoofEnd(roof, -bodyL / 2, 1, W / 2, noseRound(), false, aPlan);
-  g.add(mesh(roof, blue, mid, D.eaves, 0));
-  // The coupled end: the body's section swept round a quarter circle of radius ER, the cream
-  // band carried round it, then the flat end face with a window.
-  for (const [cab, e, x0] of [[c.cabFront, 1, rb], [c.cabRear, -1, ra]] as const) {
-    if (cab) continue;
-    const hw = W / 2;
-    const rise = D.roofRise;
-    // The section inset by d: up one side from yLo to yHi, or over the roof's arch.
-    const sideLine = (d: number, yLo: number, yHi: number, sgn: number) => [new THREE.Vector2(sgn * (hw - d), yLo), new THREE.Vector2(sgn * (hw - d), yHi)];
-    const archLine = (d: number) =>
-      Array.from({ length: 25 }, (_, i) => {
-        const u = Math.cos((i / 24) * Math.PI);
-        return new THREE.Vector2(u * (hw - d), D.eaves + aRoof(u) * Math.max(0.01, rise - d));
-      });
-    const loft = (line: (d: number) => THREE.Vector2[], m: THREE.Material) => {
-      const N = 8;
-      const pos: number[] = [];
-      const idx: number[] = [];
-      let cols = 0;
-      for (let k = 0; k <= N; k++) {
-        const th = (k / N) * (Math.PI / 2);
-        const d = ER * (1 - Math.cos(th));
-        const x = x0 + e * ER * Math.sin(th);
-        const pts = line(d);
-        cols = pts.length;
-        for (const p of pts) pos.push(x, p.y, p.x);
-        if (k) for (let j = 1; j < cols; j++) {
-          const a = (k - 1) * cols + j - 1;
-          idx.push(a, a + 1, a + cols, a + 1, a + cols + 1, a + cols);
-        }
-      }
-      g.add(meshFrom(pos, idx, new THREE.MeshStandardMaterial({ color: (m as THREE.MeshStandardMaterial).color, roughness: 0.45, side: THREE.DoubleSide }), true));
-    };
-    const [c0, c1] = [y(UBA.band[0]), y(UBA.band[1])];
-    for (const sgn of [-1, 1]) {
-      loft((d) => sideLine(d, bb, c0, sgn), blue);
-      loft((d) => sideLine(d, c0, c1, sgn), cream);
-      loft((d) => sideLine(d, c1, D.eaves, sgn), blue);
-    }
-    loft(archLine, blue);
-    const face = [new THREE.Vector2(-(hw - ER), bb), new THREE.Vector2(hw - ER, bb), ...archLine(ER)];
-    const fg = new THREE.ShapeGeometry(new THREE.Shape(face.map((p) => new THREE.Vector2(p.x, p.y))));
-    fg.rotateY(e > 0 ? Math.PI / 2 : -Math.PI / 2);
-    g.add(mesh(fg, new THREE.MeshStandardMaterial({ color: UBA.blue, roughness: 0.45, side: THREE.DoubleSide }), x0 + e * ER, 0, 0));
-    // The end window: two thirds as tall as the passenger windows, its top level with theirs.
-    const w1 = y(UBA.win[1]);
-    const ewH = ((UBA.win[1] - UBA.win[0]) * 2) / 3;
-    const ew = new THREE.ShapeGeometry(roundedRect(UBA.endWinRatio * ewH, ewH, UBA.winR) as THREE.Shape, 6).rotateY(e > 0 ? Math.PI / 2 : -Math.PI / 2);
-    const em = mesh(ew, glass, x0 + e * (ER + 0.006), w1 - ewH / 2, 0);
-    em.castShadow = false;
-    g.add(em);
-  }
-  // Equipment boxes under the floor, between the bogies.
-  {
-    const single = ubahnSingle(c);
-    const clear = ubahnUnderClear(single);
-    const x0 = -c.len / 2 + bogieInset(c, false) + clear;
-    const x1 = c.len / 2 - bogieInset(c, true) - clear;
-    const pattern = [[1.6, 0.5], [0.9, 0.38], [2.2, 0.55], [1.2, 0.42], [1.8, 0.5]];
-    let x = x0;
-    for (let i = 0; x < x1 - 0.5; i++) {
-      const [l0, h] = pattern[i % pattern.length];
-      const l = Math.min(l0, x1 - x);
-      g.add(box(l, h, W - 0.5, dark, x + l / 2, bb - h / 2, 0));
-      x += l + 0.35;
+  g.add(mesh(roof, m.blue, (ra + rb) / 2, D.eaves, 0));
+}
+
+/** The section's line `line(d)` (inset by d) swept round a quarter circle of radius UBA.winR from the straight body's end x0, facing e. */
+function aLoft(k: ACar, x0: number, e: 1 | -1, line: (d: number) => THREE.Vector2[], m: THREE.Material): void {
+  const ER = UBA.winR;
+  const N = 8;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= N; i++) {
+    const th = (i / N) * (Math.PI / 2);
+    const pts = line(ER * (1 - Math.cos(th)));
+    const x = x0 + e * ER * Math.sin(th);
+    const cols = pts.length;
+    for (const p of pts) pos.push(x, p.y, p.x);
+    if (i) for (let j = 1; j < cols; j++) {
+      const a = (i - 1) * cols + j - 1;
+      idx.push(a, a + 1, a + cols, a + 1, a + cols + 1, a + cols);
     }
   }
+  k.g.add(meshFrom(pos, idx, new THREE.MeshStandardMaterial({ color: (m as THREE.MeshStandardMaterial).color, roughness: 0.45, side: THREE.DoubleSide }), true));
+}
+
+/**
+ * A coupled end (facing e, the straight body ending at x0): the body's section swept round a
+ * quarter circle, the cream band carried round it, then the flat end face with a window two thirds
+ * as tall as the passenger windows, its top level with theirs.
+ */
+function aCoupledEnd(k: ACar, e: 1 | -1, x0: number): void {
+  const { g, W, bb, m } = k;
+  const D = consist.dim;
+  const ER = UBA.winR;
+  const hw = W / 2;
+  const rise = D.roofRise;
+  /** The section inset by d: up one side from yLo to yHi, or over the roof's arch. */
+  const sideLine = (d: number, yLo: number, yHi: number, sgn: number) => [new THREE.Vector2(sgn * (hw - d), yLo), new THREE.Vector2(sgn * (hw - d), yHi)];
+  const archLine = (d: number) =>
+    Array.from({ length: 25 }, (_, i) => {
+      const u = Math.cos((i / 24) * Math.PI);
+      return new THREE.Vector2(u * (hw - d), D.eaves + aRoof(u) * Math.max(0.01, rise - d));
+    });
+  const [c0, c1] = [y(UBA.band[0]), y(UBA.band[1])];
+  for (const sgn of [-1, 1]) {
+    aLoft(k, x0, e, (d) => sideLine(d, bb, c0, sgn), m.blue);
+    aLoft(k, x0, e, (d) => sideLine(d, c0, c1, sgn), m.cream);
+    aLoft(k, x0, e, (d) => sideLine(d, c1, D.eaves, sgn), m.blue);
+  }
+  aLoft(k, x0, e, archLine, m.blue);
+  const face = [new THREE.Vector2(-(hw - ER), bb), new THREE.Vector2(hw - ER, bb), ...archLine(ER)];
+  const fg = new THREE.ShapeGeometry(new THREE.Shape(face.map((p) => new THREE.Vector2(p.x, p.y))));
+  fg.rotateY(e > 0 ? Math.PI / 2 : -Math.PI / 2);
+  g.add(mesh(fg, new THREE.MeshStandardMaterial({ color: UBA.blue, roughness: 0.45, side: THREE.DoubleSide }), x0 + e * ER, 0, 0));
+  const w1 = y(UBA.win[1]);
+  const ewH = ((UBA.win[1] - UBA.win[0]) * 2) / 3;
+  const ew = new THREE.ShapeGeometry(roundedRect(UBA.endWinRatio * ewH, ewH, UBA.winR) as THREE.Shape, 6).rotateY(e > 0 ? Math.PI / 2 : -Math.PI / 2);
+  const em = mesh(ew, m.glass, x0 + e * (ER + 0.006), w1 - ewH / 2, 0);
+  em.castShadow = false;
+  g.add(em);
+}
+
+/** Equipment boxes under a U-Bahn car's floor, between the bogies. */
+function ubahnUnderframe(c: CarEnds, g: THREE.Group, m: THREE.Material): void {
+  const { width: W, bodyBottom: bb } = consist.dim;
+  const clear = ubahnUnderClear(ubahnSingle(c));
+  const x0 = -c.len / 2 + bogieInset(c, false) + clear;
+  const x1 = c.len / 2 - bogieInset(c, true) - clear;
+  const pattern = [[1.6, 0.5], [0.9, 0.38], [2.2, 0.55], [1.2, 0.42], [1.8, 0.5]];
+  let x = x0;
+  for (let i = 0; x < x1 - 0.5; i++) {
+    const [l0, h] = pattern[i % pattern.length];
+    const l = Math.min(l0, x1 - x);
+    g.add(box(l, h, W - 0.5, m, x + l / 2, bb - h / 2, 0));
+    x += l + 0.35;
+  }
+}
+
+/** A door's seams round it, from x0 to x1, on one side. */
+function aSeams(k: ACar, x0: number, x1: number, side: number): void {
+  const z = side * (k.W / 2 + 0.01);
+  const [d0, d1] = [y(UBA.door.bottom), y(UBA.door.top)];
+  for (const x of [x0, x1]) k.g.add(box(0.025, d1 - d0, 0.008, k.m.seam, x, (d0 + d1) / 2, z));
+  for (const yy of [d0, d1]) k.g.add(box(x1 - x0 + 0.025, 0.025, 0.008, k.m.seam, (x0 + x1) / 2, yy, z));
+}
+
+/** A pane w by h, centred, with only its top or only its bottom corners rounded to r. */
+function halfRounded(w: number, h: number, r: number, top: boolean): THREE.ShapeGeometry {
+  const sh = new THREE.Shape();
+  const [x0, x1, y0, y1] = [-w / 2, w / 2, -h / 2, h / 2];
+  if (top) {
+    sh.moveTo(x0, y0);
+    sh.lineTo(x1, y0);
+    sh.lineTo(x1, y1 - r);
+    sh.quadraticCurveTo(x1, y1, x1 - r, y1);
+    sh.lineTo(x0 + r, y1);
+    sh.quadraticCurveTo(x0, y1, x0, y1 - r);
+  } else {
+    sh.moveTo(x0 + r, y0);
+    sh.lineTo(x1 - r, y0);
+    sh.quadraticCurveTo(x1, y0, x1, y0 + r);
+    sh.lineTo(x1, y1);
+    sh.lineTo(x0, y1);
+    sh.lineTo(x0, y0 + r);
+    sh.quadraticCurveTo(x0, y0, x0 + r, y0);
+  }
+  return new THREE.ShapeGeometry(sh, 6);
+}
+
+/**
+ * A window at x, w wide, on one side, split: 'top' (passenger windows) a top pane twice the corners'
+ * radius tall above a bar; 'half' (the cab door's) at half its height; 'none' (the doors') one pane.
+ */
+function aPane(k: ACar, barMat: THREE.Material, x: number, w: number, side: number, split: 'top' | 'half' | 'none' = 'top'): void {
+  const { g, W } = k;
+  const r = UBA.winR;
+  const bar = 0.03;
+  const [y0, y1] = UBA.win.map(y);
+  const parts: [THREE.BufferGeometry, number][] = [];
+  if (split === 'none') parts.push([new THREE.ShapeGeometry(roundedRect(w, y1 - y0, r) as THREE.Shape, 6), (y0 + y1) / 2]);
+  else {
+    const topH = split === 'top' ? 2 * r : (y1 - y0 - bar) / 2;
+    const yb = y1 - topH - bar / 2; // the bar's middle
+    parts.push([halfRounded(w, topH, r, true), y1 - topH / 2], [halfRounded(w, yb - bar / 2 - y0, r, false), (y0 + yb - bar / 2) / 2]);
+    g.add(box(w, bar, 0.006, barMat, x, yb, side * (W / 2 + 0.014)));
+  }
+  for (const [geo, cy] of parts) flatOn(g, W / 2)(geo, k.m.glass, x, cy, side, 0.014);
+}
+
+/** Both sides: the doors in their seams, a window in each leaf; the windows; the cab's narrow door just behind the front's rounded corner, a step under it. */
+function aSides(k: ACar): void {
+  const { c, g, W } = k;
+  const D = consist.dim;
   const DR = UBA.door;
-  const seams = (x0: number, x1: number, side: number) => {
-    const z = side * (W / 2 + 0.01);
-    const [d0, d1] = [y(DR.bottom), y(DR.top)];
-    for (const x of [x0, x1]) g.add(box(0.025, d1 - d0, 0.008, seamMat, x, (d0 + d1) / 2, z));
-    for (const yy of [d0, d1]) g.add(box(x1 - x0 + 0.025, 0.025, 0.008, seamMat, (x0 + x1) / 2, yy, z));
-  };
-  // A pane with only its top or only its bottom corners rounded.
-  const halfRounded = (w: number, h: number, r: number, top: boolean) => {
-    const sh = new THREE.Shape();
-    const [x0, x1, y0, y1] = [-w / 2, w / 2, -h / 2, h / 2];
-    if (top) {
-      sh.moveTo(x0, y0);
-      sh.lineTo(x1, y0);
-      sh.lineTo(x1, y1 - r);
-      sh.quadraticCurveTo(x1, y1, x1 - r, y1);
-      sh.lineTo(x0 + r, y1);
-      sh.quadraticCurveTo(x0, y1, x0, y1 - r);
-    } else {
-      sh.moveTo(x0 + r, y0);
-      sh.lineTo(x1 - r, y0);
-      sh.quadraticCurveTo(x1, y0, x1, y0 + r);
-      sh.lineTo(x1, y1);
-      sh.lineTo(x0, y1);
-      sh.lineTo(x0, y0 + r);
-      sh.quadraticCurveTo(x0, y0, x0 + r, y0);
-    }
-    return new THREE.ShapeGeometry(sh, 6);
-  };
-  // split: 'top' (passenger windows) a top pane twice the corners' radius tall above a bar;
-  // 'half' (the cab door's) split at half its height; 'none' (the doors') one pane.
   const barMat = mat(0xc4c8cc, { metalness: 0.5, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const pane = (x: number, w: number, side: number, split: 'top' | 'half' | 'none' = 'top') => {
-    const r = UBA.winR;
-    const bar = 0.03;
-    const [y0, y1] = UBA.win.map(y);
-    const parts: [THREE.BufferGeometry, number][] = [];
-    if (split === 'none') parts.push([new THREE.ShapeGeometry(roundedRect(w, y1 - y0, r) as THREE.Shape, 6), (y0 + y1) / 2]);
-    else {
-      const topH = split === 'top' ? 2 * r : (y1 - y0 - bar) / 2;
-      const yb = y1 - topH - bar / 2; // the bar's middle
-      parts.push([halfRounded(w, topH, r, true), y1 - topH / 2], [halfRounded(w, yb - bar / 2 - y0, r, false), (y0 + yb - bar / 2) / 2]);
-      g.add(box(w, bar, 0.006, barMat, x, yb, side * (W / 2 + 0.014)));
-    }
-    for (const [geo, cy] of parts) flatOn(g, W / 2)(geo, glass, x, cy, side, 0.014);
-  };
   const layout = aLayout(c);
   for (const side of [-1, 1]) {
     for (const x of layout.doors) {
-      seams(x - DR.w / 2, x + DR.w / 2, side);
-      g.add(box(0.025, y(DR.top) - y(DR.bottom), 0.016, seamMat, x, (y(DR.bottom) + y(DR.top)) / 2, side * (W / 2 + 0.014)));
-      for (const e of [-1, 1]) pane(x + (e * DR.w) / 4, UBA.doorWinW, side, 'none');
+      aSeams(k, x - DR.w / 2, x + DR.w / 2, side);
+      g.add(box(0.025, y(DR.top) - y(DR.bottom), 0.016, k.m.seam, x, (y(DR.bottom) + y(DR.top)) / 2, side * (W / 2 + 0.014)));
+      for (const e of [-1, 1]) aPane(k, barMat, x + (e * DR.w) / 4, UBA.doorWinW, side, 'none');
     }
-    for (const win of layout.windows) pane(win.x, win.w, side);
-    // The cab's narrow door, just behind the front's rounded corner.
+    for (const win of layout.windows) aPane(k, barMat, win.x, win.w, side);
     for (const [cab, e] of [[c.cabFront, 1], [c.cabRear, -1]] as const) {
       if (!cab) continue;
       const front = e * (c.len / 2 - D.nose - noseRound() - UBA.cabDoor.front);
       const back = front - e * UBA.cabDoor.w;
-      seams(Math.min(front, back), Math.max(front, back), side);
-      pane((front + back) / 2, UBA.doorWinW, side, 'half');
-      // A step under it, level with its bottom.
+      aSeams(k, Math.min(front, back), Math.max(front, back), side);
+      aPane(k, barMat, (front + back) / 2, UBA.doorWinW, side, 'half');
       g.add(box(UBA.cabDoor.w + 0.1, 0.03, 0.08, mat(0xa9afb6, { metalness: 0.4, roughness: 0.45 }), (front + back) / 2, y(DR.bottom) - 0.015, side * (W / 2 + 0.04)));
     }
   }
-  if (c.cabFront) buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false, bogieIn: bogieInset(c, true) });
-  if (c.cabRear) buildNose(g, -1, c.len / 2, { frontOfTrain: false, rearOfTrain: lastOfTrain(index), bogieIn: bogieInset(c, false) });
-  return unitRunningGear(g, c, dark);
 }
 
-/** A Munich U-Bahn C2 car on its own bogies (single axles if too short), with the front at a cab. */
-export function makeC2Car(c: UnitCar, index: number): Car {
+/** A Munich U-Bahn A-class car: a cab with a narrow door behind it at one end, short-coupled to its partner at the other. */
+function makeACar(c: UnitCar, index: number): Car {
+  const k = aCar(c);
+  const { g } = k;
+  aBody(k);
+  if (!c.cabFront) aCoupledEnd(k, 1, k.rb);
+  if (!c.cabRear) aCoupledEnd(k, -1, k.ra);
+  ubahnUnderframe(c, g, k.m.dark);
+  aSides(k);
+  if (c.cabFront) buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false, bogieIn: bogieInset(c, true) });
+  if (c.cabRear) buildNose(g, -1, c.len / 2, { frontOfTrain: false, rearOfTrain: lastOfTrain(index), bogieIn: bogieInset(c, false) });
+  return unitRunningGear(g, c, k.m.dark);
+}
+
+/** What a C2 car's parts share. */
+interface C2Car {
+  c: UnitCar;
+  g: THREE.Group;
+  W: number;
+  bb: number;
+  xa: number;
+  xb: number;
+  onSide: ReturnType<typeof flatOn>;
+  m: { blue: THREE.Material; dark: THREE.Material; glass: THREE.Material };
+}
+
+function c2Car(c: UnitCar): C2Car {
   const D = consist.dim;
   const g = new THREE.Group();
-  const W = D.width;
-  const onSide = flatOn(g, W / 2);
-  const bb = D.bodyBottom;
-  const y = (h: number) => RAIL_TOP + h;
-  const blue = mat(UB.blue, { roughness: 0.45 });
-  const dark = mat(0x4b5057, { roughness: 0.8 });
-  const glass = mat(UB.glass, { roughness: 0.12, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const m = {
+    blue: mat(UB.blue, { roughness: 0.45 }),
+    dark: mat(0x4b5057, { roughness: 0.8 }),
+    glass: mat(UB.glass, { roughness: 0.12, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+  };
   const [xa, xb] = unitBody(c);
+  return { c, g, W: D.width, bb: D.bodyBottom, xa, xb, onSide: flatOn(g, D.width / 2), m };
+}
+
+/**
+ * The C2's body: blue, its bands along the flat sides (which stop at a cab where the nose's flanks
+ * begin), silver from the doors' tops up to the eaves; a low arched roof, silver, a dark grey stripe
+ * over all but its edges.
+ */
+function c2Body(k: C2Car): void {
+  const { c, g, W, bb, xa, xb } = k;
+  const D = consist.dim;
   const bodyL = xb - xa;
   const mid = (xa + xb) / 2;
-  // At a cab the flat sides stop where the nose's flanks begin, set back by its rounding.
   const sa = c.cabRear ? xa + noseRound() : xa;
   const sb = c.cabFront ? xb - noseRound() : xb;
   const sideL = sb - sa;
   const sideMid = (sa + sb) / 2;
-  g.add(box(sideL, D.eaves - bb, W, blue, sideMid, (bb + D.eaves) / 2, 0));
+  g.add(box(sideL, D.eaves - bb, W, k.m.blue, sideMid, (bb + D.eaves) / 2, 0));
   g.add(box(sideL + 0.01, y(UB.darkTop) - bb, W + 0.012, mat(UB.dark, { roughness: 0.6 }), sideMid, (bb + y(UB.darkTop)) / 2, 0));
   g.add(box(sideL + 0.01, y(UB.silverTop) - y(UB.darkTop), W + 0.012, mat(UB.silver, { roughness: 0.4 }), sideMid, (y(UB.darkTop) + y(UB.silverTop)) / 2, 0));
-  // Silver from the doors' tops up to the eaves.
   const silver = mat(UB.silver, { roughness: 0.4 });
   if (D.eaves - y(UB.door.top) > 0.005) g.add(box(sideL + 0.01, D.eaves - y(UB.door.top), W + 0.012, silver, sideMid, (y(UB.door.top) + D.eaves) / 2, 0));
-  // A low arched roof: silver, with a dark grey stripe over all but its edges.
-  const roof = new THREE.CylinderGeometry(W / 2, W / 2, bodyL, 48, 1, false, 0, Math.PI)
-    .rotateZ(Math.PI / 2)
-    .scale(1, D.roofRise / (W / 2), 1);
-  if (c.cabFront) curveRoofEnd(roof, bodyL / 2, -1, W / 2, noseRound());
-  if (c.cabRear) curveRoofEnd(roof, -bodyL / 2, 1, W / 2, noseRound());
-  g.add(mesh(roof, silver, mid, D.eaves, 0));
-  const roofMat = mat(UB.roof, { roughness: 0.6 });
-  {
-    const k = UB.roofU;
-    const r0 = W / 2 + 0.006;
-    const stripe = new THREE.CylinderGeometry(r0, r0, bodyL, 32, 1, true, Math.acos(k), Math.acos(-k) - Math.acos(k))
+  /** Part of the roof's arch from angle θ0 over θ: rounded at a cab end. */
+  const arch = (r: number, segments: number, open: boolean, th0: number, th: number) => {
+    const geo = new THREE.CylinderGeometry(r, r, bodyL, segments, 1, open, th0, th)
       .rotateZ(Math.PI / 2)
       .scale(1, D.roofRise / (W / 2), 1);
-    if (c.cabFront) curveRoofEnd(stripe, bodyL / 2, -1, W / 2, noseRound());
-    if (c.cabRear) curveRoofEnd(stripe, -bodyL / 2, 1, W / 2, noseRound());
-    const sm = mesh(stripe, roofMat, mid, D.eaves, 0);
-    sm.castShadow = false;
-    g.add(sm);
-  }
-  // Equipment boxes under the floor, between the bogies.
-  {
-    const inF = bogieInset(c, true);
-    const inR = bogieInset(c, false);
-    const clear = ubahnUnderClear(ubahnSingle(c));
-    const x0 = -c.len / 2 + inR + clear;
-    const x1 = c.len / 2 - inF - clear;
-    const pattern = [[1.6, 0.5], [0.9, 0.38], [2.2, 0.55], [1.2, 0.42], [1.8, 0.5]];
-    const gap = 0.35;
-    const boxMat = mat(0x3a3e43, { roughness: 0.75 });
-    let x = x0;
-    for (let i = 0; x < x1 - 0.5; i++) {
-      const [l0, h] = pattern[i % pattern.length];
-      const l = Math.min(l0, x1 - x);
-      g.add(box(l, h, W - 0.5, boxMat, x + l / 2, bb - h / 2, 0));
-      x += l + gap;
-    }
-  }
-
-  // Doors in the body's colours, outlined by their seams, a tall window in each leaf.
-  const doors = unitDoors(c);
-  const DR = UB.door;
-  const seamMat = mat(0x2a2e33, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  const stepMat = mat(0xa9afb6, { metalness: 0.4, roughness: 0.45 });
-  const seams = (x0: number, x1: number, top: number, side: number) => {
-    const z = side * (W / 2 + 0.01);
-    // The top seam's upper edge on the silver's lower edge.
-    const d0 = y(DR.bottom);
-    const st = top - 0.0125;
-    for (const x of [x0, x1]) g.add(box(0.025, st - d0, 0.008, seamMat, x, (d0 + st) / 2, z));
-    for (const yy of [d0, st]) g.add(box(x1 - x0 + 0.025, 0.025, 0.008, seamMat, (x0 + x1) / 2, yy, z));
+    if (c.cabFront) curveRoofEnd(geo, bodyL / 2, -1, W / 2, noseRound());
+    if (c.cabRear) curveRoofEnd(geo, -bodyL / 2, 1, W / 2, noseRound());
+    return geo;
   };
+  g.add(mesh(arch(W / 2, 48, false, 0, Math.PI), silver, mid, D.eaves, 0));
+  const roofMat = mat(UB.roof, { roughness: 0.6 });
+  const u = UB.roofU;
+  const sm = mesh(arch(W / 2 + 0.006, 32, true, Math.acos(u), Math.acos(-u) - Math.acos(u)), roofMat, mid, D.eaves, 0);
+  sm.castShadow = false;
+  g.add(sm);
+}
+
+/** The passenger doors in the body's colours, outlined by their seams, a tall window in each leaf, a step along the bottom level with the floor. */
+function c2Doors(k: C2Car, doors: number[], seamMat: THREE.Material, stepMat: THREE.Material): void {
+  const { g, W } = k;
+  const DR = UB.door;
+  const d0 = y(DR.bottom);
+  // (the top seam's upper edge on the silver's lower edge)
+  const st = y(DR.top) - 0.0125;
   for (const x of doors) {
     for (const side of [-1, 1]) {
-      seams(x - DR.w / 2, x + DR.w / 2, y(DR.top), side);
-      g.add(box(0.025, y(DR.top) - y(DR.bottom), 0.016, dark, x, (y(DR.bottom) + y(DR.top)) / 2, side * (W / 2 + 0.014))); // the leaves' meeting edges
-      // A step along its bottom, level with the floor.
+      const z = side * (W / 2 + 0.01);
+      const [x0, x1] = [x - DR.w / 2, x + DR.w / 2];
+      for (const sx of [x0, x1]) g.add(box(0.025, st - d0, 0.008, seamMat, sx, (d0 + st) / 2, z));
+      for (const yy of [d0, st]) g.add(box(x1 - x0 + 0.025, 0.025, 0.008, seamMat, (x0 + x1) / 2, yy, z));
+      // (the leaves' meeting edges)
+      g.add(box(0.025, y(DR.top) - y(DR.bottom), 0.016, k.m.dark, x, (y(DR.bottom) + y(DR.top)) / 2, side * (W / 2 + 0.014)));
       g.add(box(UB.stepW, 0.03, 0.06, stepMat, x, y(DR.bottom) - 0.015, side * (W / 2 + 0.03)));
       for (const e of [-1, 1]) {
-        onSide(new THREE.ShapeGeometry(roundedRect(DR.paneW, DR.pane[1] - DR.pane[0], 0.02) as THREE.Shape, 2), glass, x + (e * DR.w) / 4, y((DR.pane[0] + DR.pane[1]) / 2), side, 0.02);
+        k.onSide(new THREE.ShapeGeometry(roundedRect(DR.paneW, DR.pane[1] - DR.pane[0], 0.02) as THREE.Shape, 2), k.m.glass, x + (e * DR.w) / 4, y((DR.pane[0] + DR.pane[1]) / 2), side, 0.02);
       }
     }
   }
+}
 
-  // The cab's door in the nose's flank, its top front corner following the flank's curved top edge.
-  for (const [cab, e] of [[c.cabFront, 1], [c.cabRear, -1]] as const) {
-    if (!cab) continue;
-    const end = e * (c.len / 2 - D.nose);
-    const face = e * (c.len / 2);
-    const curve = ubahnNoseCurve(face, end, bb, D.eaves);
-    // The flank's top edge: the side profile, set back by the corners' rounding.
-    const flankTop = (x: number) => {
-      let lo = 0;
-      let hi = 1;
-      for (let k = 0; k < 30; k++) {
-        const m = (lo + hi) / 2;
-        if ((curve.getPoint(m).x - e * noseRound() - x) * e > 0) lo = m;
-        else hi = m;
-      }
-      return curve.getPoint((lo + hi) / 2).y;
-    };
-    // The flank's curve starts the corners' rounding behind the nose's end.
-    const back = end - e * noseRound() + e * UB.cabDoor.back;
-    const front = back + e * UB.cabDoor.w;
-    const N = 12;
-    const xs = Array.from({ length: N + 1 }, (_, i) => back + ((front - back) * i) / N);
-    // Its top seam's upper edge on the silver: the doors' tops, or the flank's curved top edge.
-    const topAt = (x: number, inset: number) => Math.min(y(DR.top), flankTop(x)) - 0.0125 - inset;
-    const d0 = y(DR.bottom);
-    for (const side of [-1, 1]) {
-      const z = side * (W / 2 + 0.01);
-      for (const x of [back, front]) g.add(box(0.025, topAt(x, 0) - d0, 0.008, seamMat, x, (d0 + topAt(x, 0)) / 2, z));
-      g.add(box(UB.cabDoor.w + 0.025, 0.025, 0.008, seamMat, (back + front) / 2, d0, z));
-      for (let i = 0; i < N; i++) {
-        const [xa, xb] = [xs[i], xs[i + 1]];
-        const [ya, yb] = [topAt(xa, 0), topAt(xb, 0)];
-        const seg = box(Math.hypot(xb - xa, yb - ya) + 0.02, 0.025, 0.008, seamMat, (xa + xb) / 2, (ya + yb) / 2, z);
-        seg.rotation.z = Math.atan2(yb - ya, xb - xa);
-        g.add(seg);
-      }
-      // The window: its bottom level with the others'; its top as far below the door's top as
-      // theirs, following it forwards.
-      const m0 = (back + front) / 2;
-      const hw = UB.cabDoor.paneW / 2;
-      const pts: THREE.Vector2[] = [new THREE.Vector2(-hw, y(DR.pane[0])), new THREE.Vector2(hw, y(DR.pane[0]))];
-      for (let i = 0; i <= 10; i++) {
-        const lx = hw - (2 * hw * i) / 10;
-        pts.push(new THREE.Vector2(lx, topAt(m0 + lx * side, topAt(back, 0) - y(DR.pane[1]))));
-      }
-      onSide(new THREE.ShapeGeometry(new THREE.Shape(pts)), glass, m0, 0, side, 0.02);
-      // The side window ahead of the door, in a black border: an upright rear edge, its front
-      // edge following the flank's outline CW.inset inside it.
-      const CW = UB.cabWin;
-      const rear = front + e * CW.gap;
-      const outline = curve.getPoints(160).map((p) => new THREE.Vector2(p.x - e * noseRound(), p.y));
-      const offsetLine = (off: number) =>
-        outline.slice(1, -1).map((p, k) => {
-          const a = outline[k];
-          const b = outline[k + 2];
-          // Inwards: back from the face and down from the top.
-          const n = new THREE.Vector2(-(b.y - a.y), b.x - a.x).multiplyScalar(e).normalize();
-          return p.clone().addScaledVector(n, off);
-        });
-      for (const [ins, m1, out] of [[0, mat(0x111214, { roughness: 0.5, side: THREE.DoubleSide }), 0.012], [0.035, mat(UB.glass, { roughness: 0.12, metalness: 0.4, side: THREE.DoubleSide }), 0.018]] as const) {
-        const y0 = y(DR.pane[0]) + ins; // the border's bottom level with the other windows' bottoms
-        const r0 = rear - e * (0.035 - ins);
-        const line = offsetLine(CW.inset - 0.035 + ins);
-        // The offset outline from where it crosses the bottom up to where it crosses the rear edge.
-        const pts: THREE.Vector2[] = [new THREE.Vector2(r0, y0)];
-        let started = false;
-        for (let k = 1; k < line.length; k++) {
-          const [a, b] = [line[k - 1], line[k]];
-          if (!started) {
-            if ((a.y - y0) * (b.y - y0) <= 0 && a.y !== b.y) {
-              pts.push(a.clone().lerp(b, (y0 - a.y) / (b.y - a.y)));
-              started = true;
-            }
-            continue;
-          }
-          if ((a.x - r0) * (b.x - r0) <= 0 && a.x !== b.x) {
-            pts.push(a.clone().lerp(b, (r0 - a.x) / (b.x - a.x)));
-            break;
-          }
-          pts.push(b.clone());
+/**
+ * The side window ahead of a cab's door (its rear edge at x = rear), in a black border: an upright
+ * rear edge, its front edge following the flank's outline (the nose's side profile `curve`, end e)
+ * UB.cabWin.inset inside it, its bottom level with the other windows'.
+ */
+function c2CabSideWindow(k: C2Car, curve: THREE.CubicBezierCurve, e: 1 | -1, rear: number, side: number): void {
+  const outline = curve.getPoints(160).map((p) => new THREE.Vector2(p.x - e * noseRound(), p.y));
+  const offsetLine = (off: number) =>
+    outline.slice(1, -1).map((p, i) => {
+      const a = outline[i];
+      const b = outline[i + 2];
+      // (inwards: back from the face and down from the top)
+      const n = new THREE.Vector2(-(b.y - a.y), b.x - a.x).multiplyScalar(e).normalize();
+      return p.clone().addScaledVector(n, off);
+    });
+  for (const [ins, m1, out] of [[0, mat(0x111214, { roughness: 0.5, side: THREE.DoubleSide }), 0.012], [0.035, mat(UB.glass, { roughness: 0.12, metalness: 0.4, side: THREE.DoubleSide }), 0.018]] as const) {
+    const y0 = y(UB.door.pane[0]) + ins;
+    const r0 = rear - e * (0.035 - ins);
+    const line = offsetLine(UB.cabWin.inset - 0.035 + ins);
+    // The offset outline from where it crosses the bottom up to where it crosses the rear edge.
+    const pts: THREE.Vector2[] = [new THREE.Vector2(r0, y0)];
+    let started = false;
+    for (let i = 1; i < line.length; i++) {
+      const [a, b] = [line[i - 1], line[i]];
+      if (!started) {
+        if ((a.y - y0) * (b.y - y0) <= 0 && a.y !== b.y) {
+          pts.push(a.clone().lerp(b, (y0 - a.y) / (b.y - a.y)));
+          started = true;
         }
-        if (pts.length < 3) continue;
-        const wg = new THREE.ShapeGeometry(new THREE.Shape(pts));
-        const pos = wg.attributes.position;
-        for (let k = 0; k < pos.count; k++) pos.setZ(k, side * (W / 2 + out));
-        pos.needsUpdate = true;
-        wg.computeVertexNormals();
-        const wm = mesh(wg, m1);
-        wm.castShadow = false;
-        g.add(wm);
+        continue;
       }
+      if ((a.x - r0) * (b.x - r0) <= 0 && a.x !== b.x) {
+        pts.push(a.clone().lerp(b, (r0 - a.x) / (b.x - a.x)));
+        break;
+      }
+      pts.push(b.clone());
     }
+    if (pts.length < 3) continue;
+    const wg = new THREE.ShapeGeometry(new THREE.Shape(pts));
+    const pos = wg.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setZ(i, side * (k.W / 2 + out));
+    pos.needsUpdate = true;
+    wg.computeVertexNormals();
+    const wm = mesh(wg, m1);
+    wm.castShadow = false;
+    k.g.add(wm);
   }
+}
 
+/** The cab's door in the nose's flank (end e), its top front corner following the flank's curved top edge; the side window ahead of it. */
+function c2CabDoor(k: C2Car, e: 1 | -1, seamMat: THREE.Material): void {
+  const { c, g, W } = k;
+  const D = consist.dim;
+  const DR = UB.door;
+  const end = e * (c.len / 2 - D.nose);
+  const curve = ubahnNoseCurve(e * (c.len / 2), end, k.bb, D.eaves);
+  /** The flank's top edge at x: the side profile, set back by the corners' rounding. */
+  const flankTop = (x: number) => {
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 30; i++) {
+      const m = (lo + hi) / 2;
+      if ((curve.getPoint(m).x - e * noseRound() - x) * e > 0) lo = m;
+      else hi = m;
+    }
+    return curve.getPoint((lo + hi) / 2).y;
+  };
+  // (the flank's curve starts the corners' rounding behind the nose's end)
+  const back = end - e * noseRound() + e * UB.cabDoor.back;
+  const front = back + e * UB.cabDoor.w;
+  const N = 12;
+  const xs = Array.from({ length: N + 1 }, (_, i) => back + ((front - back) * i) / N);
+  /** Its top seam's upper edge on the silver (the doors' tops, or the flank's curved top edge), less inset. */
+  const topAt = (x: number, inset: number) => Math.min(y(DR.top), flankTop(x)) - 0.0125 - inset;
+  const d0 = y(DR.bottom);
+  for (const side of [-1, 1]) {
+    const z = side * (W / 2 + 0.01);
+    for (const x of [back, front]) g.add(box(0.025, topAt(x, 0) - d0, 0.008, seamMat, x, (d0 + topAt(x, 0)) / 2, z));
+    g.add(box(UB.cabDoor.w + 0.025, 0.025, 0.008, seamMat, (back + front) / 2, d0, z));
+    for (let i = 0; i < N; i++) {
+      const [xa, xb] = [xs[i], xs[i + 1]];
+      const [ya, yb] = [topAt(xa, 0), topAt(xb, 0)];
+      const seg = box(Math.hypot(xb - xa, yb - ya) + 0.02, 0.025, 0.008, seamMat, (xa + xb) / 2, (ya + yb) / 2, z);
+      seg.rotation.z = Math.atan2(yb - ya, xb - xa);
+      g.add(seg);
+    }
+    // The window: its bottom level with the others'; its top as far below the door's top as theirs, following it forwards.
+    const m0 = (back + front) / 2;
+    const hw = UB.cabDoor.paneW / 2;
+    const pts: THREE.Vector2[] = [new THREE.Vector2(-hw, y(DR.pane[0])), new THREE.Vector2(hw, y(DR.pane[0]))];
+    for (let i = 0; i <= 10; i++) {
+      const lx = hw - (2 * hw * i) / 10;
+      pts.push(new THREE.Vector2(lx, topAt(m0 + lx * side, topAt(back, 0) - y(DR.pane[1]))));
+    }
+    k.onSide(new THREE.ShapeGeometry(new THREE.Shape(pts)), k.m.glass, m0, 0, side, 0.02);
+    c2CabSideWindow(k, curve, e, front + e * UB.cabWin.gap, side);
+  }
+}
+
+/** The windows, nearly square-cornered; the lettering between each pair of doors, on the silver. */
+function c2WindowsAndLettering(k: C2Car, doors: number[]): void {
+  const { c, g, W } = k;
   const pb = unitSaloon(c)[1];
-  const clear = DR.w / 2 + UB.doorGap;
+  const clear = UB.door.w / 2 + UB.doorGap;
   const [w0, w1] = UB.win.map(y);
   for (const win of ubahnLayout(c).windows) {
-    for (const side of [-1, 1]) {
-      onSide(new THREE.ShapeGeometry(roundedRect(win.w, w1 - w0, 0.02) as THREE.Shape, 2), glass, win.x, (w0 + w1) / 2, side, 0.012); // nearly square-cornered
-    }
+    for (const side of [-1, 1]) k.onSide(new THREE.ShapeGeometry(roundedRect(win.w, w1 - w0, 0.02) as THREE.Shape, 2), k.m.glass, win.x, (w0 + w1) / 2, side, 0.012);
   }
-  // Lettering between each pair of doors, on the silver.
   const gaps = doors.length > 1 ? doors.slice(1).map((x, i) => [doors[i] + clear, x - clear]) : [[doors[0] + clear, pb - 0.3]];
   const m = mat(0x3d6fc0, { roughness: 0.5 });
   const letterMid = (y(UB.darkTop) + y(UB.silverTop)) / 2;
   for (const [a, b] of gaps) addFittedLetters(g, letterFont(), stock.lettering, a, b, { cap: 0.2, minCap: 0.1, tracking: 0.12, mid: letterMid, z: W / 2 + 0.012, m });
+}
 
+/** A Munich U-Bahn C2 car on its own bogies (single axles if too short), with the front at a cab. */
+function makeC2Car(c: UnitCar, index: number): Car {
+  const k = c2Car(c);
+  const { g } = k;
+  c2Body(k);
+  ubahnUnderframe(c, g, mat(0x3a3e43, { roughness: 0.75 }));
+  const doors = unitDoors(c);
+  const seamMat = mat(0x2a2e33, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  c2Doors(k, doors, seamMat, mat(0xa9afb6, { metalness: 0.4, roughness: 0.45 }));
+  if (c.cabFront) c2CabDoor(k, 1, seamMat);
+  if (c.cabRear) c2CabDoor(k, -1, seamMat);
+  c2WindowsAndLettering(k, doors);
   if (c.cabFront) buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false, bogieIn: bogieInset(c, true) });
   if (c.cabRear) buildNose(g, -1, c.len / 2, { frontOfTrain: false, rearOfTrain: lastOfTrain(index), bogieIn: bogieInset(c, false) });
-  return unitRunningGear(g, c, dark);
+  return unitRunningGear(g, c, k.m.dark);
 }
 
 

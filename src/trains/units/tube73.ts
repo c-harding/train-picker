@@ -398,240 +398,308 @@ function tubeBogieInset(c: CarEnds, front: boolean): number {
   return Math.min(cab ? consist.endBogie : T.bogieIn, c.len / 2 - 1.6);
 }
 
-/** A car: white, its doors red, a blue skirt; the roof arched over from the shoulders, dark grey across its top. */
-export function makeTubeCar(c: UnitCar, index: number): Car {
+/** What a tube car's parts share: its frame along x, its side's layout and its materials. */
+interface TubeCar {
+  c: UnitCar;
+  g: THREE.Group;
+  W: number;
+  bb: number;
+  xa: number;
+  xb: number;
+  /** Where the red cab ends start (±Infinity without a cab). */
+  ra: number;
+  rb: number;
+  /** Where the body's full outline ends towards the rear and the front (±Infinity at a cab). */
+  fa: number;
+  fb: number;
+  /** How far back a plain end's corners are (the nose's rounding). */
+  A: number;
+  /** Whether each end (rear, front) is a plain end, drawn in to END_PLAN. */
+  tapered: [boolean, boolean];
+  endOutline: number[][];
+  doors: ReturnType<typeof tubeLayout>['doors'];
+  windows: { x: number; w: number }[];
+  /** The doors' spans along x: their niches. */
+  spans: number[][];
+  nicheTop: number;
+  m: { white: THREE.Material; red: THREE.Material; blue: THREE.Material; black: THREE.Material; dark: THREE.Material; glass: THREE.Material; step: THREE.Material };
+}
+
+function tubeCar(c: UnitCar): TubeCar {
   const D = consist.dim;
-  const g = new THREE.Group();
-  const W = D.width;
-  const bb = D.bodyBottom;
-  const white = mat(T.white, { roughness: 0.4 });
-  const red = mat(T.red, { roughness: 0.4 });
-  const blue = mat(T.blue, { roughness: 0.45 });
-  const black = mat(T.black, { roughness: 0.5 });
-  const dark = mat(T.under, { roughness: 0.8 });
-  const glass = mat(T.glass, { roughness: 0.12, metalness: 0.4 });
-  const stepMat = mat(0xa9afb6, { metalness: 0.4, roughness: 0.45 });
+  const m = {
+    white: mat(T.white, { roughness: 0.4 }),
+    red: mat(T.red, { roughness: 0.4 }),
+    blue: mat(T.blue, { roughness: 0.45 }),
+    black: mat(T.black, { roughness: 0.5 }),
+    dark: mat(T.under, { roughness: 0.8 }),
+    glass: mat(T.glass, { roughness: 0.12, metalness: 0.4 }),
+    step: mat(0xa9afb6, { metalness: 0.4, roughness: 0.45 }),
+  };
   const [xa, xb] = unitBody(c);
-  // At a cab the flat sides stop where the front's corners begin, set back by their rounding.
+  const { doors, windows } = tubeLayout(c);
+  const A = noseRound();
+  const tapered: [boolean, boolean] = [!c.cabRear, !c.cabFront];
+  return {
+    c, g: new THREE.Group(), W: D.width, bb: D.bodyBottom, xa, xb,
+    // (at a cab, everything ahead of the cab door's front edge is red, sides and roof alike)
+    ra: c.cabRear ? xa + T.cab[0] : -Infinity,
+    rb: c.cabFront ? xb - T.cab[0] : Infinity,
+    fa: tapered[0] ? xa + A : -Infinity,
+    fb: tapered[1] ? xb - A : Infinity,
+    A, tapered, endOutline: END_PLAN(), doors, windows,
+    spans: doors.map((d) => [d.x - d.w / 2, d.x + d.w / 2]),
+    nicheTop: y(T.doorTop),
+    m,
+  };
+}
+
+/**
+ * A plain end's stretch (e: −1 the rear's, 1 the front's) from h0 up to h1: the body below the
+ * shoulders is an extrusion of END_PLAN there, its outline `inset` in (no further back than the stretch).
+ */
+function tubeEndBlock(k: TubeCar, e: 1 | -1, h0: number, h1: number, m: THREE.Material, inset = 0): void {
+  const end = e > 0 ? k.xb : k.xa;
+  const pts = k.endOutline.filter(([hw]) => hw > 0).map(([hw, back]) => [Math.min(back + inset, k.A), hw - inset]);
+  const outline = [...[...pts].reverse().map(([b, h]) => new THREE.Vector2(end - e * b, h)), ...pts.map(([b, h]) => new THREE.Vector2(end - e * b, -h))];
+  // (the outline in x and z, extruded upwards: rotated, the shape's y is z and its depth runs down from h1)
+  k.g.add(mesh(new THREE.ExtrudeGeometry(new THREE.Shape(outline), { depth: h1 - h0, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, h1, 0), m));
+}
+/** A roof piece over a plain end's stretch (its end at x = end, facing e) set back to the outline at the end. */
+function tubeTaperEnd(k: TubeCar, geo: THREE.BufferGeometry, end: number, e: 1 | -1): void {
+  curveRoofEnd(geo, end, -e, k.W / 2, k.A, false, endRound);
+  geo.computeVertexNormals();
+}
+/** A plain end's stretch, [x0, x1] in order along x. */
+const tubeEndPiece = (k: TubeCar, e: 1 | -1): [number, number] => (e > 0 ? [k.fb, k.xb] : [k.xa, k.fa]);
+
+/** The plain side from a to b: blue below the skirt's top, white above (in place of each other, not over), red at the cab ends; tapered at a plain end. */
+function tubePlainSide(k: TubeCar, a: number, b: number): void {
+  const { g, W, bb, ra, rb, fa, fb, m } = k;
+  const eaves = consist.dim.eaves;
+  for (const [p, q, cab] of [[a, Math.min(b, ra), true], [Math.max(a, ra), Math.min(b, rb), false], [Math.max(a, rb), b, true]] as const) {
+    if (q - p < 1e-6) continue;
+    if (cab) {
+      g.add(box(q - p, eaves - bb, W, m.red, (p + q) / 2, (bb + eaves) / 2, 0));
+      continue;
+    }
+    const [p1, q1] = [Math.max(p, fa), Math.min(q, fb)];
+    if (q1 - p1 > 1e-6) {
+      g.add(box(q1 - p1, y(T.skirtTop) - bb, W, m.blue, (p1 + q1) / 2, (bb + y(T.skirtTop)) / 2, 0));
+      g.add(box(q1 - p1, eaves - y(T.skirtTop), W, m.white, (p1 + q1) / 2, (y(T.skirtTop) + eaves) / 2, 0));
+    }
+    for (const [e, beyond] of [[-1, p < fa - 1e-6], [1, q > fb + 1e-6]] as const) {
+      if (!beyond) continue;
+      tubeEndBlock(k, e, bb, y(T.skirtTop), m.blue);
+      tubeEndBlock(k, e, y(T.skirtTop), eaves, m.white);
+    }
+  }
+}
+
+/**
+ * The body below the shoulders: boxes the full width, except over each door's niche (set back
+ * T.doorIndent from its floor up), where the blue skirt runs only up to the step. At a cab the flat
+ * sides stop where the front's corners begin.
+ */
+function tubeBodySides(k: TubeCar): void {
+  const { c, g, W, bb, xa, xb, m } = k;
+  const eaves = consist.dim.eaves;
   const sa = c.cabRear ? xa + noseRound() : xa;
   const sb = c.cabFront ? xb - noseRound() : xb;
-  // Each door stands in a niche, set back DOOR_INDENT from its floor to its top (up into
-  // the roof's arch); elsewhere the body is its full section. The sides, below the shoulders: boxes,
-  // narrower over the niches (the blue skirt only below the floor there)
-  const { doors, windows } = tubeLayout(c);
-  const IND = T.doorIndent;
-  const nicheTop = y(T.doorTop); // (the door filling it to its top)
-  const spans = doors.map((d) => [d.x - d.w / 2, d.x + d.w / 2]);
-  // At a cab, everything ahead of the cab door's front edge is red, sides and roof alike
-  const [ra, rb] = [c.cabRear ? xa + T.cab[0] : -Infinity, c.cabFront ? xb - T.cab[0] : Infinity];
-  // Each plain end (where cars meet) is set back in plan to END_PLAN over its last stretch, as deep
-  // as its corners: below the shoulders the body's an extrusion of that outline there, the roof set
-  // back over it to meet it, as a cab's is (see curveRoofEnd). [rear (xa), front (xb)]
-  const endOutline = END_PLAN();
-  const A = noseRound();
-  const tapered = [!c.cabRear, !c.cabFront];
-  /** Where the body's full outline ends towards the rear and the front. */
-  const [fa, fb] = [tapered[0] ? xa + A : -Infinity, tapered[1] ? xb - A : Infinity];
-  /** A plain end's stretch (e: −1 the rear's, 1 the front's) from h0 up to h1, its outline `inset` in from END_PLAN's (no further back than the stretch). */
-  const endBlock = (e: 1 | -1, h0: number, h1: number, m: THREE.Material, inset = 0) => {
-    const end = e > 0 ? xb : xa;
-    const pts = endOutline.filter(([hw]) => hw > 0).map(([hw, back]) => [Math.min(back + inset, A), hw - inset]);
-    const outline = [...[...pts].reverse().map(([b, h]) => new THREE.Vector2(end - e * b, h)), ...pts.map(([b, h]) => new THREE.Vector2(end - e * b, -h))];
-    // (the outline in x and z, extruded upwards: rotated, the shape's y is z and its depth runs down from h1)
-    g.add(mesh(new THREE.ExtrudeGeometry(new THREE.Shape(outline), { depth: h1 - h0, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, h1, 0), m));
-  };
-  /** A roof piece over a plain end's stretch (its end at x = end, facing e) set back to the outline at the end. */
-  const taperEnd = (geo: THREE.BufferGeometry, end: number, e: 1 | -1) => {
-    curveRoofEnd(geo, end, -e, W / 2, A, false, endRound);
-    geo.computeVertexNormals();
-  };
-  /** A plain end's stretch: [x0, x1] in order along x. */
-  const endPieces = (e: 1 | -1): [number, number][] => [e > 0 ? [fb, xb] : [xa, fa]];
-  /** The plain side from a to b: blue below the skirt's top, white above (in place of each other, not over), red at the cab ends; tapered at a plain end. */
-  const plainSide = (a: number, b: number) => {
-    for (const [p, q, cab] of [[a, Math.min(b, ra), true], [Math.max(a, ra), Math.min(b, rb), false], [Math.max(a, rb), b, true]] as const) {
-      if (q - p < 1e-6) continue;
-      if (cab) g.add(box(q - p, D.eaves - bb, W, red, (p + q) / 2, (bb + D.eaves) / 2, 0));
-      else {
-        const [p1, q1] = [Math.max(p, fa), Math.min(q, fb)];
-        if (q1 - p1 > 1e-6) {
-          g.add(box(q1 - p1, y(T.skirtTop) - bb, W, blue, (p1 + q1) / 2, (bb + y(T.skirtTop)) / 2, 0));
-          g.add(box(q1 - p1, D.eaves - y(T.skirtTop), W, white, (p1 + q1) / 2, (y(T.skirtTop) + D.eaves) / 2, 0));
-        }
-        for (const [e, beyond] of [[-1, p < fa - 1e-6], [1, q > fb + 1e-6]] as const) {
-          if (!beyond) continue;
-          endBlock(e, bb, y(T.skirtTop), blue);
-          endBlock(e, y(T.skirtTop), D.eaves, white);
-        }
-      }
-    }
-  };
   let from = sa;
-  for (const [d0, d1] of [...spans, [sb, sb]]) {
-    if (d0 > from) plainSide(from, d0);
+  for (const [d0, d1] of [...k.spans, [sb, sb]]) {
+    if (d0 > from) tubePlainSide(k, from, d0);
     if (d1 > d0) {
-      // (under a door, up to the step's underside: the step is the top there)
       const [, stepH] = T.step;
-      g.add(box(d1 - d0, y(T.floor) - stepH - bb, W, blue, (d0 + d1) / 2, (bb + y(T.floor) - stepH) / 2, 0));
-      g.add(box(d1 - d0, D.eaves - y(T.floor), W - 2 * IND, white, (d0 + d1) / 2, (y(T.floor) + D.eaves) / 2, 0));
+      g.add(box(d1 - d0, y(T.floor) - stepH - bb, W, m.blue, (d0 + d1) / 2, (bb + y(T.floor) - stepH) / 2, 0));
+      g.add(box(d1 - d0, eaves - y(T.floor), W - 2 * T.doorIndent, m.white, (d0 + d1) / 2, (y(T.floor) + eaves) / 2, 0));
     }
     from = d1;
   }
-  // The roof over them: swept along the car from its section, set back over the niches (see roofShell)
-  const plan = endRound;
-  const [wa, wb] = [Math.max(xa, ra), Math.min(xb, rb)];
-  g.add(mesh(roofShell(Math.max(wa, fa), Math.min(wb, fb), spans, IND, nicheTop, [false, false]), white));
-  for (const [e, on] of [[-1, tapered[0]], [1, tapered[1]]] as const) {
+}
+
+/** The roof (see roofShell): white, set back over the niches, drawn in over each plain end; red over the cab ends, rounded over at the front. */
+function tubeRoof(k: TubeCar): void {
+  const { c, g, W, xa, xb, ra, rb, fa, fb, spans, nicheTop, m } = k;
+  const IND = T.doorIndent;
+  g.add(mesh(roofShell(Math.max(xa, ra, fa), Math.min(xb, rb, fb), spans, IND, nicheTop, [false, false]), m.white));
+  for (const [e, on] of [[-1, k.tapered[0]], [1, k.tapered[1]]] as const) {
     if (!on) continue;
     const end = e > 0 ? xb : xa;
-    for (const [x0, x1] of endPieces(e)) {
-      const r = roofShell(x0, x1, [], IND, nicheTop, [x0 === end, x1 === end]);
-      taperEnd(r, end, e);
-      g.add(mesh(r, white));
-    }
+    const [x0, x1] = tubeEndPiece(k, e);
+    const r = roofShell(x0, x1, [], IND, nicheTop, [x0 === end, x1 === end]);
+    tubeTaperEnd(k, r, end, e);
+    g.add(mesh(r, m.white));
   }
-  // (the cab ends' roof red, rounded over at the front)
-  if (c.cabFront) {
-    const r = roofShell(rb, xb, [], IND, nicheTop, [false, true]);
-    curveRoofEnd(r, xb, -1, W / 2, noseRound(), false, plan);
-    g.add(mesh(r, red));
-  }
-  if (c.cabRear) {
-    const r = roofShell(xa, ra, [], IND, nicheTop, [true, false]);
-    curveRoofEnd(r, xa, 1, W / 2, noseRound(), false, plan);
-    g.add(mesh(r, red));
-  }
-  {
-    // Dark grey across the top, as far down each side as the doors rise, back from the red cab ends
-    const k = section(y(T.doorTop) + 0.08).z / (W / 2);
-    const r0 = W / 2;
-    const roofMat = mat(T.roof, { roughness: 0.6 });
-    // (in pieces: along the full width, and drawn in over each plain end's taper)
-    const pieces: [number, number, 1 | -1 | 0][] = [[Math.max(wa, fa), Math.min(wb, fb), 0], ...(tapered[0] ? endPieces(-1).map(([a, b]) => [a, b, -1] as [number, number, -1]) : []), ...(tapered[1] ? endPieces(1).map(([a, b]) => [a, b, 1] as [number, number, 1]) : [])];
-    for (const [x0, x1, e] of pieces) {
-      const stripe = archRoof(new THREE.CylinderGeometry(r0, r0, x1 - x0, 48, 1, true, Math.acos(k), Math.acos(-k) - Math.acos(k)), W / 2, D.roofRise, 0.006).translate((x0 + x1) / 2, 0, 0);
-      if (e) taperEnd(stripe, e > 0 ? xb : xa, e);
-      const sm = mesh(stripe, roofMat, 0, D.eaves, 0);
-      sm.castShadow = false;
-      g.add(sm);
-    }
-  }
-  // The black skirt under the body, its whole length: square-cornered, set back from the sides and
-  // from a cab's face (the wheels' tops behind it)
-  {
-    const IN = T.skirtIn;
-    const [s0, s1] = [c.cabRear ? -c.len / 2 + IN : fa, c.cabFront ? c.len / 2 - IN : fb];
-    const skirtMat = mat(T.black, { roughness: 0.6 });
-    g.add(box(s1 - s0, T.frontSkirt, W - 2 * IN, skirtMat, (s0 + s1) / 2, bb - T.frontSkirt / 2, 0));
-    // (under a plain end's taper, following it in)
-    if (tapered[0]) endBlock(-1, bb - T.frontSkirt, bb, skirtMat, IN);
-    if (tapered[1]) endBlock(1, bb - T.frontSkirt, bb, skirtMat, IN);
-  }
-  // Equipment boxes under the floor, between the bogies.
-  {
-    const clear = tubeUnderClear(tubeSingle(c));
-    const x0 = -c.len / 2 + bogieInset(c, false) + clear;
-    const x1 = c.len / 2 - bogieInset(c, true) - clear;
-    const pattern = [[1.6, 0.4], [0.9, 0.3], [2.2, 0.42], [1.2, 0.34], [1.8, 0.4]];
-    const boxMat = mat(0x3a3e43, { roughness: 0.75 });
-    let x = x0;
-    for (let i = 0; x < x1 - 0.5; i++) {
-      const [l0, h] = pattern[i % pattern.length];
-      const l = Math.min(l0, x1 - x);
-      g.add(box(l, h, W - 0.5, boxMat, x + l / 2, bb - h / 2, 0));
-      x += l + 0.35;
-    }
-  }
-  // Doors: red leaves at the back of their niches, up into the arch, a tall window in each; windows in a black surround
-  for (const side of [-1, 1] as const) {
-    for (const d of doors) {
-      const [x0, x1] = [d.x - d.w / 2, d.x + d.w / 2];
-      sidePanel(g, x0, x1, y(T.floor), y(T.doorTop), side, 0.006 - IND, black);
-      const leaves = d.kind === 'double' ? 2 : 1;
-      const lw = (d.w - 0.03 - (leaves - 1) * 0.015) / leaves;
-      // (the passenger doors red; the driver's white, the blue skirt carried on across it)
-      const cab = d.kind === 'cab';
-      for (let k = 0; k < leaves; k++) {
-        const l0 = x0 + 0.015 + k * (lw + 0.015);
-        sidePanel(g, l0, l0 + lw, y(T.floor) + 0.01, y(T.doorTop) - 0.015, side, 0.01 - IND, cab ? white : red);
-        if (cab) sidePanel(g, l0, l0 + lw, y(T.floor) + 0.01, y(T.skirtTop), side, 0.012 - IND, blue);
-        sidePanel(g, l0 + 0.08, l0 + lw - 0.08, y(T.doorPane[0]), y(T.doorPane[1]), side, 0.014 - IND, glass, T.winR);
-      }
-      // A step along each door's bottom, its top level with the floor: from the back of the niche to
-      // a little out from the side
-      const [stepOut, stepH] = T.step;
-      g.add(box(d.w, stepH, IND + stepOut, stepMat, d.x, y(T.floor) - stepH / 2, side * (W / 2 + (stepOut - IND) / 2)));
-    }
-    for (const wdw of windows) {
-      sidePanel(g, wdw.x - wdw.w / 2, wdw.x + wdw.w / 2, y(T.vent[0]), y(T.vent[1]), side, 0.008, black, Infinity);
-      sidePanel(g, wdw.x - wdw.w / 2, wdw.x + wdw.w / 2, y(T.win[0]), y(T.win[1]), side, 0.006, black, T.winR);
-      sidePanel(g, wdw.x - wdw.w / 2 + 0.035, wdw.x + wdw.w / 2 - 0.035, y(T.win[0]) + 0.035, y(T.win[1]) - 0.035, side, 0.01, glass, T.winR - 0.035);
-    }
-  }
-
-  // The operator's logo (DB's style, the emblem's text) on the middle stretch between the doors: the
-  // middle pair of windows, or (with a door in the middle) the pair just ahead of it; below the
-  // windows, centred between them and the skirt
-  if (stock.emblem) {
-    const pairs = windows.length / 2;
-    const k = Math.floor(pairs / 2);
-    const x = (windows[2 * k].x + windows[2 * k + 1].x) / 2;
-    const [h, maxW] = T.logo;
-    for (const side of [1, -1]) addDbLogo(g, new THREE.Vector3(x, y((T.skirtTop + T.win[0]) / 2), side * (W / 2 + 0.008)), new THREE.Vector3(0, 0, side), h, stock.emblem, maxW);
-  }
-
-  // The windscreens wrapping round each cab's corners onto the sides, back to screenBack from the
-  // face (the corners themselves are the front's: see tubeFront), level with them
   for (const [cab, e] of [[c.cabFront, 1], [c.cabRear, -1]] as const) {
     if (!cab) continue;
-    // (forward to the cab's end, each point no further than the body reaches at its height: below
-    // the shoulders the flat side's end (the front's corner, its windscreen's, carries on from there);
-    // above, the roof's front edge, rounded back over the corners, so they drape over it to meet the
-    // front windscreen's frame along it)
-    // (this end's body end, how far out from the car's middle)
-    const end = e > 0 ? xb : -xa;
-    const [p0, p1] = [e * (c.len / 2 - screenBack()), e * end];
-    // (below the shoulders the front's corner, leaning back by the nose's depth from the face at the
-    // body's bottom to the body's end at the shoulders, see tubeProfile; above, the roof's edge)
-    const face = c.len / 2;
-    // (over the roof's edge a centimetre: the roof is faceted, its edge chords between the curve's points)
-    const edge = (h: number) => (h <= D.eaves ? face - ((face - end) * (h - bb)) / (D.eaves - bb) - noseRound() : end - noseRound() * plan(section(h).z / (W / 2)) + 0.01);
-    const clampX = (x: number, h: number) => (e > 0 ? Math.min(x, edge(h)) : Math.max(x, -edge(h)));
-    const [x0, x1] = [Math.min(p0, p1), Math.max(p0, p1)];
-    if (x1 - x0 < 1e-3) continue;
-    const [, , sBottom] = T.screen;
-    // (the grey band round them carried on along the side, past them by as much as it's deep above
-    // them, its back corners rounded; the black frame's inner edge, back, a frame's width short of
-    // where the glass starts)
-    const g0 = e * (c.len / 2 - screenBack() - T.greyAbove);
-    // (the top edge carrying on the front's: as far round from the front's middle as how far out it is
-    // and back from the body's end, as the front's measures it round its corners)
-    // (no less far back than the front's corner there, where they reach over the roof's edge)
-    const topAt = (x: number, z: number) => screenTopAt(z + Math.max(end - Math.abs(x), noseRound() * plan(z / (W / 2))));
-    const back0 = e > 0;
-    for (const side of [-1, 1] as const) {
-      sideStrip(g, Math.min(g0, p1), Math.max(g0, p1), y(sBottom - T.greyBelow), (x, z) => topAt(x, z) + T.greyAbove, side, 0.006, mat(T.grey, { roughness: 0.5 }), T.greyR, back0, true, clampX);
-      // (the top back corners rounded, the frame's concentric)
-      sideStrip(g, e > 0 ? x0 - 0.02 : x0, e > 0 ? x1 : x1 + 0.02, y(sBottom) - 0.02, (x, z) => topAt(x, z) + 0.02, side, 0.009, black, T.sideScreenR + 0.02, back0, false, clampX);
-      sideStrip(g, x0, x1, y(sBottom), topAt, side, 0.012, glass, T.sideScreenR, back0, false, clampX);
+    const end = e > 0 ? xb : xa;
+    const r = e > 0 ? roofShell(rb, xb, [], IND, nicheTop, [false, true]) : roofShell(xa, ra, [], IND, nicheTop, [true, false]);
+    curveRoofEnd(r, end, -e, W / 2, noseRound(), false, endRound);
+    g.add(mesh(r, m.red));
+  }
+}
+
+/** Dark grey across the roof's top, as far down each side as the doors rise, back from the red cab ends; drawn in over each plain end's taper. */
+function tubeRoofStripe(k: TubeCar): void {
+  const { g, W, xa, xb, ra, rb, fa, fb, tapered } = k;
+  const D = consist.dim;
+  const u = section(y(T.doorTop) + 0.08).z / (W / 2);
+  const r0 = W / 2;
+  const roofMat = mat(T.roof, { roughness: 0.6 });
+  const pieces: [number, number, 1 | -1 | 0][] = [[Math.max(xa, ra, fa), Math.min(xb, rb, fb), 0]];
+  if (tapered[0]) pieces.push([...tubeEndPiece(k, -1), -1]);
+  if (tapered[1]) pieces.push([...tubeEndPiece(k, 1), 1]);
+  for (const [x0, x1, e] of pieces) {
+    const stripe = archRoof(new THREE.CylinderGeometry(r0, r0, x1 - x0, 48, 1, true, Math.acos(u), Math.acos(-u) - Math.acos(u)), W / 2, D.roofRise, 0.006).translate((x0 + x1) / 2, 0, 0);
+    if (e) tubeTaperEnd(k, stripe, e > 0 ? xb : xa, e);
+    const sm = mesh(stripe, roofMat, 0, D.eaves, 0);
+    sm.castShadow = false;
+    g.add(sm);
+  }
+}
+
+/**
+ * Under the body: the black skirt its whole length, square-cornered, set back from the sides and
+ * from a cab's face (the wheels' tops behind it), following a plain end's taper in; then the
+ * equipment boxes between the bogies.
+ */
+function tubeUnderframe(k: TubeCar): void {
+  const { c, g, W, bb } = k;
+  const IN = T.skirtIn;
+  const [s0, s1] = [c.cabRear ? -c.len / 2 + IN : k.fa, c.cabFront ? c.len / 2 - IN : k.fb];
+  const skirtMat = mat(T.black, { roughness: 0.6 });
+  g.add(box(s1 - s0, T.frontSkirt, W - 2 * IN, skirtMat, (s0 + s1) / 2, bb - T.frontSkirt / 2, 0));
+  if (k.tapered[0]) tubeEndBlock(k, -1, bb - T.frontSkirt, bb, skirtMat, IN);
+  if (k.tapered[1]) tubeEndBlock(k, 1, bb - T.frontSkirt, bb, skirtMat, IN);
+  const clear = tubeUnderClear(tubeSingle(c));
+  const x0 = -c.len / 2 + bogieInset(c, false) + clear;
+  const x1 = c.len / 2 - bogieInset(c, true) - clear;
+  const pattern = [[1.6, 0.4], [0.9, 0.3], [2.2, 0.42], [1.2, 0.34], [1.8, 0.4]];
+  const boxMat = mat(0x3a3e43, { roughness: 0.75 });
+  let x = x0;
+  for (let i = 0; x < x1 - 0.5; i++) {
+    const [l0, h] = pattern[i % pattern.length];
+    const l = Math.min(l0, x1 - x);
+    g.add(box(l, h, W - 0.5, boxMat, x + l / 2, bb - h / 2, 0));
+    x += l + 0.35;
+  }
+}
+
+/**
+ * A door on one side: its leaves at the back of its niche, up into the arch, a tall window in each
+ * (the passenger doors red; the driver's white, the blue skirt carried on across it); a step along
+ * its bottom, level with the floor, from the back of the niche to a little out from the side.
+ */
+function tubeDoor(k: TubeCar, d: TubeCar['doors'][number], side: 1 | -1): void {
+  const { g, W, m } = k;
+  const IND = T.doorIndent;
+  const [x0, x1] = [d.x - d.w / 2, d.x + d.w / 2];
+  sidePanel(g, x0, x1, y(T.floor), y(T.doorTop), side, 0.006 - IND, m.black);
+  const leaves = d.kind === 'double' ? 2 : 1;
+  const lw = (d.w - 0.03 - (leaves - 1) * 0.015) / leaves;
+  const cab = d.kind === 'cab';
+  for (let i = 0; i < leaves; i++) {
+    const l0 = x0 + 0.015 + i * (lw + 0.015);
+    sidePanel(g, l0, l0 + lw, y(T.floor) + 0.01, y(T.doorTop) - 0.015, side, 0.01 - IND, cab ? m.white : m.red);
+    if (cab) sidePanel(g, l0, l0 + lw, y(T.floor) + 0.01, y(T.skirtTop), side, 0.012 - IND, m.blue);
+    sidePanel(g, l0 + 0.08, l0 + lw - 0.08, y(T.doorPane[0]), y(T.doorPane[1]), side, 0.014 - IND, m.glass, T.winR);
+  }
+  const [stepOut, stepH] = T.step;
+  g.add(box(d.w, stepH, IND + stepOut, m.step, d.x, y(T.floor) - stepH / 2, side * (W / 2 + (stepOut - IND) / 2)));
+}
+
+/** Both sides' doors, and their windows in a black surround under a black vent strip. */
+function tubeDoorsAndWindows(k: TubeCar): void {
+  const { g, m } = k;
+  for (const side of [-1, 1] as const) {
+    for (const d of k.doors) tubeDoor(k, d, side);
+    for (const wdw of k.windows) {
+      const [x0, x1] = [wdw.x - wdw.w / 2, wdw.x + wdw.w / 2];
+      sidePanel(g, x0, x1, y(T.vent[0]), y(T.vent[1]), side, 0.008, m.black, Infinity);
+      sidePanel(g, x0, x1, y(T.win[0]), y(T.win[1]), side, 0.006, m.black, T.winR);
+      sidePanel(g, x0 + 0.035, x1 - 0.035, y(T.win[0]) + 0.035, y(T.win[1]) - 0.035, side, 0.01, m.glass, T.winR - 0.035);
     }
   }
+}
 
-  // Each plain end (no way through to the next car): a door with a window in its middle, outlined in black
-  for (const [cab, e, x0] of [[c.cabFront, 1, xb], [c.cabRear, -1, xa]] as const) {
-    if (cab) continue;
-    const [dw, dTop] = T.endDoor;
-    const [pw, p0, p1] = T.endPane;
-    const at = (out: number) => x0 + e * out;
-    for (const z of [-dw / 2, dw / 2]) g.add(box(0.008, y(dTop) - bb, 0.02, black, at(0.004), (bb + y(dTop)) / 2, z));
-    g.add(box(0.008, 0.02, dw, black, at(0.004), y(dTop), 0));
-    g.add(box(0.008, y(p1) - y(p0) + 0.06, pw + 0.06, black, at(0.004), y((p0 + p1) / 2), 0));
-    g.add(box(0.008, y(p1) - y(p0), pw, glass, at(0.008), y((p0 + p1) / 2), 0));
+/**
+ * The operator's logo on the middle stretch between the doors: the middle pair of windows, or (with
+ * a door in the middle) the pair just ahead of it; below the windows, centred between them and the skirt.
+ */
+function tubeLogo(k: TubeCar): void {
+  if (!stock.emblem) return;
+  const { windows } = k;
+  const i = Math.floor(windows.length / 4);
+  const x = (windows[2 * i].x + windows[2 * i + 1].x) / 2;
+  const [h, maxW] = T.logo;
+  for (const side of [1, -1]) addDbLogo(k.g, new THREE.Vector3(x, y((T.skirtTop + T.win[0]) / 2), side * (k.W / 2 + 0.008)), new THREE.Vector3(0, 0, side), h, stock.emblem, maxW);
+}
+
+/**
+ * The windscreens wrapping round a cab's corners onto the sides (e: 1 the front's, −1 the rear's),
+ * back to screenBack from the face, in the grey band and a black frame; the corners themselves are
+ * the front's (see tubeFront).
+ */
+function tubeSideScreens(k: TubeCar, e: 1 | -1): void {
+  const { c, g, W, bb, m } = k;
+  const D = consist.dim;
+  // (this end's body end, how far out from the car's middle)
+  const end = e > 0 ? k.xb : -k.xa;
+  const [p0, p1] = [e * (c.len / 2 - screenBack()), e * end];
+  // (each point no further forward than the body reaches at its height: below the shoulders the
+  // front's corner, leaning back by the nose's depth from the face at the body's bottom to the body's
+  // end at the shoulders, see tubeProfile; above, the roof's edge rounded back over the corners, and a
+  // centimetre over it, the roof being faceted, its edge chords between the curve's points)
+  const face = c.len / 2;
+  const edge = (h: number) => (h <= D.eaves ? face - ((face - end) * (h - bb)) / (D.eaves - bb) - noseRound() : end - noseRound() * endRound(section(h).z / (W / 2)) + 0.01);
+  const clampX = (x: number, h: number) => (e > 0 ? Math.min(x, edge(h)) : Math.max(x, -edge(h)));
+  const [x0, x1] = [Math.min(p0, p1), Math.max(p0, p1)];
+  if (x1 - x0 < 1e-3) return;
+  const [, , sBottom] = T.screen;
+  // (the grey band carried on along the side past them by as much as it's deep above them)
+  const g0 = e * (c.len / 2 - screenBack() - T.greyAbove);
+  // (the top edge carrying on the front's: as far round from the front's middle as how far out it is
+  // and back from the body's end, no less far back than the front's corner there)
+  const topAt = (x: number, z: number) => screenTopAt(z + Math.max(end - Math.abs(x), noseRound() * endRound(z / (W / 2))));
+  const back0 = e > 0;
+  for (const side of [-1, 1] as const) {
+    sideStrip(g, Math.min(g0, p1), Math.max(g0, p1), y(sBottom - T.greyBelow), (x, z) => topAt(x, z) + T.greyAbove, side, 0.006, mat(T.grey, { roughness: 0.5 }), T.greyR, back0, true, clampX);
+    // (the top back corners rounded, the frame's concentric)
+    sideStrip(g, e > 0 ? x0 - 0.02 : x0, e > 0 ? x1 : x1 + 0.02, y(sBottom) - 0.02, (x, z) => topAt(x, z) + 0.02, side, 0.009, m.black, T.sideScreenR + 0.02, back0, false, clampX);
+    sideStrip(g, x0, x1, y(sBottom), topAt, side, 0.012, m.glass, T.sideScreenR, back0, false, clampX);
   }
+}
 
+/** A plain end (no way through to the next car), its face at x0 facing e: a door with a window in its middle, outlined in black. */
+function tubeEndDoor(k: TubeCar, e: 1 | -1, x0: number): void {
+  const { g, bb, m } = k;
+  const [dw, dTop] = T.endDoor;
+  const [pw, p0, p1] = T.endPane;
+  const at = (out: number) => x0 + e * out;
+  for (const z of [-dw / 2, dw / 2]) g.add(box(0.008, y(dTop) - bb, 0.02, m.black, at(0.004), (bb + y(dTop)) / 2, z));
+  g.add(box(0.008, 0.02, dw, m.black, at(0.004), y(dTop), 0));
+  g.add(box(0.008, y(p1) - y(p0) + 0.06, pw + 0.06, m.black, at(0.004), y((p0 + p1) / 2), 0));
+  g.add(box(0.008, y(p1) - y(p0), pw, m.glass, at(0.008), y((p0 + p1) / 2), 0));
+}
+
+/** A car: white, its doors red, a blue skirt; the roof arched over from the shoulders, dark grey across its top. */
+function makeTubeCar(c: UnitCar, index: number): Car {
+  const k = tubeCar(c);
+  tubeBodySides(k);
+  tubeRoof(k);
+  tubeRoofStripe(k);
+  tubeUnderframe(k);
+  tubeDoorsAndWindows(k);
+  tubeLogo(k);
+  if (c.cabFront) tubeSideScreens(k, 1);
+  if (c.cabRear) tubeSideScreens(k, -1);
+  if (!c.cabFront) tubeEndDoor(k, 1, k.xb);
+  if (!c.cabRear) tubeEndDoor(k, -1, k.xa);
+  const { g } = k;
   if (c.cabFront) buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false, bogieIn: bogieInset(c, true) });
   if (c.cabRear) buildNose(g, -1, c.len / 2, { frontOfTrain: false, rearOfTrain: lastOfTrain(index), bogieIn: bogieInset(c, false) });
-  return unitRunningGear(g, c, dark);
+  return unitRunningGear(g, c, k.m.dark);
 }
 
 /** The front's profile: upright all the way up, straight into the roof's arch (a sharp edge there). */

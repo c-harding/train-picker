@@ -235,257 +235,311 @@ function rTaper(s: number, from = R22.cab.from): number {
   return (R22.cab.tip + (hw - R22.cab.tip) * k) / hw;
 }
 
+/** Height h above the rails. */
+const yAt = (h: number) => RAIL_TOP + h;
+/** A section as its parts are built on it: its group, materials, layout, ends and how its body narrows towards them. */
+interface RCar {
+  c: UnitCar;
+  g: THREE.Group;
+  onSide: ReturnType<typeof flatOn>;
+  blue: THREE.Material;
+  black: THREE.Material;
+  silver: THREE.Material;
+  glass: THREE.Material;
+  skirt: THREE.Material;
+  /** The body's ends (see unitBody). */
+  xa: number;
+  xb: number;
+  L: ReturnType<typeof rLayout>;
+  /** Its ends shaped as noses: the cab (+1) and the rear (−1): where each starts narrowing (see rTaper) and how far its glass wraps round. */
+  ends: { e: number; from: number; screenRear: number }[];
+  /** Where along the section its sides bend: where each end's narrowing starts. */
+  kinks: number[];
+  /** How narrow the body is at x along the section (towards either end: see rTaper). */
+  narrowAt: (x: number) => number;
+}
+
 function makeRCar(c: UnitCar, index: number): Car {
   const D = consist.dim;
   const g = new THREE.Group();
-  const W = D.width;
-  const hw = W / 2;
-  const onSide = flatOn(g, hw);
-  const y = (h: number) => RAIL_TOP + h;
+  const onSide = flatOn(g, D.width / 2);
   const blue = mat(R22.blue, { roughness: 0.4 });
   const black = mat(R22.black, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   const silver = mat(R22.silver, { roughness: 0.35, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const glass = mat(R22.glass, { roughness: 0.15, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const skirt = mat(R22.skirt, { roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const [xa, xb] = unitBody(c);
-  /** Its ends shaped as noses: the cab (+1) and the rear (−1): where each starts narrowing (see rTaper) and how far its glass wraps round. */
   const ends = [...(c.cabFront ? [{ e: 1, ...R22.cab }] : []), ...(c.cabRear ? [{ e: -1, from: R22.rear.from, screenRear: R22.rear.screenRear }] : [])];
-  /** Where along the section its sides bend: where each end's narrowing starts. */
   /** Its ends at gangways (no nose there): +1 its front, −1 its rear; the body's end there. */
   const joints = [...(c.cabFront ? [] : [1]), ...(c.cabRear ? [] : [-1])];
   const kinks = [...ends.map(({ e, from }) => e * (c.len / 2 - from)), ...joints.map((e) => e * (c.len / 2 - D.jointGap / 2 - R22.joint.len))];
-  /** How narrow the body is at x along the section (towards either end: see rTaper). */
   const narrowAt = (x: number) => Math.min(1, ...ends.map(({ e, from }) => rTaper(c.len / 2 - e * x, from)), ...joints.map((e) => jointTaper(c.len / 2 - D.jointGap / 2 - e * x)));
+  const k: RCar = { c, g, onSide, blue, black, silver, glass, skirt, xa, xb, L: rLayout(c), ends, kinks, narrowAt };
+  rBody(k);
+  for (const side of [-1, 1]) rSide(k, side);
+  rSideDest(k);
+  rLogos(k);
+  rRoof(k);
+  for (const { e, from } of ends) {
+    noseFrom = from;
+    buildNose(g, e, c.len / 2, { frontOfTrain: e > 0 && index === 0, rearOfTrain: e < 0 && lastOfTrain(index), bogieIn: consist.endBogie });
+    rBumper(k, e);
+  }
+  return unitRunningGear(g, c, mat(R22.under, { roughness: 0.8 }));
+}
+
+/** The body: upright sides, the roof's edges rounded over, from end to end (to the nose's flanks at the cab). */
+function rBody(k: RCar): void {
+  const { c, g, narrowAt } = k;
+  const D = consist.dim;
+  const R = roofEdge();
+  const he = rHalfWidth(D.eaves);
+  const s = rSection();
   /** Narrows a geometry along the section as the body is, about its middle. */
   const narrowed = (geo: THREE.BufferGeometry) => {
     const p = geo.attributes.position;
     for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) * narrowAt(p.getX(i)));
   };
-  // The body: upright sides, the roof's edges rounded over, from end to end (to the nose's flanks at the cab)
-  {
-    const R = roofEdge();
-    const he = rHalfWidth(D.eaves);
-    const s = rSection();
-    // (at each nose, on to the upright line where its rounded corners start, see cornerEnd: its roof
-    // over the flanks there too, which only rise along the profile)
-    const x1 = c.cabFront ? c.len / 2 - cornerEnd() + 0.005 : xb;
-    const x0 = c.cabRear ? -c.len / 2 + cornerEnd() - 0.005 : xa;
-    // (in pieces: at each end, from where its sides start narrowing on, each narrowed to them)
-    const cuts = [x0, ...kinks, x1].sort((u, v) => u - v);
-    for (let k = 1; k < cuts.length; k++) {
-      const [p0, p1] = [cuts[k - 1], cuts[k]];
-      if (p1 - p0 < 1e-6) continue;
-      const steps = narrowAt(p0) < 1 || narrowAt(p1) < 1 ? 8 : 1;
-      const geo = new THREE.ExtrudeGeometry(s, { depth: p1 - p0, bevelEnabled: false, curveSegments: 6, steps }).rotateY(Math.PI / 2).translate(p0, 0, 0);
-      const top = new THREE.BoxGeometry(p1 - p0, 0.01, 2 * (he - R), steps).translate((p0 + p1) / 2, D.eaves + R + 0.005, 0);
-      for (const piece of [geo, top]) {
-        narrowed(piece);
-        piece.computeVertexNormals();
-      }
-      g.add(mesh(geo, blue));
-      g.add(mesh(top, mat(R22.roof, { roughness: 0.6 })));
+  // (at each nose, on to the upright line where its rounded corners start, see cornerEnd: its roof
+  // over the flanks there too, which only rise along the profile)
+  const x1 = c.cabFront ? c.len / 2 - cornerEnd() + 0.005 : k.xb;
+  const x0 = c.cabRear ? -c.len / 2 + cornerEnd() - 0.005 : k.xa;
+  // (in pieces: at each end, from where its sides start narrowing on, each narrowed to them)
+  const cuts = [x0, ...k.kinks, x1].sort((u, v) => u - v);
+  for (let i = 1; i < cuts.length; i++) {
+    const [p0, p1] = [cuts[i - 1], cuts[i]];
+    if (p1 - p0 < 1e-6) continue;
+    const steps = narrowAt(p0) < 1 || narrowAt(p1) < 1 ? 8 : 1;
+    const geo = new THREE.ExtrudeGeometry(s, { depth: p1 - p0, bevelEnabled: false, curveSegments: 6, steps }).rotateY(Math.PI / 2).translate(p0, 0, 0);
+    const top = new THREE.BoxGeometry(p1 - p0, 0.01, 2 * (he - R), steps).translate((p0 + p1) / 2, D.eaves + R + 0.005, 0);
+    for (const piece of [geo, top]) {
+      narrowed(piece);
+      piece.computeVertexNormals();
     }
+    g.add(mesh(geo, k.blue));
+    g.add(mesh(top, mat(R22.roof, { roughness: 0.6 })));
   }
-  /**
-   * A panel on a side (as onSide) from x0 to x1, y0 to y1, standing out by `out`: held to the side,
-   * leaning in above the windows' bottom, on the cab's narrowing sides narrowed with them; or of
-   * the given shape (centred) in place of the rectangle.
-   */
-  const panel = (x0: number, x1: number, y0: number, y1: number, m: THREE.Material, side: number, out: number, shape?: THREE.Shape) => {
-    const [xc, yc] = [(x0 + x1) / 2, (y0 + y1) / 2];
-    // (finely up its height, so where the sides start leaning in, at the windows' bottom, it bends with them)
-    const cols = Math.max(1, Math.ceil((x1 - x0) / 0.2));
-    const geo = shape ? new THREE.ShapeGeometry(shape, 4) : new THREE.PlaneGeometry(x1 - x0, y1 - y0, cols, Math.max(1, Math.ceil((y1 - y0) / 0.02)));
-    const pp = geo.attributes.position;
-    // (a column moved onto each bend in the sides, where they start narrowing: else it would cut inside there)
-    if (!shape)
-      for (const k of kinks) {
-        if (k <= x0 || k >= x1) continue;
-        // (the geometry's own x for it: mirrored on the left, see onSide)
-        const px = side > 0 ? k - xc : xc - k;
-        const near = Math.round((px + (x1 - x0) / 2) / ((x1 - x0) / cols));
-        if (near <= 0 || near >= cols) continue;
-        for (let i = 0; i < pp.count; i++) if (i % (cols + 1) === near) pp.setX(i, px);
-      }
-    for (let i = 0; i < pp.count; i++) {
-      const x = xc + (side > 0 ? pp.getX(i) : -pp.getX(i));
-      pp.setZ(i, rHalfWidth(yc + pp.getY(i)) * narrowAt(x) - hw);
+}
+
+/**
+ * A panel on a side (as onSide) from x0 to x1, y0 to y1, standing out by `out`: held to the side,
+ * leaning in above the windows' bottom, on the cab's narrowing sides narrowed with them; or of
+ * the given shape (centred) in place of the rectangle.
+ */
+function rPanel(k: RCar, x0: number, x1: number, y0: number, y1: number, m: THREE.Material, side: number, out: number, shape?: THREE.Shape): void {
+  const hw = consist.dim.width / 2;
+  const [xc, yc] = [(x0 + x1) / 2, (y0 + y1) / 2];
+  // (finely up its height, so where the sides start leaning in, at the windows' bottom, it bends with them)
+  const cols = Math.max(1, Math.ceil((x1 - x0) / 0.2));
+  const geo = shape ? new THREE.ShapeGeometry(shape, 4) : new THREE.PlaneGeometry(x1 - x0, y1 - y0, cols, Math.max(1, Math.ceil((y1 - y0) / 0.02)));
+  const pp = geo.attributes.position;
+  // (a column moved onto each bend in the sides, where they start narrowing: else it would cut inside there)
+  if (!shape)
+    for (const kx of k.kinks) {
+      if (kx <= x0 || kx >= x1) continue;
+      // (the geometry's own x for it: mirrored on the left, see onSide)
+      const px = side > 0 ? kx - xc : xc - kx;
+      const near = Math.round((px + (x1 - x0) / 2) / ((x1 - x0) / cols));
+      if (near <= 0 || near >= cols) continue;
+      for (let i = 0; i < pp.count; i++) if (i % (cols + 1) === near) pp.setX(i, px);
     }
-    onSide(geo, m, xc, yc, side, out);
-  };
-  const L = rLayout(c);
-  const [w0, w1] = R22.win.map(y);
+  for (let i = 0; i < pp.count; i++) {
+    const x = xc + (side > 0 ? pp.getX(i) : -pp.getX(i));
+    pp.setZ(i, rHalfWidth(yc + pp.getY(i)) * k.narrowAt(x) - hw);
+  }
+  k.onSide(geo, m, xc, yc, side, out);
+}
+
+/** One side: the black window band and its silver stripes, the skirt, the windows, each end's driver's window, the doors (on the right). */
+function rSide(k: RCar, side: number): void {
+  const { c, L } = k;
+  const D = consist.dim;
+  const [w0, w1] = R22.win.map(yAt);
+  // The black window band, the length of the body (at each end to its glass); the silver line under it
+  // (at each end the band stopping short of the windscreen: as far ahead of the driver's window as
+  // it reaches below it, its border there as thin as at its bottom)
+  const nosed = R22.cab.screenRear + R22.cab.toWindow - R22.band;
+  const band: [number, number] = [c.cabRear ? -c.len / 2 + nosed : k.xa + 0.01, c.cabFront ? c.len / 2 - nosed : k.xb - 0.01];
+  // (the band up to the doors' tops, the stripe on them)
+  const bandTop = yAt(R22.doorTop);
+  rPanel(k, ...band, w0 - R22.band, bandTop, k.black, side, 0.006);
+  // (the skirt: dark grey from the floor's height down to the body's bottom, the whole length of the
+  // body, on to each nose's corner line; the noses' fronts carry it on: see rFront)
+  const nosedSkirt = cornerEnd();
+  rPanel(k, c.cabRear ? -c.len / 2 + nosedSkirt : k.xa + 0.01, c.cabFront ? c.len / 2 - nosedSkirt : k.xb - 0.01, D.bodyBottom + 0.002, yAt(R22.floor), k.skirt, side, 0.005);
+  // (the bottom one broken by the doors, which reach down past it)
+  rStripe(k, side, band, w0 - R22.band, -1, side > 0 ? L.doors.map((d): [number, number] => [d - R22.door / 2, d + R22.door / 2]) : []);
+  rStripe(k, side, band, bandTop, 1);
+  for (const w of L.windows(side)) rPanel(k, w.x - w.w / 2, w.x + w.w / 2, w0, w1, k.glass, side, 0.012);
+  // (each end: the driver's window behind its windscreen, up to the door)
+  for (const { e, from, screenRear } of k.ends) {
+    const at = (s: number) => e * (c.len / 2 - s);
+    const span = (a: number, b: number): [number, number] => [Math.min(at(a), at(b)), Math.max(at(a), at(b))];
+    // (the front boxes' outer side, centred on the corner line: its half on the side here, see rFront)
+    const [k0, k1] = boxSpan().map(yAt);
+    rPanel(k, ...span(cornerEnd() + BOX_LINE / 2, cornerEnd() - 0.002), k0, k1, k.black, side, 0.006);
+    // (the driver's window: from a pillar behind the windscreen back to a pillar ahead of the door
+    // nearest this end, past where the sides start narrowing; on the left as on the right)
+    const door = Math.min(...L.doors.map((d) => c.len / 2 - e * d)) - R22.door / 2;
+    rPanel(k, ...span(Math.max(from - R22.gap, door - R22.cab.toDoor), screenRear + R22.cab.toWindow), w0, w1, k.glass, side, 0.012);
+  }
+  if (side > 0) rDoors(k);
+}
+
+/**
+ * A silver stripe along the band (from band[0] to band[1]), its inner edge at yIn and its outer
+ * R22.stripe beyond (out: up or down), missing over each break (x along the section); at each end
+ * with a nose its outer corner rounded by its width, so it seems to run on into the nose's black:
+ * as columns along it, so held to the narrowing side it bends with it (a shape's triangles would
+ * span it end to end).
+ */
+function rStripe(k: RCar, side: number, [bandA, bandB]: [number, number], yIn: number, out: 1 | -1, breaks: [number, number][] = []): void {
+  const { c } = k;
+  const hw = consist.dim.width / 2;
   const S = R22.stripe;
-  for (const side of [-1, 1]) {
-    // The black window band, the length of the body (at each end to its glass); the silver line under it
-    // (at each end the band stopping short of the windscreen: as far ahead of the driver's window as
-    // it reaches below it, its border there as thin as at its bottom)
-    const nosed = R22.cab.screenRear + R22.cab.toWindow - R22.band;
-    const [bandA, bandB] = [c.cabRear ? -c.len / 2 + nosed : xa + 0.01, c.cabFront ? c.len / 2 - nosed : xb - 0.01];
-    // (the band up to the doors' tops, the stripe on them)
-    const bandTop = y(R22.doorTop);
-    panel(bandA, bandB, w0 - R22.band, bandTop, black, side, 0.006);
-    // (the skirt: dark grey from the floor's height down to the body's bottom, the whole length of the
-    // body, on to each nose's corner line; the noses' fronts carry it on: see rFront)
-    const nosedSkirt = cornerEnd();
-    panel(c.cabRear ? -c.len / 2 + nosedSkirt : xa + 0.01, c.cabFront ? c.len / 2 - nosedSkirt : xb - 0.01, D.bodyBottom + 0.002, y(R22.floor), skirt, side, 0.005);
-    // (where each meets a nose's black, its outer corner rounded by its own width, so it seems to run on into the black)
-    /**
-     * A stripe from bandA to bandB, its inner edge at yIn and its outer S beyond (up or down); at
-     * each end with a nose its outer corner rounded by S: as columns along it, so held to the
-     * narrowing side it bends with it (a shape's triangles would span it end to end).
-     */
-    const stripe = (yIn: number, out: 1 | -1, breaks: [number, number][] = []) => {
-      // (the world's +x end is the shape's +x end on its right, its −x end on its left)
-      const [hiEnd, loEnd] = side > 0 ? [c.cabFront, c.cabRear] : [c.cabRear, c.cabFront];
-      const hx = (bandB - bandA) / 2;
-      const xs = new Set<number>();
-      for (let x = -hx; x <= hx; x += 0.2) xs.add(x);
-      // (and a column on each bend in the sides: see kinks)
-      for (const k of kinks) xs.add(side > 0 ? k - (bandA + bandB) / 2 : (bandA + bandB) / 2 - k);
-      // (and at each break's ends: x along the section, as kinks)
-      const local = (wx: number) => (side > 0 ? wx - (bandA + bandB) / 2 : (bandA + bandB) / 2 - wx);
-      for (const [b0, b1] of breaks) xs.add(local(b0)).add(local(b1));
-      const inBreak = (lx: number) => breaks.some(([b0, b1]) => lx > Math.min(local(b0), local(b1)) && lx < Math.max(local(b0), local(b1)));
-      for (let i = 0; i <= 12; i++) for (const e of [-1, 1]) xs.add(e * (hx - (S * i) / 12));
-      xs.add(hx);
-      const cols = [...xs].filter((x) => x >= -hx - 1e-9 && x <= hx + 1e-9).sort((u, v) => u - v);
-      /** How far out the outer edge reaches at local x: S, less towards a rounded end. */
-      const reach = (x: number) => {
-        const d = Math.min(loEnd ? x + hx : Infinity, hiEnd ? hx - x : Infinity);
-        return d >= S ? S : Math.sqrt(Math.max(0, S * S - (S - d) ** 2));
-      };
-      const pos: number[] = [];
-      const xc = (bandA + bandB) / 2;
-      const yc = yIn + (out * S) / 2;
-      for (const x of cols)
-        for (const yy of [yIn, yIn + out * reach(x)]) {
-          const wx = xc + (side > 0 ? x : -x);
-          pos.push(x, yy - yc, rHalfWidth(yy) * narrowAt(wx) - hw);
-        }
-      const idx: number[] = [];
-      for (let i = 1; i < cols.length; i++) {
-        if (inBreak((cols[i - 1] + cols[i]) / 2)) continue;
-        const [a0, b0, a1, b1] = [2 * i - 2, 2 * i - 1, 2 * i, 2 * i + 1];
-        idx.push(...(out > 0 ? [a0, a1, b0, b0, a1, b1] : [a0, b0, a1, b0, b1, a1]));
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      geo.setIndex(idx);
-      geo.computeVertexNormals();
-      onSide(geo, silver, xc, yc, side, 0.006);
-    };
-    // (the bottom one broken by the doors, which reach down past it)
-    stripe(w0 - R22.band, -1, side > 0 ? L.doors.map((d): [number, number] => [d - R22.door / 2, d + R22.door / 2]) : []);
-    stripe(bandTop, 1);
-    for (const w of L.windows(side)) panel(w.x - w.w / 2, w.x + w.w / 2, w0, w1, glass, side, 0.012);
-    // (each end: the driver's window behind its windscreen, up to the door)
-    for (const { e, from, screenRear } of ends) {
-      const at = (s: number) => e * (c.len / 2 - s);
-      const span = (a: number, b: number): [number, number] => [Math.min(at(a), at(b)), Math.max(at(a), at(b))];
-      // (the front boxes' outer side, centred on the corner line: its half on the side here, see rFront)
-      const [k0, k1] = boxSpan().map(y);
-      panel(...span(cornerEnd() + BOX_LINE / 2, cornerEnd() - 0.002), k0, k1, black, side, 0.006);
-      // (the driver's window: from a pillar behind the windscreen back to a pillar ahead of the door
-      // nearest this end, past where the sides start narrowing; on the left as on the right)
-      const door = Math.min(...L.doors.map((d) => c.len / 2 - e * d)) - R22.door / 2;
-      panel(...span(Math.max(from - R22.gap, door - R22.cab.toDoor), screenRear + R22.cab.toWindow), w0, w1, glass, side, 0.012);
+  // (the world's +x end is the shape's +x end on its right, its −x end on its left)
+  const [hiEnd, loEnd] = side > 0 ? [c.cabFront, c.cabRear] : [c.cabRear, c.cabFront];
+  const hx = (bandB - bandA) / 2;
+  const xs = new Set<number>();
+  for (let x = -hx; x <= hx; x += 0.2) xs.add(x);
+  // (and a column on each bend in the sides: see kinks)
+  for (const kx of k.kinks) xs.add(side > 0 ? kx - (bandA + bandB) / 2 : (bandA + bandB) / 2 - kx);
+  // (and at each break's ends: x along the section, as kinks)
+  const local = (wx: number) => (side > 0 ? wx - (bandA + bandB) / 2 : (bandA + bandB) / 2 - wx);
+  for (const [b0, b1] of breaks) xs.add(local(b0)).add(local(b1));
+  const inBreak = (lx: number) => breaks.some(([b0, b1]) => lx > Math.min(local(b0), local(b1)) && lx < Math.max(local(b0), local(b1)));
+  for (let i = 0; i <= 12; i++) for (const e of [-1, 1]) xs.add(e * (hx - (S * i) / 12));
+  xs.add(hx);
+  const cols = [...xs].filter((x) => x >= -hx - 1e-9 && x <= hx + 1e-9).sort((u, v) => u - v);
+  /** How far out the outer edge reaches at local x: S, less towards a rounded end. */
+  const reach = (x: number) => {
+    const d = Math.min(loEnd ? x + hx : Infinity, hiEnd ? hx - x : Infinity);
+    return d >= S ? S : Math.sqrt(Math.max(0, S * S - (S - d) ** 2));
+  };
+  const pos: number[] = [];
+  const xc = (bandA + bandB) / 2;
+  const yc = yIn + (out * S) / 2;
+  for (const x of cols)
+    for (const yy of [yIn, yIn + out * reach(x)]) {
+      const wx = xc + (side > 0 ? x : -x);
+      pos.push(x, yy - yc, rHalfWidth(yy) * k.narrowAt(wx) - hw);
     }
-    // Doors (its right only): black frames, two glazed leaves
-    if (side > 0)
-      for (const dx of L.doors) {
-        const [d0, d1] = [y(R22.floor), y(R22.doorTop)];
-        panel(dx - R22.door / 2, dx + R22.door / 2, d0, d1, black, side, 0.009);
-        // (each leaf's window, centred on it: the drawing's, about)
-        const lw = (R22.door - 0.08 - 0.03) / 2;
-        for (const k of [0, 1]) {
-          const lx = dx - R22.door / 2 + 0.04 + lw / 2 + k * (lw + 0.03);
-          const [g0, g1] = R22.leafWindow.y.map(y);
-          panel(lx - R22.leafWindow.w / 2, lx + R22.leafWindow.w / 2, g0, g1, glass, side, 0.014);
-        }
-      }
+  const idx: number[] = [];
+  for (let i = 1; i < cols.length; i++) {
+    if (inBreak((cols[i - 1] + cols[i]) / 2)) continue;
+    const [a0, b0, a1, b1] = [2 * i - 2, 2 * i - 1, 2 * i, 2 * i + 1];
+    idx.push(...(out > 0 ? [a0, a1, b0, b0, a1, b1] : [a0, b0, a1, b0, b1, a1]));
   }
-  // The side destination displays: on the front section just behind its first door, on the rear section ahead of its door
-  const role = roleOf(c);
-  if (role !== 'middle') {
-    const ws = L.windows(1);
-    const at = role === 'front' ? ws.find((w) => w.x < L.doors[0] && w.x > L.doors[1]) : ws.find((w) => w.x > L.doors[0]);
-    if (at) {
-      const [e0, e1] = R22.dest.map(y);
-      const plate = mat(R22.black, { roughness: 0.5 });
-      const dw = Math.min(1.2, at.w);
-      for (const side of [-1, 1]) panel(at.x - dw / 2, at.x + dw / 2, e0, e1, plate, side, 0.012, roundedRect(dw, e1 - e0, 0.02) as THREE.Shape);
-      // (drawn over the band and the board, which are themselves pulled forward in depth: else at a
-      // glancing angle they would hide it, though it stands in front)
-      const words = dotMatrix(stock.lettering, { cap: R22.destCap, maxW: dw - 0.08, color: R22.amber });
-      if (words)
-        for (const side of [1, -1]) {
-          const m = words.clone();
-          m.position.set(at.x, (e0 + e1) / 2, side * (rHalfWidth((e0 + e1) / 2) + 0.016));
-          m.rotation.y = side > 0 ? 0 : Math.PI;
-          g.add(m);
-        }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  k.onSide(geo, k.silver, xc, yc, side, 0.006);
+}
+
+/** The doors (on the right): black frames, two glazed leaves. */
+function rDoors(k: RCar): void {
+  for (const dx of k.L.doors) {
+    const [d0, d1] = [yAt(R22.floor), yAt(R22.doorTop)];
+    rPanel(k, dx - R22.door / 2, dx + R22.door / 2, d0, d1, k.black, 1, 0.009);
+    // (each leaf's window, centred on it: the drawing's, about)
+    const lw = (R22.door - 0.08 - 0.03) / 2;
+    for (const i of [0, 1]) {
+      const lx = dx - R22.door / 2 + 0.04 + lw / 2 + i * (lw + 0.03);
+      const [g0, g1] = R22.leafWindow.y.map(yAt);
+      rPanel(k, lx - R22.leafWindow.w / 2, lx + R22.leafWindow.w / 2, g0, g1, k.glass, 1, 0.014);
     }
   }
-  // The operator's logo on each side of each section: over the middle of its longest run of windows
-  // (between doors, on the right), halfway between the top silver stripe and the eaves, on the
-  // side as it leans in there
-  if (stock.emblem)
+}
+
+/** The side destination displays: on the front section just behind its first door, on the rear section ahead of its door. */
+function rSideDest(k: RCar): void {
+  const { L } = k;
+  const role = roleOf(k.c);
+  if (role === 'middle') return;
+  const ws = L.windows(1);
+  const at = role === 'front' ? ws.find((w) => w.x < L.doors[0] && w.x > L.doors[1]) : ws.find((w) => w.x > L.doors[0]);
+  if (!at) return;
+  const [e0, e1] = R22.dest.map(yAt);
+  const plate = mat(R22.black, { roughness: 0.5 });
+  const dw = Math.min(1.2, at.w);
+  for (const side of [-1, 1]) rPanel(k, at.x - dw / 2, at.x + dw / 2, e0, e1, plate, side, 0.012, roundedRect(dw, e1 - e0, 0.02) as THREE.Shape);
+  // (drawn over the band and the board, which are themselves pulled forward in depth: else at a
+  // glancing angle they would hide it, though it stands in front)
+  const words = dotMatrix(stock.lettering, { cap: R22.destCap, maxW: dw - 0.08, color: R22.amber });
+  if (words)
     for (const side of [1, -1]) {
-      const runs: { x: number; w: number }[][] = [];
-      for (const w of L.windows(side)) {
-        const last = runs.at(-1)?.at(-1);
-        if (last && w.x - w.w / 2 - (last.x + last.w / 2) < R22.pillar + 0.01) runs.at(-1)!.push(w);
-        else runs.push([w]);
-      }
-      const span = (r: { x: number; w: number }[]) => [r[0].x - r[0].w / 2, r.at(-1)!.x + r.at(-1)!.w / 2];
-      const run = runs.reduce<{ x: number; w: number }[] | null>((best, r) => (!best || span(r)[1] - span(r)[0] > span(best)[1] - span(best)[0] ? r : best), null);
-      if (!run) continue;
-      const ly = (y(R22.doorTop + R22.stripe) + D.eaves) / 2;
-      const lean = R22.lean / (D.eaves - y(R22.win[0]));
-      addDbLogo(g, new THREE.Vector3((span(run)[0] + span(run)[1]) / 2, ly, side * (rHalfWidth(ly) + 0.008)), new THREE.Vector3(0, lean, side), 0.2, stock.emblem, 0.5, true);
+      const m = words.clone();
+      m.position.set(at.x, (e0 + e1) / 2, side * (rHalfWidth((e0 + e1) / 2) + 0.016));
+      m.rotation.y = side > 0 ? 0 : Math.PI;
+      k.g.add(m);
     }
-  // Roof equipment: boxes along each section's roof; the pantograph on the front section's
-  {
-    const top = D.eaves + D.roofRise;
-    const boxMat = mat(0x5b6066, { roughness: 0.6 });
-    const reach = (c.len - (c.cabFront ? 2.4 : 1.2)) / 2;
-    const mid = c.cabFront ? -0.6 : 0;
-    g.add(box(2 * reach, 0.22, 1.5, boxMat, mid, top + 0.11, 0));
-    if (c.pantoFront) addUnitPantograph(g, c.len / 2 - R22.panto, -1, c.pantoFront === 'raised', top + 0.22);
-  }
-  // Its ends' noses (the rear's, single-ended, without a cab: its rear window and lamps); a bumper
-  // standing out at each, low down: blue as the body, the skirt's grey along its foot up to the floor's height
-  const [u0, uf, u1] = [D.bodyBottom, y(R22.floor), y(bumperTop())];
-  for (const { e, from } of ends) {
-    noseFrom = from;
-    noseCab = e > 0;
-    buildNose(g, e, c.len / 2, { frontOfTrain: e > 0 && index === 0, rearOfTrain: e < 0 && lastOfTrain(index), bogieIn: consist.endBogie });
-    // (reaching back so its back corners touch the nose: there, below the windscreen, the face is
-    // upright and as wide as at the corner line, its rounding in plan setting how far back it is)
-    const bz = 2 * R22.cab.tip * 0.92;
-    const back = rPlanDepth(u0) * rPlan(bz / 2 / R22.cab.tip, u0);
-    // (its front parallel to the nose, R22.bumper.out ahead of it, for most of its width; turning back
-    // at the corners to reach each back corner running along the tram, as its sides do: by
-    // out·(1 − √(1 − t¹²)), whose slope at the corner is unbounded)
-    const noseBack = (t: number) => rPlanDepth(u0) * rPlan((t * bz) / 2 / R22.cab.tip, u0);
-    const setback = (t: number) => noseBack(t) + R22.bumper.out * (1 - Math.sqrt(Math.max(0, 1 - t ** 12)));
-    const shape = new THREE.Shape();
-    const N = 40;
-    const tip = c.len / 2;
-    shape.moveTo(e * (tip - back), -bz / 2);
-    for (let i = 0; i <= N; i++) {
-      // (fine near the corners, where it turns fast)
-      const t = Math.sin((Math.PI / 2) * (-1 + (2 * i) / N));
-      shape.lineTo(e * (tip + R22.bumper.out - setback(Math.abs(t))), (t * bz) / 2);
+}
+
+/**
+ * The operator's logo on each side of each section: over the middle of its longest run of windows
+ * (between doors, on the right), halfway between the top silver stripe and the eaves, on the side
+ * as it leans in there.
+ */
+function rLogos(k: RCar): void {
+  const emblem = stock.emblem;
+  if (!emblem) return;
+  const D = consist.dim;
+  for (const side of [1, -1]) {
+    const runs: { x: number; w: number }[][] = [];
+    for (const w of k.L.windows(side)) {
+      const last = runs.at(-1)?.at(-1);
+      if (last && w.x - w.w / 2 - (last.x + last.w / 2) < R22.pillar + 0.01) runs.at(-1)!.push(w);
+      else runs.push([w]);
     }
-    shape.lineTo(e * (tip - back), bz / 2);
-    shape.closePath();
-    const slab = (yb: number, yt: number, m: THREE.Material) => g.add(mesh(new THREE.ExtrudeGeometry(shape, { depth: yt - yb, bevelEnabled: false, curveSegments: 1 }).rotateX(Math.PI / 2).translate(0, yt, 0), m));
-    slab(uf, u1, blue);
-    slab(u0, uf, mat(R22.skirt, { roughness: 0.6 }));
+    const span = (r: { x: number; w: number }[]) => [r[0].x - r[0].w / 2, r.at(-1)!.x + r.at(-1)!.w / 2];
+    const run = runs.reduce<{ x: number; w: number }[] | null>((best, r) => (!best || span(r)[1] - span(r)[0] > span(best)[1] - span(best)[0] ? r : best), null);
+    if (!run) continue;
+    const ly = (yAt(R22.doorTop + R22.stripe) + D.eaves) / 2;
+    const lean = R22.lean / (D.eaves - yAt(R22.win[0]));
+    addDbLogo(k.g, new THREE.Vector3((span(run)[0] + span(run)[1]) / 2, ly, side * (rHalfWidth(ly) + 0.008)), new THREE.Vector3(0, lean, side), 0.2, emblem, 0.5, true);
   }
-  return unitRunningGear(g, c, mat(R22.under, { roughness: 0.8 }));
+}
+
+/** Roof equipment: boxes along each section's roof; the pantograph on the front section's. */
+function rRoof(k: RCar): void {
+  const { c, g } = k;
+  const D = consist.dim;
+  const top = D.eaves + D.roofRise;
+  const boxMat = mat(0x5b6066, { roughness: 0.6 });
+  const reach = (c.len - (c.cabFront ? 2.4 : 1.2)) / 2;
+  const mid = c.cabFront ? -0.6 : 0;
+  g.add(box(2 * reach, 0.22, 1.5, boxMat, mid, top + 0.11, 0));
+  if (c.pantoFront) addUnitPantograph(g, c.len / 2 - R22.panto, -1, c.pantoFront === 'raised', top + 0.22);
+}
+
+/** The bumper standing out at an end (e: +1 the front), low down: blue as the body, the skirt's grey along its foot up to the floor's height. */
+function rBumper(k: RCar, e: number): void {
+  const D = consist.dim;
+  const [u0, uf, u1] = [D.bodyBottom, yAt(R22.floor), yAt(bumperTop())];
+  // (reaching back so its back corners touch the nose: there, below the windscreen, the face is
+  // upright and as wide as at the corner line, its rounding in plan setting how far back it is)
+  const bz = 2 * R22.cab.tip * 0.92;
+  const back = rPlanDepth(u0) * rPlan(bz / 2 / R22.cab.tip, u0);
+  // (its front parallel to the nose, R22.bumper.out ahead of it, for most of its width; turning back
+  // at the corners to reach each back corner running along the tram, as its sides do: by
+  // out·(1 − √(1 − t¹²)), whose slope at the corner is unbounded)
+  const noseBack = (t: number) => rPlanDepth(u0) * rPlan((t * bz) / 2 / R22.cab.tip, u0);
+  const setback = (t: number) => noseBack(t) + R22.bumper.out * (1 - Math.sqrt(Math.max(0, 1 - t ** 12)));
+  const shape = new THREE.Shape();
+  const N = 40;
+  const tip = k.c.len / 2;
+  shape.moveTo(e * (tip - back), -bz / 2);
+  for (let i = 0; i <= N; i++) {
+    // (fine near the corners, where it turns fast)
+    const t = Math.sin((Math.PI / 2) * (-1 + (2 * i) / N));
+    shape.lineTo(e * (tip + R22.bumper.out - setback(Math.abs(t))), (t * bz) / 2);
+  }
+  shape.lineTo(e * (tip - back), bz / 2);
+  shape.closePath();
+  const slab = (yb: number, yt: number, m: THREE.Material) => k.g.add(mesh(new THREE.ExtrudeGeometry(shape, { depth: yt - yb, bevelEnabled: false, curveSegments: 1 }).rotateX(Math.PI / 2).translate(0, yt, 0), m));
+  slab(uf, u1, k.blue);
+  slab(u0, uf, mat(R22.skirt, { roughness: 0.6 }));
 }
 
 /** The nose's profile down its middle: upright up to the kink, the windscreen raked back over it, rounding over onto the roof. */
@@ -567,7 +621,7 @@ function rLamps(c: NoseCtx): void {
       lampOn(g, surf(t, u).addScaledVector(n, -0.04), n, r * hh, m);
     };
     const head = margin + L.head;
-    if (noseCab) lamp(head, 0, L.head, lampMaterial('white', o.frontOfTrain));
+    if (c.dir > 0) lamp(head, 0, L.head, lampMaterial('white', o.frontOfTrain));
     else {
       lamp(head, L.rear.apart / 2, L.rear.r, lampMaterial('red', o.rearOfTrain));
       lamp(head, -L.rear.apart / 2, L.rear.r, lampMaterial('white', o.frontOfTrain));
@@ -678,10 +732,11 @@ const rPlan = (u: number, y: number) => {
   const t = Math.abs(u);
   return a * t * t + (1 - a) * t ** m;
 };
-/** Where the nose being built starts narrowing (see rTaper): the cab's or the rear's, set before each is built. */
+/**
+ * Where the nose being built starts narrowing (see rTaper): the cab's or the rear's, set before each
+ * is built, since the kit's halfWidth is told nothing of which end it is building.
+ */
 let noseFrom = R22.cab.from;
-/** Whether the nose being built is the cab's (else the rear's: see rLamps), set as noseFrom is. */
-let noseCab = true;
 const R_NOSE: NoseType = {
   body: () => R22.blue,
   // (its sides as narrow as the cab's are there: see rTaper)

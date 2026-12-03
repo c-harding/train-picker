@@ -239,234 +239,260 @@ function tramBogieX(c: { len: number; cabFront: boolean; cabRear: boolean; hung?
   if (c.hung) return null;
   return c.cabFront && !c.cabRear ? c.len / 2 - consist.endBogie : c.cabRear && !c.cabFront ? -(c.len / 2 - consist.endBogie) : 0;
 }
+/** Height h above the rails. */
+const yAt = (h: number) => RAIL_TOP + h;
+/** A section as its parts are built on it: its group, materials, layout and how its body narrows and rises towards its cabs. */
+interface TramCar {
+  c: UnitCar;
+  g: THREE.Group;
+  onSide: ReturnType<typeof flatOn>;
+  red: THREE.Material;
+  black: THREE.Material;
+  glass: THREE.Material;
+  stepMat: THREE.Material;
+  L: ReturnType<typeof tramLayout>;
+  /** How narrow the body is at x along the section (towards either cab: see taper). */
+  narrowAt: (x: number) => number;
+  /** How far x along the section is behind the nearer cab's tip (Infinity with none). */
+  behindTip: (x: number) => number;
+}
+/** A section's cab ends: +1 its front, −1 its rear. */
+const cabEnds = (c: UnitCar) => [...(c.cabFront ? [1] : []), ...(c.cabRear ? [-1] : [])];
+
 /** A section of the tram: its body, windows and doors, its destination display and logo, its cab noses and its bogies. */
 function makeTramCar(c: UnitCar, index: number): Car {
   const D = consist.dim;
   const g = new THREE.Group();
-  const W = D.width;
-  const hw = W / 2;
-  const onSide = flatOn(g, hw);
-  const y = (h: number) => RAIL_TOP + h;
+  const onSide = flatOn(g, D.width / 2);
   const red = mat(FX.red, { roughness: 0.4 });
-  const black = mat(FX.black, {
-    roughness: 0.5,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
-  });
-  const glass = mat(FX.glass, {
-    roughness: 0.15,
-    metalness: 0.3,
-    polygonOffset: true,
-    polygonOffsetFactor: -4,
-    polygonOffsetUnits: -4,
-  });
+  const black = mat(FX.black, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const glass = mat(FX.glass, { roughness: 0.15, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const stepMat = mat(0x9ea3a8, { roughness: 0.45, metalness: 0.4 });
-  const [xa, xb] = unitBody(c);
-  /** How narrow the body is at x along the section (towards either cab: see taper). */
   const narrowAt = (x: number) => Math.min(c.cabFront ? taper(c.len / 2 - x) : 1, c.cabRear ? taper(c.len / 2 + x) : 1);
-  /** How far x along the section is behind the nearer cab's tip (Infinity with none). */
   const behindTip = (x: number) => Math.min(c.cabFront ? c.len / 2 - x : Infinity, c.cabRear ? c.len / 2 + x : Infinity);
-  /** Narrows a geometry along the section as the body is, about its middle, and raises its bottom towards a cab as the body's is (see raisedBottom). */
-  const narrowed = (geo: THREE.BufferGeometry) => {
-    const p = geo.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i), raisedBottom(p.getY(i), behindTip(p.getX(i))), p.getZ(i) * narrowAt(p.getX(i)));
-  };
-  // The body: its section (the sides curving in above and below the upright middle, see
-  // tramHalfWidth; the roof's edges rounding over above the eaves, as the noses' do) swept from end to end
-  {
-    const { lean, r, cz, cy } = roofCorner();
-    const n = 32;
-    const right = Array.from({ length: n + 1 }, (_, i) => D.bodyBottom + ((D.eaves - D.bodyBottom) * i) / n).map((yy) => new THREE.Vector2(tramHalfWidth(yy), yy));
-    // (down the left side from the eaves, across the bottom, up the right side)
-    const s = new THREE.Shape([...right.map((p) => new THREE.Vector2(-p.x, p.y)).reverse(), ...right]);
-    s.absarc(cz, cy, r, lean, Math.PI / 2, false);
-    s.lineTo(-cz, D.eaves + D.roofRise);
-    s.absarc(-cz, cy, r, Math.PI / 2, Math.PI - lean, false);
-    s.closePath();
-    // (in pieces: at a cab narrowing from its door's border, see taper, to where the nose's rounding
-    // in plan takes over, behind its profile's top)
-    const door = FX.doorBorder;
-    // (a little into the nose's flanks, so no crack shows where they meet)
-    const OVERLAP = 0.005;
-    const ba = c.cabRear ? -c.len / 2 + D.nose + noseRound() - OVERLAP : xa;
-    const bb2 = c.cabFront ? c.len / 2 - D.nose - noseRound() + OVERLAP : xb;
-    const cuts = [ba, ...(c.cabRear ? [-c.len / 2 + door] : []), ...(c.cabFront ? [c.len / 2 - door] : []), bb2].filter((x) => x >= ba && x <= bb2).sort((u, v) => u - v);
-    const roofMat = mat(FX.roof, { roughness: 0.6 });
-    for (let k = 1; k < cuts.length; k++) {
-      const [x0, x1] = [cuts[k - 1], cuts[k]];
-      if (x1 - x0 < 1e-6) continue;
-      const geo = new THREE.ExtrudeGeometry(s, {
-        depth: x1 - x0,
-        bevelEnabled: false,
-        curveSegments: 6,
-      })
-        .rotateY(Math.PI / 2)
-        .translate(x0, 0, 0);
-      const top = new THREE.BoxGeometry(x1 - x0, 0.01, 2 * cz).translate((x0 + x1) / 2, D.eaves + D.roofRise + 0.005, 0);
-      for (const piece of [geo, top]) {
-        narrowed(piece);
-        piece.computeVertexNormals();
-      }
-      g.add(mesh(geo, red));
-      g.add(mesh(top, roofMat));
-    }
-  }
-  /** A flat panel on the sides (as onSide), bent to the body's curve where it reaches above or below the upright part. */
-  const onBody = (w: number, h: number, m: THREE.Material, x: number, yc: number, side: number, out: number) => {
-    const geo = new THREE.PlaneGeometry(w, h, 1, 16);
-    const p = geo.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setZ(i, tramHalfWidth(yc + p.getY(i)) - hw);
-    onSide(geo, m, x, yc, side, out);
-  };
-  const L = tramLayout(c, index);
-  const [w0, w1] = FX.win.map(y);
+  const k: TramCar = { c, g, onSide, red, black, glass, stepMat, L: tramLayout(c, index), narrowAt, behindTip };
+  tramBody(k);
   for (const side of [-1, 1]) {
-    // Windows: each in its black surround, square-cornered
-    for (const w of L.windows) {
-      onSide(new THREE.PlaneGeometry(w.w + 2 * FX.surround, w1 - w0 + 2 * FX.surround), black, w.x, (w0 + w1) / 2, side, 0.008);
-      onSide(new THREE.PlaneGeometry(w.w, w1 - w0), glass, w.x, (w0 + w1) / 2, side, 0.014);
-    }
-    // Doors: black frames, a glazed leaf (or two) in each; a step along each one's bottom, its top
-    // level with the floor, out from the side (curving in there) to the body's full width, the door's
-    // width at the side, its ends cut back at 45° out from there
-    for (const d of L.doors) {
-      const [d0, d1] = [y(FX.floor), y(FX.doorTop)];
-      const [stepH, inner] = [0.04, tramHalfWidth(d0 - 0.04) - 0.02];
-      const out = hw - inner;
-      const plan = new THREE.Shape([new THREE.Vector2(d.x - d.w / 2, side * inner), new THREE.Vector2(d.x + d.w / 2, side * inner), new THREE.Vector2(d.x + d.w / 2 - out, side * hw), new THREE.Vector2(d.x - d.w / 2 + out, side * hw)]);
-      // (the plan's y across, the depth down from the floor)
-      g.add(mesh(new THREE.ExtrudeGeometry(plan, { depth: stepH, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, d0, 0), stepMat));
-      onBody(d.w, d1 - d0, black, d.x, (d0 + d1) / 2, side, 0.008);
-      const leaves = d.w > 1 ? 2 : 1;
-      const lw = (d.w - 0.08 - (leaves - 1) * 0.03) / leaves;
-      for (let k = 0; k < leaves; k++) {
-        const lx = d.x - d.w / 2 + 0.04 + lw / 2 + k * (lw + 0.03);
-        onBody(lw - 0.1, d1 - d0 - 0.4, glass, lx, (d0 + d1) / 2 + 0.08, side, 0.014);
-      }
-    }
-    // The windscreen carried on round each nose's corner onto the side, back from where the
-    // nose meets it (its upright part: see noseSetback) to FX.screenRear behind the tip: its rear
-    // corners rounded, its front meeting the nose's (see tramFront); on the narrowing side
-    for (const [cab, e] of [
-      [c.cabFront, 1],
-      [c.cabRear, -1],
-    ] as const) {
-      if (!cab) continue;
-      const [s0, s1] = FX.screen.map(y);
-      const sFront = noseSetback((s0 + s1) / 2) + noseRound();
-      const len = FX.screenRear - sFront;
-      const front = e * (c.len / 2 - sFront);
-      // (standing out square to the narrowing side, as the nose's windscreen does from its surface, so
-      // the two meet edge to edge: see planSetback; the side's lean from the car's length)
-      const pts = FX.noseShape.plan;
-      const lean = Math.atan((hw - pts[pts.length - 1][0]) / (FX.doorBorder - pts[pts.length - 1][1]));
-      // (rounded on its rear side as it ends up: onSide turns the far side's round, mirroring it)
-      const back = side > 0 ? -e : e;
-      for (const [grow, m, out] of [
-        [FX.surround, black, SCREEN_OUT.border],
-        [0, glass, SCREEN_OUT.glass],
-      ] as const) {
-        const [w, h] = [len + grow, s1 - s0 + 2 * grow];
-        const xc = front - (e * (len + grow)) / 2;
-        const geo = new THREE.ShapeGeometry(rearRounded(w, h, FX.winR + grow, back), 6);
-        // (held to the narrowing side: each point in as far as the body there; x as it ends up)
-        const pp = geo.attributes.position;
-        for (let i = 0; i < pp.count; i++) {
-          const x = xc + (side > 0 ? pp.getX(i) : -pp.getX(i));
-          // (onSide stands it `out` along z: instead out along the side's normal, forward and out)
-          pp.setXYZ(i, pp.getX(i) + (side > 0 ? 1 : -1) * e * out * Math.sin(lean), pp.getY(i), tramHalfWidth((s0 + s1) / 2 + pp.getY(i)) * narrowAt(x) - hw + out * (Math.cos(lean) - 1));
-        }
-        onSide(geo, m, xc, (s0 + s1) / 2, side, out);
-      }
-    }
+    tramWindows(k, side);
+    tramDoors(k, side);
+    for (const e of cabEnds(c)) tramScreenSide(k, side, e);
   }
-  // The side destination display: a black panel over its window, the lettering lit amber
-  if (L.dest !== null) {
-    const win = L.windows.find((w) => w.x === L.dest)!;
-    const [e0, e1] = FX.dest.map(y);
-    // (no depth offset: it would hide the lettering in front of it when seen at a glancing angle)
-    const panel = mat(FX.black, { roughness: 0.5 });
-    for (const side of [-1, 1]) onSide(new THREE.ShapeGeometry(roundedRect(win.w, e1 - e0, 0.02) as THREE.Shape, 4), panel, win.x, (e0 + e1) / 2, side, 0.01);
-    const words = dotMatrix(stock.lettering, { cap: FX.destCap, maxW: win.w - 0.1, color: FX.amber });
-    if (words)
-      for (const side of [1, -1]) {
-        const m = words.clone();
-        m.position.set(win.x, (e0 + e1) / 2, side * (hw + 0.014));
-        m.rotation.y = side > 0 ? 0 : Math.PI;
-        g.add(m);
-      }
-  }
-  // The operator's logo just ahead of the door nearest each driver, below the windows
-  if (stock.emblem)
-    for (const [cab, e] of [
-      [c.cabFront, 1],
-      [c.cabRear, -1],
-    ] as const) {
-      if (!cab) continue;
-      const door = L.doors.find((d) => d.w < 1 && Math.sign(d.x) === e);
-      if (!door) continue;
-      // (on the narrowing side ahead of the door: as far in as the body there, square to it)
-      const x = door.x + e * (door.w / 2 + 0.3);
-      const ly = y(0.72);
-      const z = tramHalfWidth(ly) * narrowAt(x);
-      const dz = (tramHalfWidth(ly) * (narrowAt(x + 0.01) - narrowAt(x - 0.01))) / 0.02;
-      for (const side of [1, -1]) addDbLogo(g, new THREE.Vector3(x, ly, side * (z + 0.008)), new THREE.Vector3(-dz, 0, side).normalize(), 0.22, stock.emblem, 0.5, true);
-    }
+  tramSideDest(k);
+  tramLogos(k);
   // The pantograph on the middle section's flat roof (raised whichever way the tram runs)
   if (c.pantoFront) addUnitPantograph(g, 0, -1, c.pantoFront === 'raised', D.eaves + D.roofRise);
-  // The noses, their bottoms raised as the body's is towards them (everything on them moved with it)
-  for (const [cab, dir, front, rear] of [[c.cabFront, 1, index === 0, false], [c.cabRear, -1, false, lastOfTrain(index)]] as const) {
-    if (!cab) continue;
-    const ng = new THREE.Group();
-    buildNose(ng, dir, c.len / 2, { frontOfTrain: front, rearOfTrain: rear, bogieIn: consist.endBogie });
-    ng.updateMatrixWorld(true);
-    ng.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      const inv = o.matrixWorld.clone().invert();
-      const geo = (o.geometry as THREE.BufferGeometry).clone().applyMatrix4(o.matrixWorld);
-      const p = geo.attributes.position;
-      let moved = false;
-      for (let i = 0; i < p.count; i++) {
-        const y = raisedBottom(p.getY(i), behindTip(p.getX(i)));
-        if (y !== p.getY(i)) [moved] = [true, p.setY(i, y)];
-      }
-      if (!moved) return geo.dispose();
-      o.geometry = geo.applyMatrix4(inv);
-      geo.computeVertexNormals();
-    });
-    g.add(ng);
-  }
-  // The cover over its bogie (a hung section has none)
-  const bx = tramBogieX(c);
-  if (bx !== null) {
-    const { bottom, top, rTop, rBottom } = FX.bogieCover;
-    // (shortened, if need be, to stay the usual gap clear of the doors either side)
-    const room = Math.min(...L.doors.map((d) => Math.abs(d.x - bx) - d.w / 2 - FX.gap));
-    const len = Math.min(FX.bogieCover.len, 2 * room);
-    const [ra, rb] = rBottom.map((r) => Math.min(r, len / 4));
-    /** Its outline, `inset` in all round (its corners' radii less as much, down to sharp). */
-    const outline = <T extends THREE.Path>(path: T, inset: number): T => {
-      const [y0, y1, hl] = [y(bottom) + inset, y(top) - inset, len / 2 - inset];
-      const [a, b, r] = [Math.max(ra - inset, 1e-4), Math.max(rb - inset, 1e-4), Math.max(rTop - inset, 1e-4)];
-      path.moveTo(-hl + a, y0);
-      path.lineTo(hl - a, y0);
-      path.absellipse(hl - a, y0 + b, a, b, -Math.PI / 2, 0, false);
-      path.lineTo(hl, y1 - r);
-      path.absarc(hl - r, y1 - r, r, 0, Math.PI / 2, false);
-      path.lineTo(-hl + r, y1);
-      path.absarc(-hl + r, y1 - r, r, Math.PI / 2, Math.PI, false);
-      path.lineTo(-hl, y0 + b);
-      path.absellipse(-hl + a, y0 + b, a, b, Math.PI, (3 * Math.PI) / 2, false);
-      return path;
-    };
-    // (its faces red, its edges all round, across the width, black as the windows' borders)
-    const geo = new THREE.ExtrudeGeometry(outline(new THREE.Shape(), 0), { depth: W, bevelEnabled: false, curveSegments: 8 }).translate(bx, 0, -W / 2);
-    const cover = new THREE.Mesh(geo, [red, mat(FX.black, { roughness: 0.5 })]);
-    cover.castShadow = true;
-    g.add(cover);
-  }
+  for (const e of cabEnds(c)) tramNose(k, e, e > 0 ? index === 0 : false, e < 0 ? lastOfTrain(index) : false);
+  tramBogieCover(k);
   return unitRunningGear(g, c, mat(FX.under, { roughness: 0.8 }));
+}
+
+/**
+ * The body: its section (the sides curving in above and below the upright middle, see
+ * tramHalfWidth; the roof's edges rounding over above the eaves, as the noses' do) swept from end
+ * to end, narrowed and its bottom raised towards a cab as the body is (see raisedBottom).
+ */
+function tramBody(k: TramCar): void {
+  const { c, g } = k;
+  const D = consist.dim;
+  const [xa, xb] = unitBody(c);
+  const narrowed = (geo: THREE.BufferGeometry) => {
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i), raisedBottom(p.getY(i), k.behindTip(p.getX(i))), p.getZ(i) * k.narrowAt(p.getX(i)));
+  };
+  const { lean, r, cz, cy } = roofCorner();
+  const n = 32;
+  const right = Array.from({ length: n + 1 }, (_, i) => D.bodyBottom + ((D.eaves - D.bodyBottom) * i) / n).map((yy) => new THREE.Vector2(tramHalfWidth(yy), yy));
+  // (down the left side from the eaves, across the bottom, up the right side)
+  const s = new THREE.Shape([...right.map((p) => new THREE.Vector2(-p.x, p.y)).reverse(), ...right]);
+  s.absarc(cz, cy, r, lean, Math.PI / 2, false);
+  s.lineTo(-cz, D.eaves + D.roofRise);
+  s.absarc(-cz, cy, r, Math.PI / 2, Math.PI - lean, false);
+  s.closePath();
+  // (in pieces: at a cab narrowing from its door's border, see taper, to where the nose's rounding
+  // in plan takes over, behind its profile's top)
+  const door = FX.doorBorder;
+  // (a little into the nose's flanks, so no crack shows where they meet)
+  const OVERLAP = 0.005;
+  const ba = c.cabRear ? -c.len / 2 + D.nose + noseRound() - OVERLAP : xa;
+  const bb2 = c.cabFront ? c.len / 2 - D.nose - noseRound() + OVERLAP : xb;
+  const cuts = [ba, ...(c.cabRear ? [-c.len / 2 + door] : []), ...(c.cabFront ? [c.len / 2 - door] : []), bb2].filter((x) => x >= ba && x <= bb2).sort((u, v) => u - v);
+  const roofMat = mat(FX.roof, { roughness: 0.6 });
+  for (let i = 1; i < cuts.length; i++) {
+    const [x0, x1] = [cuts[i - 1], cuts[i]];
+    if (x1 - x0 < 1e-6) continue;
+    const geo = new THREE.ExtrudeGeometry(s, { depth: x1 - x0, bevelEnabled: false, curveSegments: 6 }).rotateY(Math.PI / 2).translate(x0, 0, 0);
+    const top = new THREE.BoxGeometry(x1 - x0, 0.01, 2 * cz).translate((x0 + x1) / 2, D.eaves + D.roofRise + 0.005, 0);
+    for (const piece of [geo, top]) {
+      narrowed(piece);
+      piece.computeVertexNormals();
+    }
+    g.add(mesh(geo, k.red));
+    g.add(mesh(top, roofMat));
+  }
+}
+
+/** A flat panel on the sides (as onSide), bent to the body's curve where it reaches above or below the upright part. */
+function tramOnBody(k: TramCar, w: number, h: number, m: THREE.Material, x: number, yc: number, side: number, out: number): void {
+  const geo = new THREE.PlaneGeometry(w, h, 1, 16);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setZ(i, tramHalfWidth(yc + p.getY(i)) - consist.dim.width / 2);
+  k.onSide(geo, m, x, yc, side, out);
+}
+
+/** The windows on a side: each in its black surround, square-cornered. */
+function tramWindows(k: TramCar, side: number): void {
+  const [w0, w1] = FX.win.map(yAt);
+  for (const w of k.L.windows) {
+    k.onSide(new THREE.PlaneGeometry(w.w + 2 * FX.surround, w1 - w0 + 2 * FX.surround), k.black, w.x, (w0 + w1) / 2, side, 0.008);
+    k.onSide(new THREE.PlaneGeometry(w.w, w1 - w0), k.glass, w.x, (w0 + w1) / 2, side, 0.014);
+  }
+}
+
+/**
+ * The doors on a side: black frames, a glazed leaf (or two) in each; a step along each one's
+ * bottom, its top level with the floor, out from the side (curving in there) to the body's full
+ * width, the door's width at the side, its ends cut back at 45° out from there.
+ */
+function tramDoors(k: TramCar, side: number): void {
+  const hw = consist.dim.width / 2;
+  for (const d of k.L.doors) {
+    const [d0, d1] = [yAt(FX.floor), yAt(FX.doorTop)];
+    const [stepH, inner] = [0.04, tramHalfWidth(d0 - 0.04) - 0.02];
+    const out = hw - inner;
+    const plan = new THREE.Shape([new THREE.Vector2(d.x - d.w / 2, side * inner), new THREE.Vector2(d.x + d.w / 2, side * inner), new THREE.Vector2(d.x + d.w / 2 - out, side * hw), new THREE.Vector2(d.x - d.w / 2 + out, side * hw)]);
+    // (the plan's y across, the depth down from the floor)
+    k.g.add(mesh(new THREE.ExtrudeGeometry(plan, { depth: stepH, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, d0, 0), k.stepMat));
+    tramOnBody(k, d.w, d1 - d0, k.black, d.x, (d0 + d1) / 2, side, 0.008);
+    const leaves = d.w > 1 ? 2 : 1;
+    const lw = (d.w - 0.08 - (leaves - 1) * 0.03) / leaves;
+    for (let i = 0; i < leaves; i++) {
+      const lx = d.x - d.w / 2 + 0.04 + lw / 2 + i * (lw + 0.03);
+      tramOnBody(k, lw - 0.1, d1 - d0 - 0.4, k.glass, lx, (d0 + d1) / 2 + 0.08, side, 0.014);
+    }
+  }
+}
+
+/**
+ * The windscreen carried on round the corner of the nose at end e onto a side, back from where the
+ * nose meets it (its upright part: see noseSetback) to FX.screenRear behind the tip: its rear
+ * corners rounded, its front meeting the nose's (see tramFront); on the narrowing side.
+ */
+function tramScreenSide(k: TramCar, side: number, e: number): void {
+  const { c } = k;
+  const hw = consist.dim.width / 2;
+  const [s0, s1] = FX.screen.map(yAt);
+  const sFront = noseSetback((s0 + s1) / 2) + noseRound();
+  const len = FX.screenRear - sFront;
+  const front = e * (c.len / 2 - sFront);
+  // (standing out square to the narrowing side, as the nose's windscreen does from its surface, so
+  // the two meet edge to edge: see planSetback; the side's lean from the car's length)
+  const pts = FX.noseShape.plan;
+  const lean = Math.atan((hw - pts[pts.length - 1][0]) / (FX.doorBorder - pts[pts.length - 1][1]));
+  // (rounded on its rear side as it ends up: onSide turns the far side's round, mirroring it)
+  const back = side > 0 ? -e : e;
+  for (const [grow, m, out] of [
+    [FX.surround, k.black, SCREEN_OUT.border],
+    [0, k.glass, SCREEN_OUT.glass],
+  ] as const) {
+    const [w, h] = [len + grow, s1 - s0 + 2 * grow];
+    const xc = front - (e * (len + grow)) / 2;
+    const geo = new THREE.ShapeGeometry(rearRounded(w, h, FX.winR + grow, back), 6);
+    // (held to the narrowing side: each point in as far as the body there; x as it ends up)
+    const pp = geo.attributes.position;
+    for (let i = 0; i < pp.count; i++) {
+      const x = xc + (side > 0 ? pp.getX(i) : -pp.getX(i));
+      // (onSide stands it `out` along z: instead out along the side's normal, forward and out)
+      pp.setXYZ(i, pp.getX(i) + (side > 0 ? 1 : -1) * e * out * Math.sin(lean), pp.getY(i), tramHalfWidth((s0 + s1) / 2 + pp.getY(i)) * k.narrowAt(x) - hw + out * (Math.cos(lean) - 1));
+    }
+    k.onSide(geo, m, xc, (s0 + s1) / 2, side, out);
+  }
+}
+
+/** The side destination display: a black panel over its window, the lettering lit amber. */
+function tramSideDest(k: TramCar): void {
+  const { L } = k;
+  if (L.dest === null) return;
+  const win = L.windows.find((w) => w.x === L.dest)!;
+  const [e0, e1] = FX.dest.map(yAt);
+  // (no depth offset: it would hide the lettering in front of it when seen at a glancing angle)
+  const panel = mat(FX.black, { roughness: 0.5 });
+  for (const side of [-1, 1]) k.onSide(new THREE.ShapeGeometry(roundedRect(win.w, e1 - e0, 0.02) as THREE.Shape, 4), panel, win.x, (e0 + e1) / 2, side, 0.01);
+  const words = dotMatrix(stock.lettering, { cap: FX.destCap, maxW: win.w - 0.1, color: FX.amber });
+  if (words)
+    for (const side of [1, -1]) {
+      const m = words.clone();
+      m.position.set(win.x, (e0 + e1) / 2, side * (consist.dim.width / 2 + 0.014));
+      m.rotation.y = side > 0 ? 0 : Math.PI;
+      k.g.add(m);
+    }
+}
+
+/** The operator's logo just ahead of the door nearest each driver, below the windows: on the narrowing side, as far in as the body there, square to it. */
+function tramLogos(k: TramCar): void {
+  const emblem = stock.emblem;
+  if (!emblem) return;
+  for (const e of cabEnds(k.c)) {
+    const door = k.L.doors.find((d) => d.w < 1 && Math.sign(d.x) === e);
+    if (!door) continue;
+    const x = door.x + e * (door.w / 2 + 0.3);
+    const ly = yAt(0.72);
+    const z = tramHalfWidth(ly) * k.narrowAt(x);
+    const dz = (tramHalfWidth(ly) * (k.narrowAt(x + 0.01) - k.narrowAt(x - 0.01))) / 0.02;
+    for (const side of [1, -1]) addDbLogo(k.g, new THREE.Vector3(x, ly, side * (z + 0.008)), new THREE.Vector3(-dz, 0, side).normalize(), 0.22, emblem, 0.5, true);
+  }
+}
+
+/** The nose at end e, its bottom raised as the body's is towards it (everything on it moved with it). */
+function tramNose(k: TramCar, e: number, frontOfTrain: boolean, rearOfTrain: boolean): void {
+  const ng = new THREE.Group();
+  buildNose(ng, e, k.c.len / 2, { frontOfTrain, rearOfTrain, bogieIn: consist.endBogie });
+  ng.updateMatrixWorld(true);
+  ng.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const inv = o.matrixWorld.clone().invert();
+    const geo = (o.geometry as THREE.BufferGeometry).clone().applyMatrix4(o.matrixWorld);
+    const p = geo.attributes.position;
+    let moved = false;
+    for (let i = 0; i < p.count; i++) {
+      const y = raisedBottom(p.getY(i), k.behindTip(p.getX(i)));
+      if (y !== p.getY(i)) [moved] = [true, p.setY(i, y)];
+    }
+    if (!moved) return geo.dispose();
+    o.geometry = geo.applyMatrix4(inv);
+    geo.computeVertexNormals();
+  });
+  k.g.add(ng);
+}
+
+/** The cover over the section's bogie (a hung section has none): its faces red, its edges all round, across the width, black as the windows' borders. */
+function tramBogieCover(k: TramCar): void {
+  const bx = tramBogieX(k.c);
+  if (bx === null) return;
+  const W = consist.dim.width;
+  const { bottom, top, rTop, rBottom } = FX.bogieCover;
+  // (shortened, if need be, to stay the usual gap clear of the doors either side)
+  const room = Math.min(...k.L.doors.map((d) => Math.abs(d.x - bx) - d.w / 2 - FX.gap));
+  const len = Math.min(FX.bogieCover.len, 2 * room);
+  const [ra, rb] = rBottom.map((r) => Math.min(r, len / 4));
+  /** Its outline, `inset` in all round (its corners' radii less as much, down to sharp). */
+  const outline = <T extends THREE.Path>(path: T, inset: number): T => {
+    const [y0, y1, hl] = [yAt(bottom) + inset, yAt(top) - inset, len / 2 - inset];
+    const [a, b, r] = [Math.max(ra - inset, 1e-4), Math.max(rb - inset, 1e-4), Math.max(rTop - inset, 1e-4)];
+    path.moveTo(-hl + a, y0);
+    path.lineTo(hl - a, y0);
+    path.absellipse(hl - a, y0 + b, a, b, -Math.PI / 2, 0, false);
+    path.lineTo(hl, y1 - r);
+    path.absarc(hl - r, y1 - r, r, 0, Math.PI / 2, false);
+    path.lineTo(-hl + r, y1);
+    path.absarc(-hl + r, y1 - r, r, Math.PI / 2, Math.PI, false);
+    path.lineTo(-hl, y0 + b);
+    path.absellipse(-hl + a, y0 + b, a, b, Math.PI, (3 * Math.PI) / 2, false);
+    return path;
+  };
+  const geo = new THREE.ExtrudeGeometry(outline(new THREE.Shape(), 0), { depth: W, bevelEnabled: false, curveSegments: 8 }).translate(bx, 0, -W / 2);
+  const cover = new THREE.Mesh(geo, [k.red, mat(FX.black, { roughness: 0.5 })]);
+  cover.castShadow = true;
+  k.g.add(cover);
 }
 
 /** Its profile down the middle (see noseSetback): up from the bottom, every 2 cm, to the roof's front. */

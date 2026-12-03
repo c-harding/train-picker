@@ -79,13 +79,23 @@ export interface UnitCar {
  * windscreen; on the coaches a black surround round the windows.
  */
 export interface RailjetBands { stripe: number; below: number; roofStripe: number }
-/** A modern coach livery (the classic coaches use LIVERY). */
+/** A coach livery: its colours, and the heights above the rails of its bands, windows and lettering. */
 export interface CoachLivery {
-  lower: number; band: number; stripe: number; red: number; door: number; under: number;
-  /** The roof, the body below the floor, the skirt panels, the end door, the lettering. */
-  roof: number; bodyLower: number; skirt: number; endDoor: number; letters: number;
-  /** The side windows' glass (default LIVERY.glass); the plug doors' panel below the floor (default the underframe). */
-  glass?: number; doorSkirt?: number;
+  lower: number; band: number; stripe: number; red: number; under: number;
+  /** The roof, the body below the floor, the end door, the lettering, the side windows' glass. */
+  roof: number; bodyLower: number; endDoor: number; letters: number; glass: number;
+  /** Skirt panels' colour (none if not given); the plug doors' panel below the floor (default the underframe). */
+  skirt?: number; doorSkirt?: number;
+  /** Doors with step wells below them, the underframe and lower sides stopping either side; else flush plug doors. */
+  stepWells?: boolean;
+  /** The window band (bottom, top), in `band`; `lower` above it up to the eaves. */
+  windowBand: [number, number];
+  /** The line along the lower body, in `red`: its centre height and depth. */
+  line: { y: number; h: number };
+  /** Side windows: the gap between them, their nominal pitch (window + gap), height and centre height. */
+  windows: { gap: number; pitch: number; h: number; y: number };
+  /** The side lettering's centre height. */
+  letterY: number;
   /** A skirt panel between the bogies too, not just at the ends. */
   midSkirt?: boolean;
   /** Coaches short-coupled to one another without buffers: only the set's outer ends have them. */

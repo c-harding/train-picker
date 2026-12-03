@@ -7,7 +7,7 @@ import { stock } from '../../stock';
 import type { Car, CarSpec, DoorCar, Drawbar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, ICE_LETTERS } from '../liveries';
-import { addHangingCoupling, COUPLING_Y, curveRoofEnd, iceSkirtSection, lampMaterial, roundedRect } from '../kit/parts';
+import { addHangingCoupling, cornerArcs, COUPLING_Y, curveRoofEnd, iceSkirtSection, lampMaterial, roundedRect } from '../kit/parts';
 import { addDbLogo, addSideLetters } from '../kit/lettering';
 import { addPlateBuffers, type SideBuffer } from '../kit/buffers';
 import { addUnitPantograph } from '../kit/pantograph';
@@ -109,13 +109,7 @@ export const ICL = {
 /** How much of the front's width (either side of the middle, as a fraction) is flat, before its corners round back. */
 const ICL_FRONT_FLAT = 0.72;
 /** How far the front is rounded back in plan at u across: flat over most of its width, a quarter circle at the corners. */
-function iclRound(u: number): number {
-  const u0 = ICL_FRONT_FLAT;
-  const a = Math.abs(u);
-  if (a <= u0) return 0;
-  const t = Math.min(1, (a - u0) / (1 - u0));
-  return 1 - Math.sqrt(Math.max(0, 1 - t * t));
-}
+const iclRound = cornerArcs(1 - ICL_FRONT_FLAT);
 
 /** A smooth curve through (x, y) points (x rising), never overshooting them (monotone cubic). */
 function smoothThrough(pts: [number, number][]): (x: number) => number {
@@ -400,73 +394,52 @@ function addIclLettering(g: THREE.Object3D, font: Font, xs: number[], y: number,
   return half;
 }
 
+const railY = (h: number) => RAIL_TOP + h;
+const smooth = THREE.MathUtils.smoothstep;
+/** How far x on a car is from its end k: A at -x, B at +x. */
+const fromEnd = (c: UnitCar, k: number, x: number) => (k === 0 ? x + c.len / 2 : c.len / 2 - x);
+/** A local x of end k's (built as end A's) in the car's frame. */
+const toCar = (k: number, x: number) => (k === 0 ? x : -x);
+
 /**
- * An ICE L carriage from its spec (iclSpec), built with end A at the rear and turned round if that
- * end ends up at the front. Each end's own parts (a cab or hood with its full-height section, or
- * a gangway) are built as end A's, in a group turned round for end B.
+ * A car's end, laid out as end A's (local x as if at -x; mirrored for end B). s0: the rounded step
+ * down behind the bogie, as far behind the rear axle as the wheel arch's top is above it; step:
+ * where the low floor starts, never before that step down has room.
  */
-export function makeIceLCar(c: UnitCar, index: number): Car {
+type IclEndAt = { e: IclEnd; cab: boolean; hood: boolean; flankStart: number; ov: number; face: number; bx: number; s0: number; step: number; roofFrom: number };
+function iclEndsAt(c: UnitCar, sp: IclSpec, at: (d: number) => number, inner: number): IclEndAt[] {
   const D = consist.dim;
-  const C = ICL.cab;
-  const sp = iclSpec(c);
-  const outer = new THREE.Group();
-  const g = new THREE.Group();
-  outer.add(g);
-  if (iclAFront(sp)) g.rotation.y = Math.PI;
-  const W = D.width;
-  const hw = W / 2;
-  const bb = D.bodyBottom;
-  const y = (h: number) => RAIL_TOP + h;
-  const M = ICL_MATS;
-  const { dark, white } = M;
-  const whiteD = new THREE.MeshStandardMaterial({ color: ICL.white, roughness: 0.4, side: THREE.DoubleSide });
-  const glass = mat(BAND_GLASS, { roughness: 0.15, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const redM = mat(ICL.red, { roughness: 0.45, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  const bandM = mat(0x15171a, { roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  const frameM = mat(0x15171a, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  // Local x of a distance d from end A, at the rear.
-  const at = (d: number) => -c.len / 2 + d;
-  const inner = c.len / 2 - D.jointGap / 2;
-  const buffers: SideBuffer[] = [];
-  const lb = y(C.lowBottom);
-  const le = y(C.lowEaves);
-  const top = y(C.greyTop);
-  const r = D.roofRise;
-  const E1 = D.eaves;
-  // The roof's sections at z across: the high, the low, and the middle height (the
-  // air-conditioning units' housing or the low roof, whichever is higher).
-  const hiAt = (z: number) => E1 + r * iclRoofHigh(z / hw);
-  const loAt = (z: number) => le + C.lowRise * iclRoofLow(z / hw);
-  const midAt = (z: number) => Math.max(loAt(z), E1 + iclRoofUnit(z / hw));
-  const sm = THREE.MathUtils.smoothstep;
-  // How far x is from end k: A at -x, B at +x.
-  const fromEnd = (k: number, x: number) => (k === 0 ? x + c.len / 2 : c.len / 2 - x);
-  // Each end, as end A's (local x as if at -x; mirrored for end B). s0: the rounded step down
-  // behind the bogie, as far behind the rear axle as the wheel arch's top is above it; step: where
-  // the low floor starts, never before that step down has room.
-  const endAt = sp.ends.map((e) => {
+  return sp.ends.map((e) => {
     const cab = e.kind === 'cab';
     const hood = e.kind === 'hood';
     const flankStart = cab ? at(D.nose + noseRound()) - 0.01 : hood ? at(0.02) : -inner;
     const ov = hood ? ICL.endOverhang : 0;
     const face = flankStart + ov;
     const bx = e.high ? at(e.high.bogie) : 0;
-    const s0 = bx + endWheelbase() / 2 + (bb - (RAIL_TOP + UNIT_WHEEL_R));
+    const s0 = bx + endWheelbase() / 2 + (D.bodyBottom - (RAIL_TOP + UNIT_WHEEL_R));
     const step = e.high ? Math.max(at(e.high.len), s0 + 0.1) : -(c.len / 2 - UNIT_WHEEL_R - 0.08);
     const roofFrom = cab ? at(D.nose) : face;
     return { e, cab, hood, flankStart, ov, face, bx, s0, step, roofFrom };
   });
-  // A local x of end k's (as end A's) in the car's frame.
-  const toCar = (k: number, x: number) => (k === 0 ? x : -x);
-  // The roof's height along the car: the low section's, with at each high section's end that full
-  // height, an S down to the middle height and another down to the low; without, raised to the
-  // middle height over sp.midRoof. Where two ends overlap, on a short car, the higher wins.
-  const roofH = (x: number, z: number) => {
+}
+
+/**
+ * A car's roof height at (x, z): the low section's, with at each high section's end that full
+ * height, an S down to the middle height (the air-conditioning units' housing or the low roof,
+ * whichever is higher) and another down to the low; without, raised to the middle height over
+ * sp.midRoof. Where two ends overlap, on a short car, the higher wins.
+ */
+function iclRoofHeight(c: UnitCar, sp: IclSpec, hw: number, le: number): (x: number, z: number) => number {
+  const D = consist.dim;
+  const hiAt = (z: number) => D.eaves + D.roofRise * iclRoofHigh(z / hw);
+  const loAt = (z: number) => le + ICL.cab.lowRise * iclRoofLow(z / hw);
+  const midAt = (z: number) => Math.max(loAt(z), D.eaves + iclRoofUnit(z / hw));
+  return (x, z) => {
     const lo = loAt(z);
     let h = lo;
     sp.ends.forEach((e, k) => {
       if (!e.high) return;
-      const d = fromEnd(k, x);
+      const d = fromEnd(c, k, x);
       // On a short car, its step down to the low roof finishes short of the far end.
       const far = c.len - D.jointGap / 2 - 0.3;
       const [s1a, s1b] = e.high.roofSteps;
@@ -474,367 +447,489 @@ export function makeIceLCar(c: UnitCar, index: number): Car {
       const s2a = Math.min(e.high.roofSteps[2], s2b - 0.4);
       const hi = hiAt(z);
       const mid = midAt(z);
-      h = Math.max(h, hi + (mid - hi) * sm(d, s1a, s1b) + (lo - mid) * sm(d, s2a, s2b));
+      h = Math.max(h, hi + (mid - hi) * smooth(d, s1a, s1b) + (lo - mid) * smooth(d, s2a, s2b));
     });
     if (sp.midRoof) {
-      const d = fromEnd(0, x);
+      const d = fromEnd(c, 0, x);
       const [m1a, m1b, m2a, m2b] = sp.midRoof;
-      h = Math.max(h, lo + (midAt(z) - lo) * (sm(d, m1a, m1b) - sm(d, m2a, m2b)));
+      h = Math.max(h, lo + (midAt(z) - lo) * (smooth(d, m1a, m1b) - smooth(d, m2a, m2b)));
     }
     return h;
   };
-  const anyHigh = sp.ends.some((e) => e.high);
-  const loft = (parent: THREE.Object3D, rows: number[], cols: number, pt: (x: number, j: number, i: number) => [number, number, number], m: THREE.Material) => {
-    const pos: number[] = [];
-    const idx: number[] = [];
-    rows.forEach((x, i) => {
-      for (let j = 0; j < cols; j++) pos.push(...pt(x, j, i));
-      if (i) for (let j = 1; j < cols; j++) {
-        const a = (i - 1) * cols + j - 1;
-        idx.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
-      }
-    });
-    // No shadow casting: double-sided, it would shade itself with its own back faces in diagonal stripes.
-    parent.add(meshFrom(pos, idx, m));
-  };
-  const us = ICL_ROOF_US;
-  const flat = flatOn(g, hw);
-  // A strip of windows: its panes (glass from, to: local x; glass bottom, top) in one black
-  // border, C.stripBorder round them.
-  const paneBand = (parent: THREE.Object3D, xs: number[][], gy0: number, gy1: number, side: number) => {
-    const inset = C.stripBorder;
-    const all = xs.flat();
-    const [xa, xb] = [Math.min(...all) - inset, Math.max(...all) + inset];
-    const [y0, y1] = [y(gy0) - inset, y(gy1) + inset];
-    const f = flatOn(parent, hw);
-    f(new THREE.ShapeGeometry(roundedRect(xb - xa, y1 - y0, 0.12) as THREE.Shape, 6), bandM, (xa + xb) / 2, (y0 + y1) / 2, side, 0.011);
-    for (const [p0, p1] of xs) f(new THREE.ShapeGeometry(roundedRect(Math.abs(p1 - p0), gy1 - gy0, 0.08) as THREE.Shape, 6), glass, (p0 + p1) / 2, y((gy0 + gy1) / 2), side, 0.015);
-  };
+}
 
-  // ---- Along the whole car ----
-  // The roof, lofted along the car; at a cab its end row is tucked 4 cm in under the nose's top
-  // edge, so the two overlap rather than leave hairline gaps where their samples differ.
-  {
-    const xa = endAt[0].roofFrom;
-    const xb = -endAt[1].roofFrom;
-    const N = anyHigh || sp.midRoof ? 200 : 8;
-    const xsR = Array.from({ length: N + 1 }, (_, i) => xa + ((xb - xa) * i) / N);
-    loft(g, xsR, us.length, (x, j, i) => {
-      const u = us[j];
-      const tuck = noseRound() * iclRound(u) - 0.04;
-      const atA = i === 0 && endAt[0].cab;
-      const atB = i === N && endAt[1].cab;
-      const xx = atA ? x + tuck : atB ? x - tuck : x;
-      return [xx, roofH(x, u * hw) - (atA || atB ? 0.004 : 0), u * hw];
-    }, whiteD);
-    if (anyHigh) {
-      const [fa, fb] = [endAt[0].face, -endAt[1].face];
-      const xsS = Array.from({ length: N + 1 }, (_, i) => fa + ((fb - fa) * i) / N);
-      for (const side of [-1, 1]) loft(g, xsS, 2, (x, j) => [x, j ? roofH(x, hw) : le, side * hw], whiteD);
-    }
-  }
-  // The low section: white down to the grey band; at each gangway end a wheel arch over the
-  // wheelset, the roof's end closed above it, a dark rubber surround; below, the dark grey skirt
-  // curving in underneath in a quarter circle, closed by end plates.
-  const archX = c.len / 2 - UNIT_WHEEL_R - 0.08;
-  const archTop = RAIL_TOP + 2 * UNIT_WHEEL_R + 0.08;
-  const lowFrom = endAt[0].e.high ? endAt[0].step : -archX;
-  const lowTo = endAt[1].e.high ? -endAt[1].step : archX;
-  g.add(box(lowTo - lowFrom, le - top, W, white, (lowFrom + lowTo) / 2, (top + le) / 2, 0));
-  const cap = new THREE.Shape();
-  cap.moveTo(-hw, le);
-  for (const u of us) cap.lineTo(u * hw, le + C.lowRise * iclRoofLow(u));
-  cap.lineTo(hw, le);
-  sp.ends.forEach((e, k) => {
-    if (e.kind !== 'gangway') return;
-    const sgn = k === 0 ? -1 : 1;
-    g.add(box(inner - archX, le - archTop, W, white, (sgn * (archX + inner)) / 2, (archTop + le) / 2, 0));
-    const capM = mesh(new THREE.ShapeGeometry(cap).rotateY(Math.PI / 2), whiteD, sgn * inner, 0, 0);
-    capM.castShadow = false;
-    g.add(capM);
-    g.add(box(0.06, le - lb - 0.3, 1.5, dark, sgn * (inner + 0.03), (lb + le) / 2, 0));
-  });
-  {
-    // From each end's rounded step down, or its arch.
-    const from = (k: number) => {
-      const E = endAt[k];
-      if (!E.e.high) return -archX;
-      return E.step - E.s0 > 0.05 ? E.s0 : E.step;
-    };
-    const [sa, sb] = [from(0), -from(1)];
-    const rr = top - lb;
-    const skirtM = new THREE.MeshStandardMaterial({ color: ICL.skirt, roughness: 0.55, side: THREE.DoubleSide });
-    for (const side of [-1, 1]) loft(g, [sa, sb], 11, (x, k) => {
-      const th = (k / 10) * (Math.PI / 2);
-      return [x, top - rr * Math.sin(th), side * (hw - rr * (1 - Math.cos(th)))];
-    }, skirtM);
-    g.add(box(sb - sa, 0.01, W - 2 * rr, skirtM, (sa + sb) / 2, lb, 0));
-    for (const x of [sa, sb]) {
-      const pm = mesh(iceSkirtSection(hw, top, rr), skirtM, x, 0, 0);
-      pm.castShadow = false;
-      g.add(pm);
-    }
-  }
-  // The red stripe: at a high section's height there, dropping in an S (its end's drop) to run
-  // below the low section's windows.
-  {
-    const lowness = (x: number) => {
-      let t = 1;
-      sp.ends.forEach((e, k) => {
-        if (e.drop) t = Math.min(t, sm(fromEnd(k, x), e.drop[0], e.drop[1]));
-      });
-      return t;
-    };
-    const edge = (kk: number, x: number) => C.stripe[kk] + (C.lowStripe[kk] - C.stripe[kk]) * lowness(x);
-    const [fa, fb] = [endAt[0].face, -endAt[1].face];
-    const N = anyHigh ? 160 : 1;
-    // Drawn as strips between any gaps (from, to) left for lettering.
-    const draw = (gaps: number[][]) => {
-      const cuts = [fa, ...gaps.flat().sort((p, q) => p - q), fb];
-      for (let s2 = 0; s2 < cuts.length; s2 += 2) {
-        const [x0, x1] = [cuts[s2], cuts[s2 + 1]];
-        if (x1 - x0 < 0.01) continue;
-        const n = Math.max(1, Math.ceil((N * (x1 - x0)) / (fb - fa)));
-        for (const side of [-1, 1]) {
-          const pos: number[] = [];
-          const idx: number[] = [];
-          for (let i = 0; i <= n; i++) {
-            const x = x0 + ((x1 - x0) * i) / n;
-            pos.push(x, y(edge(0, x)), side * (hw + 0.006), x, y(edge(1, x)), side * (hw + 0.006));
-            if (i) idx.push(2 * i - 2, 2 * i, 2 * i - 1, 2 * i - 1, 2 * i, 2 * i + 1);
-          }
-          g.add(meshFrom(pos, idx, redM));
-        }
-      }
-    };
-    // The lettering in grey on the stripe at each cab end's high section, and the logo in the
-    // middle of its low stretch, both breaking it.
-    const cabsAt = endAt.flatMap((E, k) => (E.cab ? [toCar(k, at(ICL.lettering.at))] : []));
-    const lowA = sp.ends[0].drop ? at(sp.ends[0].drop[1]) : fa;
-    const lowB = sp.ends[1].drop ? toCar(1, at(sp.ends[1].drop[1])) : fb;
-    const logoAt = (lowA + lowB) / 2;
-    const lettering = cabsAt.length > 0 && !!stock.lettering;
-    const gaps: number[][] = [];
-    const L = ICL.lettering;
-    const G = ICL.stripeLogo;
-    const half = lettering ? addIclLettering(g, letterFont(), cabsAt, y((C.stripe[0] + C.stripe[1]) / 2), hw + 0.012, L.maxW) : null;
-    if (half !== null) for (const xc of cabsAt) gaps.push([xc - half - L.gap, xc + half + L.gap]);
-    if (stock.emblem) {
-      // Its plate as wide as addDbLogo makes it.
-      const pad = G.h * 0.22;
-      const text = letterGeometry(letterFont(), stock.emblem, { capHeight: G.h * 0.6, depth: 0.003, tracking: 0.02, maxWidth: G.maxW - 2 * pad });
-      if (text) {
-        text.computeBoundingBox();
-        const tb = text.boundingBox!;
-        const w = THREE.MathUtils.clamp(tb.max.x - tb.min.x + 2 * pad, G.h * 1.45, G.maxW);
-        const yc = y((C.lowStripe[0] + C.lowStripe[1]) / 2);
-        for (const side of [1, -1]) addDbLogo(g, new THREE.Vector3(logoAt, yc, side * (hw + 0.008)), new THREE.Vector3(0, 0, side), G.h, stock.emblem, G.maxW);
-        gaps.push([logoAt - w / 2 - L.gap, logoAt + w / 2 + L.gap]);
-      }
-    }
-    draw(gaps);
-  }
-  // Grilles on the middle-height roof's sloping sides (ICL.roofGrille), all along each stretch at
-  // that height.
-  const roofGrille = (parent: THREE.Object3D, x0: number, x1: number, hAt: (x: number, z: number) => number) => {
-    const [ua, ub] = ICL.roofGrille;
-    const xm = (x0 + x1) / 2;
-    const len = Math.abs(x1 - x0) - 0.1;
-    if (len <= 0.3) return;
-    const [za, ya] = [ua * hw, hAt(xm, ua * hw)];
-    const [zb, yb] = [ub * hw, hAt(xm, ub * hw)];
-    const span = Math.hypot(zb - za, ya - yb);
-    const lean = Math.atan2(zb - za, ya - yb); // from upright
-    const slats = { n: Math.max(3, Math.round(span / 0.05)), h: 0.012, out: 0.003 };
-    addRoofGrilles(parent, xm, (ya + yb) / 2, (za + zb) / 2, len, span, -(Math.PI / 2 - lean), 0.008, slats, mat(0xd5d8db, { roughness: 0.6, side: THREE.DoubleSide }), mat(0xa4a9ae, { roughness: 0.6, side: THREE.DoubleSide }));
-  };
-  if (sp.midRoof) roofGrille(g, at(sp.midRoof[1]), at(sp.midRoof[2]), roofH);
-  // A passenger door (from, to from end A): a black frame open at the bottom, its outer top
-  // corners rounded, its top bent onto the roof's shoulder above the eaves; a square window.
-  const framedDoor = (e0: number, e1: number, side: number) => {
-    const dw = e1 - e0;
-    const dx = at((e0 + e1) / 2);
-    const dT = y(C.endDoorTop);
-    const F = C.endDoorFrame;
-    const o = dw / 2 + F.side;
-    const i = dw / 2;
-    const ft = dT + F.top;
-    const inFrame = (u: number, h: number) => {
-      const a = Math.abs(u);
-      if (a > o || h > ft || h < top) return false;
-      if (a < i && h < dT) return false;
-      if (a > o - F.r && h > ft - F.r) return Math.hypot(a - (o - F.r), h - (ft - F.r)) <= F.r;
-      return true;
-    };
-    const outAt = (x: number, h: number) => {
-      if (h <= roofH(x, hw)) return hw;
-      let lo = 0;
-      let hi = hw;
-      for (let k = 0; k < 24; k++) {
-        const m = (lo + hi) / 2;
-        if (roofH(x, m) > h) lo = m;
-        else hi = m;
-      }
-      return (lo + hi) / 2;
-    };
-    const g0 = dT - 0.01;
-    for (const e of [-1, 1]) flat(new THREE.PlaneGeometry(F.side, g0 - top), frameM, dx + e * (i + F.side / 2), (top + g0) / 2, side, 0.012);
-    const nu = Math.ceil((2 * o) / 0.005);
-    const nh = Math.ceil((ft - g0) / 0.005);
-    const pos: number[] = [];
-    const idx: number[] = [];
-    const vert = new Map<string, number>();
-    const at2 = (iu: number, ih: number) => {
-      const key = iu + ',' + ih;
-      let k = vert.get(key);
-      if (k === undefined) {
-        const u = -o + (2 * o * iu) / nu;
-        const h = g0 + ((ft - g0) * ih) / nh;
-        const x = dx + u;
-        pos.push(x, h, side * (outAt(x, h) + 0.012));
-        k = pos.length / 3 - 1;
-        vert.set(key, k);
-      }
-      return k;
-    };
-    for (let iu = 0; iu < nu; iu++) for (let ih = 0; ih < nh; ih++) {
-      const uc = -o + (2 * o * (iu + 0.5)) / nu;
-      const hc = g0 + ((ft - g0) * (ih + 0.5)) / nh;
-      if (!inFrame(uc, hc)) continue;
-      const [a, b, c2, d2] = [at2(iu, ih), at2(iu + 1, ih), at2(iu + 1, ih + 1), at2(iu, ih + 1)];
-      if (side > 0) idx.push(a, b, c2, a, c2, d2);
-      else idx.push(a, c2, b, a, d2, c2);
-    }
-    g.add(meshFrom(pos, idx, frameM));
-    const [ww, wy0, wy1] = C.endDoorWin;
-    const b = ICL.windowBorder;
-    flat(new THREE.PlaneGeometry(ww + 2 * b, wy1 - wy0 + 2 * b), M.border, dx, y((wy0 + wy1) / 2), side, 0.014);
-    flat(new THREE.PlaneGeometry(ww, wy1 - wy0), glass, dx, y((wy0 + wy1) / 2), side, 0.016);
-  };
-  for (const side of [-1, 1]) {
-    paneBand(g, sp.lowWin.map(([a, b]) => [at(a), at(b)]), C.lowY[0], C.lowY[1], side);
-    for (const [e0, e1] of sp.doors) framedDoor(e0, e1, side);
-  }
-
-  // ---- Each end's own parts, as end A's (mirrored for end B) ----
-  const midStretches: number[][] = [];
-  endAt.forEach((E, k) => {
-    const { e, cab, hood, flankStart, ov, face, bx, s0, step } = E;
-    if (!e.high) return;
-    const eg = new THREE.Group();
-    if (k === 1) eg.rotation.y = Math.PI;
-    g.add(eg);
-    eg.add(box(step - face, le - bb, W, white, (face + step) / 2, (bb + le) / 2, 0));
-    // Its window strip, and its middle-height stretch for the grilles below.
-    for (const side of [-1, 1]) paneBand(eg, e.high.win.map(([a, b]) => [at(a), at(b)]), C.highY[0], C.highY[1], side);
-    const [m0, m1] = [toCar(k, at(e.high.roofSteps[1])), toCar(k, at(Math.min(e.high.roofSteps[2], c.len - D.jointGap / 2 - 0.7)))];
-    midStretches.push([Math.min(m0, m1), Math.max(m0, m1)]);
-    // The hood towards the locomotive: narrowing and dropping out to its end, its walls thinning,
-    // its bottom edge a 45° diagonal; dark inside, the dark face set back under it.
-    if (hood) {
-      const H = ICL.hood;
-      const ring = (sv: number, inside: boolean): [number, number][] => {
-        const t = inside ? H.thick[0] + (H.thick[1] - H.thick[0]) * sv : 0;
-        const w = hw - H.narrow * sv - t;
-        const eh = E1 - H.drop * sv - t;
-        const yb = bb + ov * sv;
-        const pts: [number, number][] = [[-w, yb]];
-        for (const u of us) pts.push([u * w, eh + r * iclRoofHigh(u)]);
-        pts.push([w, yb]);
-        return pts;
-      };
-      const ss = Array.from({ length: 13 }, (_, i) => i / 12);
-      const cols = ring(0, false).length;
-      const darkD = new THREE.MeshStandardMaterial({ color: 0x2f3236, roughness: 0.6, side: THREE.DoubleSide });
-      for (const inside of [false, true]) loft(eg, ss, cols, (sv, j) => {
-        const [z, yy] = ring(sv, inside)[j];
-        return [face - ov * sv, yy, z];
-      }, inside ? darkD : whiteD);
-      loft(eg, [0, 1], cols, (kk, j) => {
-        const [z, yy] = ring(1, kk > 0)[j];
-        return [flankStart, yy, z];
-      }, whiteD);
-      for (const j of [0, cols - 1]) loft(eg, ss, 2, (sv, kk) => {
-        const [z, yy] = ring(sv, kk > 0)[j];
-        return [face - ov * sv, yy, z];
-      }, whiteD);
-      const t0 = H.thick[0];
-      const fe = new THREE.Shape();
-      fe.moveTo(-hw + t0, bb);
-      fe.lineTo(hw - t0, bb);
-      for (const u of [...us].reverse()) fe.lineTo(u * (hw - t0), E1 - t0 + r * iclRoofHigh(u));
-      const feM = mesh(new THREE.ShapeGeometry(fe).rotateY(Math.PI / 2), darkD, face - 0.006, 0, 0); // just proud of the body's end, which lies on the same plane
-      feM.castShadow = false;
-      eg.add(feM);
-      const [st0, st1] = C.stripe.map(y);
-      const sEnd = THREE.MathUtils.clamp((st1 - bb) / ov, 0, 1);
-      const sKink = THREE.MathUtils.clamp((st0 - bb) / ov, 0, sEnd);
-      const sv3 = [0, sKink, sEnd].filter((v, i, a) => i === 0 || v > a[i - 1] + 1e-4);
-      for (const side of [-1, 1]) {
-        const pos: number[] = [];
-        const idx: number[] = [];
-        sv3.forEach((sv, i) => {
-          const x = face - ov * sv;
-          const z = side * (hw - H.narrow * sv + 0.006);
-          pos.push(x, Math.max(st0, bb + ov * sv), z, x, st1, z);
-          if (i) idx.push(2 * i - 2, 2 * i, 2 * i - 1, 2 * i - 1, 2 * i, 2 * i + 1);
-        });
-        eg.add(meshFrom(pos, idx, redM));
-      }
-      // Under it a dark grey skirt in two steps, and the buffers, sprung: placeTrain pushes them
-      // in where the locomotive's heads would meet them, the inner pair on a curve.
-      const skirtM = mat(ICL.skirt, { roughness: 0.6 });
-      for (const [d0, d1, zb] of C.endSkirt) {
-        const sh = new THREE.Shape();
-        sh.moveTo(-hw, bb + 0.01);
-        sh.lineTo(hw, bb + 0.01);
-        sh.lineTo(hw - C.endSkirtIn, y(zb));
-        sh.lineTo(-hw + C.endSkirtIn, y(zb));
-        eg.add(mesh(new THREE.ExtrudeGeometry(sh, { depth: d1 - d0, bevelEnabled: false }).rotateY(Math.PI / 2), skirtM, at(d0), 0, 0));
-      }
-      const hx = flankStart + 0.22;
-      const hb = at(C.endSkirt[0][0]);
-      // Its end faces -x here, before the car is turned round.
-      buffers.push(...addPlateBuffers(eg, -1, hb, hx, flankStart, dark, mat(ICL.grey, { roughness: 0.5 })));
-    }
-    // At a cab, a box under it against the nose: half the room ahead of the bogie.
-    const clear = endWheelbase() / 2 + UNIT_WHEEL_R + 0.15;
-    const boxL = (bx - clear - flankStart) / 2;
-    if (cab && boxL > 0.05) eg.add(box(boxL, 0.38, W - 0.08, dark, flankStart + boxL / 2, top - 0.19, 0));
-    // Behind the bogie the step down: its upright front at s0 rounding over, concave, into the
-    // wheel arch's ceiling.
-    if (step - s0 > 0.05) {
-      const rf = bb - top;
-      const prof = new THREE.Shape();
-      prof.moveTo(s0, top);
-      prof.lineTo(step, top);
-      prof.lineTo(step, bb);
-      prof.lineTo(s0 - rf, bb);
-      for (let i = 1; i <= 16; i++) {
-        const th = (Math.PI / 2) * (1 - i / 16);
-        prof.lineTo(s0 - rf + rf * Math.cos(th), bb - rf + rf * Math.sin(th));
-      }
-      const fillet = mesh(new THREE.ExtrudeGeometry(prof, { depth: W, bevelEnabled: false, curveSegments: 16 }).translate(0, 0, -hw), white);
-      fillet.castShadow = false; // its upright end otherwise shades itself in stripes
-      eg.add(fillet);
-    }
-    if (cab) {
-      addIclCabSides(eg, at, hw, { door: C.cabDoor, win: C.cabWin, ladder: C.ladder }, M);
-      buildNose(eg, -1, c.len / 2, { frontOfTrain: false, rearOfTrain: lastOfTrain(index), bogieIn: e.high.bogie, skirtTo: C.greyTop, stripe: C.stripe, skirtBack: C.skirtBack });
+/** A surface lofted through rows (at each of rows, cols points from pt), added to parent. */
+function loft(parent: THREE.Object3D, rows: number[], cols: number, pt: (x: number, j: number, i: number) => [number, number, number], m: THREE.Material): void {
+  const pos: number[] = [];
+  const idx: number[] = [];
+  rows.forEach((x, i) => {
+    for (let j = 0; j < cols; j++) pos.push(...pt(x, j, i));
+    if (i) for (let j = 1; j < cols; j++) {
+      const a = (i - 1) * cols + j - 1;
+      idx.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
     }
   });
-  // The grilles on the ends' middle-height stretches: where two overlap, on a short car, one.
-  midStretches.sort((p, q) => p[0] - q[0]);
+  // No shadow casting: double-sided, it would shade itself with its own back faces in diagonal stripes.
+  parent.add(meshFrom(pos, idx, m));
+}
+
+/** Spans (from, to) with those that overlap merged into one. */
+function mergeSpans(spans: number[][]): number[][] {
   const merged: number[][] = [];
-  for (const m of midStretches) {
+  for (const m of [...spans].sort((p, q) => p[0] - q[0])) {
     const last = merged[merged.length - 1];
     if (last && m[0] <= last[1]) last[1] = Math.max(last[1], m[1]);
     else merged.push([...m]);
   }
-  for (const [a, b] of merged) roofGrille(g, a, b, roofH);
-  const car = unitRunningGear(outer, c, dark);
+  return merged;
+}
+
+/**
+ * An ICE L carriage's shared parts: its spec, ends and group (end A at -x, at(d) the local x of a
+ * distance from it), its half-width, the gangway's end (inner), the low section's bottom, eaves
+ * and grey band's top, its roof's height, where the wheel arches start, and its own materials.
+ */
+type IclCarCtx = {
+  c: UnitCar;
+  sp: IclSpec;
+  g: THREE.Group;
+  W: number;
+  hw: number;
+  at: (d: number) => number;
+  inner: number;
+  lb: number;
+  le: number;
+  top: number;
+  ends: IclEndAt[];
+  roofH: (x: number, z: number) => number;
+  anyHigh: boolean;
+  archX: number;
+  M: { whiteD: THREE.Material; glass: THREE.Material; redM: THREE.Material; bandM: THREE.Material; frameM: THREE.Material };
+};
+
+/**
+ * An ICE L carriage from its spec (iclSpec), built with end A at the rear and turned round if that
+ * end ends up at the front. Each end's own parts (a cab or hood with its full-height section, or
+ * a gangway) are built as end A's, in a group turned round for end B.
+ */
+function makeIceLCar(c: UnitCar, index: number): Car {
+  const D = consist.dim;
+  const C = ICL.cab;
+  const sp = iclSpec(c);
+  const outer = new THREE.Group();
+  const g = new THREE.Group();
+  outer.add(g);
+  if (iclAFront(sp)) g.rotation.y = Math.PI;
+  const hw = D.width / 2;
+  const M = {
+    whiteD: new THREE.MeshStandardMaterial({ color: ICL.white, roughness: 0.4, side: THREE.DoubleSide }),
+    glass: mat(BAND_GLASS, { roughness: 0.15, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    redM: mat(ICL.red, { roughness: 0.45, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+    bandM: mat(0x15171a, { roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+    frameM: mat(0x15171a, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+  };
+  const at = (d: number) => -c.len / 2 + d;
+  const inner = c.len / 2 - D.jointGap / 2;
+  const le = railY(C.lowEaves);
+  const k: IclCarCtx = {
+    c, sp, g, W: D.width, hw, at, inner, le, M,
+    lb: railY(C.lowBottom),
+    top: railY(C.greyTop),
+    ends: iclEndsAt(c, sp, at, inner),
+    roofH: iclRoofHeight(c, sp, hw, le),
+    anyHigh: sp.ends.some((e) => e.high),
+    archX: c.len / 2 - UNIT_WHEEL_R - 0.08,
+  };
+  addIclRoof(k);
+  addIclLowSection(k);
+  addIclSkirt(k);
+  addIclStripe(k);
+  if (sp.midRoof) addIclRoofGrille(k, at(sp.midRoof[1]), at(sp.midRoof[2]));
+  for (const side of [-1, 1]) {
+    addPaneBand(k, g, sp.lowWin.map(([a, b]) => [at(a), at(b)]), C.lowY[0], C.lowY[1], side);
+    for (const [e0, e1] of sp.doors) addFramedDoor(k, e0, e1, side);
+  }
+  const buffers: SideBuffer[] = [];
+  const midStretches = k.ends.flatMap((E, end) => addIclEnd(k, E, end, index, buffers));
+  // Where two ends' middle-height stretches overlap, on a short car, one grille.
+  for (const [a, b] of mergeSpans(midStretches)) addIclRoofGrille(k, a, b);
+  const car = unitRunningGear(outer, c, ICL_MATS.dark);
   if (buffers.length) car.buffers = buffers;
   return car;
+}
+
+/**
+ * The roof, lofted along the car, and along a high section its sides up from the low eaves. At a
+ * cab its end row is tucked 4 cm in under the nose's top edge, so the two overlap rather than
+ * leave hairline gaps where their samples differ.
+ */
+function addIclRoof(k: IclCarCtx): void {
+  const { g, sp, ends, hw, le, roofH, anyHigh, M } = k;
+  const us = ICL_ROOF_US;
+  const xa = ends[0].roofFrom;
+  const xb = -ends[1].roofFrom;
+  const N = anyHigh || sp.midRoof ? 200 : 8;
+  const xsR = Array.from({ length: N + 1 }, (_, i) => xa + ((xb - xa) * i) / N);
+  loft(g, xsR, us.length, (x, j, i) => {
+    const u = us[j];
+    const tuck = noseRound() * iclRound(u) - 0.04;
+    const atA = i === 0 && ends[0].cab;
+    const atB = i === N && ends[1].cab;
+    const xx = atA ? x + tuck : atB ? x - tuck : x;
+    return [xx, roofH(x, u * hw) - (atA || atB ? 0.004 : 0), u * hw];
+  }, M.whiteD);
+  if (anyHigh) {
+    const [fa, fb] = [ends[0].face, -ends[1].face];
+    const xsS = Array.from({ length: N + 1 }, (_, i) => fa + ((fb - fa) * i) / N);
+    for (const side of [-1, 1]) loft(g, xsS, 2, (x, j) => [x, j ? roofH(x, hw) : le, side * hw], M.whiteD);
+  }
+}
+
+/**
+ * The low section, white down to the grey band; at each gangway end a wheel arch over the
+ * wheelset, the roof's end closed above it, a dark rubber surround.
+ */
+function addIclLowSection(k: IclCarCtx): void {
+  const { g, sp, ends, W, hw, inner, lb, le, top, archX, M } = k;
+  const { dark, white } = ICL_MATS;
+  const archTop = RAIL_TOP + 2 * UNIT_WHEEL_R + 0.08;
+  const lowFrom = ends[0].e.high ? ends[0].step : -archX;
+  const lowTo = ends[1].e.high ? -ends[1].step : archX;
+  g.add(box(lowTo - lowFrom, le - top, W, white, (lowFrom + lowTo) / 2, (top + le) / 2, 0));
+  const cap = new THREE.Shape();
+  cap.moveTo(-hw, le);
+  for (const u of ICL_ROOF_US) cap.lineTo(u * hw, le + ICL.cab.lowRise * iclRoofLow(u));
+  cap.lineTo(hw, le);
+  sp.ends.forEach((e, end) => {
+    if (e.kind !== 'gangway') return;
+    const sgn = end === 0 ? -1 : 1;
+    g.add(box(inner - archX, le - archTop, W, white, (sgn * (archX + inner)) / 2, (archTop + le) / 2, 0));
+    const capM = mesh(new THREE.ShapeGeometry(cap).rotateY(Math.PI / 2), M.whiteD, sgn * inner, 0, 0);
+    capM.castShadow = false;
+    g.add(capM);
+    g.add(box(0.06, le - lb - 0.3, 1.5, dark, sgn * (inner + 0.03), (lb + le) / 2, 0));
+  });
+}
+
+/** The dark grey skirt below the low section, from each end's rounded step down (or its arch), curving in underneath in a quarter circle, closed by end plates. */
+function addIclSkirt(k: IclCarCtx): void {
+  const { g, ends, W, hw, lb, top, archX } = k;
+  const from = (end: number) => {
+    const E = ends[end];
+    if (!E.e.high) return -archX;
+    return E.step - E.s0 > 0.05 ? E.s0 : E.step;
+  };
+  const [sa, sb] = [from(0), -from(1)];
+  const rr = top - lb;
+  const skirtM = new THREE.MeshStandardMaterial({ color: ICL.skirt, roughness: 0.55, side: THREE.DoubleSide });
+  for (const side of [-1, 1]) loft(g, [sa, sb], 11, (x, i) => {
+    const th = (i / 10) * (Math.PI / 2);
+    return [x, top - rr * Math.sin(th), side * (hw - rr * (1 - Math.cos(th)))];
+  }, skirtM);
+  g.add(box(sb - sa, 0.01, W - 2 * rr, skirtM, (sa + sb) / 2, lb, 0));
+  for (const x of [sa, sb]) {
+    const pm = mesh(iceSkirtSection(hw, top, rr), skirtM, x, 0, 0);
+    pm.castShadow = false;
+    g.add(pm);
+  }
+}
+
+/**
+ * The red stripe: at a high section's height there, dropping in an S (its end's drop) to run
+ * below the low section's windows; drawn as strips between the gaps left for the lettering and logo.
+ */
+function addIclStripe(k: IclCarCtx): void {
+  const { c, sp, g, ends, hw, anyHigh, M } = k;
+  const C = ICL.cab;
+  const lowness = (x: number) => {
+    let t = 1;
+    sp.ends.forEach((e, end) => {
+      if (e.drop) t = Math.min(t, smooth(fromEnd(c, end, x), e.drop[0], e.drop[1]));
+    });
+    return t;
+  };
+  const edge = (kk: number, x: number) => C.stripe[kk] + (C.lowStripe[kk] - C.stripe[kk]) * lowness(x);
+  const [fa, fb] = [ends[0].face, -ends[1].face];
+  const N = anyHigh ? 160 : 1;
+  const cuts = [fa, ...addIclStripeBreaks(k).flat().sort((p, q) => p - q), fb];
+  for (let s2 = 0; s2 < cuts.length; s2 += 2) {
+    const [x0, x1] = [cuts[s2], cuts[s2 + 1]];
+    if (x1 - x0 < 0.01) continue;
+    const n = Math.max(1, Math.ceil((N * (x1 - x0)) / (fb - fa)));
+    for (const side of [-1, 1]) {
+      const pos: number[] = [];
+      const idx: number[] = [];
+      for (let i = 0; i <= n; i++) {
+        const x = x0 + ((x1 - x0) * i) / n;
+        pos.push(x, railY(edge(0, x)), side * (hw + 0.006), x, railY(edge(1, x)), side * (hw + 0.006));
+        if (i) idx.push(2 * i - 2, 2 * i, 2 * i - 1, 2 * i - 1, 2 * i, 2 * i + 1);
+      }
+      g.add(meshFrom(pos, idx, M.redM));
+    }
+  }
+}
+
+/** The lettering in grey on the stripe at each cab end's high section, and the logo in the middle of its low stretch; returns the gaps (from, to) they leave in the stripe. */
+function addIclStripeBreaks(k: IclCarCtx): number[][] {
+  const { sp, g, ends, hw, at } = k;
+  const C = ICL.cab;
+  const [fa, fb] = [ends[0].face, -ends[1].face];
+  const cabsAt = ends.flatMap((E, end) => (E.cab ? [toCar(end, at(ICL.lettering.at))] : []));
+  const lowA = sp.ends[0].drop ? at(sp.ends[0].drop[1]) : fa;
+  const lowB = sp.ends[1].drop ? toCar(1, at(sp.ends[1].drop[1])) : fb;
+  const logoAt = (lowA + lowB) / 2;
+  const lettering = cabsAt.length > 0 && !!stock.lettering;
+  const gaps: number[][] = [];
+  const L = ICL.lettering;
+  const G = ICL.stripeLogo;
+  const half = lettering ? addIclLettering(g, letterFont(), cabsAt, railY((C.stripe[0] + C.stripe[1]) / 2), hw + 0.012, L.maxW) : null;
+  if (half !== null) for (const xc of cabsAt) gaps.push([xc - half - L.gap, xc + half + L.gap]);
+  if (!stock.emblem) return gaps;
+  // Its plate as wide as addDbLogo makes it.
+  const pad = G.h * 0.22;
+  const text = letterGeometry(letterFont(), stock.emblem, { capHeight: G.h * 0.6, depth: 0.003, tracking: 0.02, maxWidth: G.maxW - 2 * pad });
+  if (!text) return gaps;
+  text.computeBoundingBox();
+  const tb = text.boundingBox!;
+  const w = THREE.MathUtils.clamp(tb.max.x - tb.min.x + 2 * pad, G.h * 1.45, G.maxW);
+  const yc = railY((C.lowStripe[0] + C.lowStripe[1]) / 2);
+  for (const side of [1, -1]) addDbLogo(g, new THREE.Vector3(logoAt, yc, side * (hw + 0.008)), new THREE.Vector3(0, 0, side), G.h, stock.emblem, G.maxW);
+  gaps.push([logoAt - w / 2 - L.gap, logoAt + w / 2 + L.gap]);
+  return gaps;
+}
+
+/** Grilles on the middle-height roof's sloping sides (ICL.roofGrille), all along x0..x1. */
+function addIclRoofGrille(k: IclCarCtx, x0: number, x1: number): void {
+  const { g, hw, roofH } = k;
+  const [ua, ub] = ICL.roofGrille;
+  const xm = (x0 + x1) / 2;
+  const len = Math.abs(x1 - x0) - 0.1;
+  if (len <= 0.3) return;
+  const [za, ya] = [ua * hw, roofH(xm, ua * hw)];
+  const [zb, yb] = [ub * hw, roofH(xm, ub * hw)];
+  const span = Math.hypot(zb - za, ya - yb);
+  const lean = Math.atan2(zb - za, ya - yb); // from upright
+  const slats = { n: Math.max(3, Math.round(span / 0.05)), h: 0.012, out: 0.003 };
+  addRoofGrilles(g, xm, (ya + yb) / 2, (za + zb) / 2, len, span, -(Math.PI / 2 - lean), 0.008, slats, mat(0xd5d8db, { roughness: 0.6, side: THREE.DoubleSide }), mat(0xa4a9ae, { roughness: 0.6, side: THREE.DoubleSide }));
+}
+
+/** A strip of windows on one side: its panes (glass from, to: local x; glass bottom, top) in one black border, ICL.cab.stripBorder round them. */
+function addPaneBand(k: IclCarCtx, parent: THREE.Object3D, xs: number[][], gy0: number, gy1: number, side: number): void {
+  const inset = ICL.cab.stripBorder;
+  const all = xs.flat();
+  const [xa, xb] = [Math.min(...all) - inset, Math.max(...all) + inset];
+  const [y0, y1] = [railY(gy0) - inset, railY(gy1) + inset];
+  const f = flatOn(parent, k.hw);
+  f(new THREE.ShapeGeometry(roundedRect(xb - xa, y1 - y0, 0.12) as THREE.Shape, 6), k.M.bandM, (xa + xb) / 2, (y0 + y1) / 2, side, 0.011);
+  for (const [p0, p1] of xs) f(new THREE.ShapeGeometry(roundedRect(Math.abs(p1 - p0), gy1 - gy0, 0.08) as THREE.Shape, 6), k.M.glass, (p0 + p1) / 2, railY((gy0 + gy1) / 2), side, 0.015);
+}
+
+/**
+ * A passenger door (from, to from end A) on one side: a black frame open at the bottom, its outer
+ * top corners rounded, its top bent onto the roof's shoulder above the eaves; a square window.
+ */
+function addFramedDoor(k: IclCarCtx, e0: number, e1: number, side: number): void {
+  const { g, hw, at, top, roofH, M } = k;
+  const C = ICL.cab;
+  const flat = flatOn(g, hw);
+  const dw = e1 - e0;
+  const dx = at((e0 + e1) / 2);
+  const dT = railY(C.endDoorTop);
+  const F = C.endDoorFrame;
+  const o = dw / 2 + F.side;
+  const i = dw / 2;
+  const ft = dT + F.top;
+  const inFrame = (u: number, h: number) => {
+    const a = Math.abs(u);
+    if (a > o || h > ft || h < top) return false;
+    if (a < i && h < dT) return false;
+    if (a > o - F.r && h > ft - F.r) return Math.hypot(a - (o - F.r), h - (ft - F.r)) <= F.r;
+    return true;
+  };
+  // How far out the body is at x at height h: the side, or the roof's shoulder above it.
+  const outAt = (x: number, h: number) => {
+    if (h <= roofH(x, hw)) return hw;
+    let lo = 0;
+    let hi = hw;
+    for (let s = 0; s < 24; s++) {
+      const m = (lo + hi) / 2;
+      if (roofH(x, m) > h) lo = m;
+      else hi = m;
+    }
+    return (lo + hi) / 2;
+  };
+  const g0 = dT - 0.01;
+  for (const e of [-1, 1]) flat(new THREE.PlaneGeometry(F.side, g0 - top), M.frameM, dx + e * (i + F.side / 2), (top + g0) / 2, side, 0.012);
+  const nu = Math.ceil((2 * o) / 0.005);
+  const nh = Math.ceil((ft - g0) / 0.005);
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const vert = new Map<string, number>();
+  const vertexAt = (iu: number, ih: number) => {
+    const key = iu + ',' + ih;
+    let n = vert.get(key);
+    if (n === undefined) {
+      const u = -o + (2 * o * iu) / nu;
+      const h = g0 + ((ft - g0) * ih) / nh;
+      const x = dx + u;
+      pos.push(x, h, side * (outAt(x, h) + 0.012));
+      n = pos.length / 3 - 1;
+      vert.set(key, n);
+    }
+    return n;
+  };
+  for (let iu = 0; iu < nu; iu++) for (let ih = 0; ih < nh; ih++) {
+    const uc = -o + (2 * o * (iu + 0.5)) / nu;
+    const hc = g0 + ((ft - g0) * (ih + 0.5)) / nh;
+    if (!inFrame(uc, hc)) continue;
+    const [a, b, c2, d2] = [vertexAt(iu, ih), vertexAt(iu + 1, ih), vertexAt(iu + 1, ih + 1), vertexAt(iu, ih + 1)];
+    if (side > 0) idx.push(a, b, c2, a, c2, d2);
+    else idx.push(a, c2, b, a, d2, c2);
+  }
+  g.add(meshFrom(pos, idx, M.frameM));
+  const [ww, wy0, wy1] = C.endDoorWin;
+  const b = ICL.windowBorder;
+  flat(new THREE.PlaneGeometry(ww + 2 * b, wy1 - wy0 + 2 * b), ICL_MATS.border, dx, railY((wy0 + wy1) / 2), side, 0.014);
+  flat(new THREE.PlaneGeometry(ww, wy1 - wy0), M.glass, dx, railY((wy0 + wy1) / 2), side, 0.016);
+}
+
+/**
+ * End `end`'s own parts, if it has a full-height section, built as end A's in a group turned round
+ * for end B: that section with its window strip, a hood or a cab (with its nose and a box under
+ * it), and the step down behind its bogie. Returns its middle-height roof stretch (car x), if any.
+ */
+function addIclEnd(k: IclCarCtx, E: IclEndAt, end: number, index: number, buffers: SideBuffer[]): number[][] {
+  const { c, g, W, at, le, top } = k;
+  const { e, cab, hood, flankStart, face, bx, step } = E;
+  if (!e.high) return [];
+  const D = consist.dim;
+  const C = ICL.cab;
+  const eg = new THREE.Group();
+  if (end === 1) eg.rotation.y = Math.PI;
+  g.add(eg);
+  eg.add(box(step - face, le - D.bodyBottom, W, ICL_MATS.white, (face + step) / 2, (D.bodyBottom + le) / 2, 0));
+  for (const side of [-1, 1]) addPaneBand(k, eg, e.high.win.map(([a, b]) => [at(a), at(b)]), C.highY[0], C.highY[1], side);
+  const [m0, m1] = [toCar(end, at(e.high.roofSteps[1])), toCar(end, at(Math.min(e.high.roofSteps[2], c.len - D.jointGap / 2 - 0.7)))];
+  if (hood) {
+    addIclHood(k, eg, E);
+    addIclHoodUnderframe(k, eg, E, buffers);
+  }
+  // At a cab, a box under it against the nose: half the room ahead of the bogie.
+  const clear = endWheelbase() / 2 + UNIT_WHEEL_R + 0.15;
+  const boxL = (bx - clear - flankStart) / 2;
+  if (cab && boxL > 0.05) eg.add(box(boxL, 0.38, W - 0.08, ICL_MATS.dark, flankStart + boxL / 2, top - 0.19, 0));
+  addIclStepDown(k, eg, E);
+  if (cab) {
+    addIclCabSides(eg, at, k.hw, { door: C.cabDoor, win: C.cabWin, ladder: C.ladder }, ICL_MATS);
+    buildNose(eg, -1, c.len / 2, { frontOfTrain: false, rearOfTrain: lastOfTrain(index), bogieIn: e.high.bogie, skirtTo: C.greyTop, stripe: C.stripe, skirtBack: C.skirtBack });
+  }
+  return [[Math.min(m0, m1), Math.max(m0, m1)]];
+}
+
+/**
+ * The hood towards the locomotive: narrowing and dropping out to its end, its walls thinning, its
+ * bottom edge a 45° diagonal; dark inside, the dark face set back under it; the stripe along it.
+ */
+function addIclHood(k: IclCarCtx, eg: THREE.Group, E: IclEndAt): void {
+  const { hw, M } = k;
+  const { flankStart, ov, face } = E;
+  const D = consist.dim;
+  const bb = D.bodyBottom;
+  const H = ICL.hood;
+  const us = ICL_ROOF_US;
+  const ring = (sv: number, inside: boolean): [number, number][] => {
+    const t = inside ? H.thick[0] + (H.thick[1] - H.thick[0]) * sv : 0;
+    const w = hw - H.narrow * sv - t;
+    const eh = D.eaves - H.drop * sv - t;
+    const yb = bb + ov * sv;
+    const pts: [number, number][] = [[-w, yb]];
+    for (const u of us) pts.push([u * w, eh + D.roofRise * iclRoofHigh(u)]);
+    pts.push([w, yb]);
+    return pts;
+  };
+  const ss = Array.from({ length: 13 }, (_, i) => i / 12);
+  const cols = ring(0, false).length;
+  const darkD = new THREE.MeshStandardMaterial({ color: 0x2f3236, roughness: 0.6, side: THREE.DoubleSide });
+  for (const inside of [false, true]) loft(eg, ss, cols, (sv, j) => {
+    const [z, yy] = ring(sv, inside)[j];
+    return [face - ov * sv, yy, z];
+  }, inside ? darkD : M.whiteD);
+  loft(eg, [0, 1], cols, (kk, j) => {
+    const [z, yy] = ring(1, kk > 0)[j];
+    return [flankStart, yy, z];
+  }, M.whiteD);
+  for (const j of [0, cols - 1]) loft(eg, ss, 2, (sv, kk) => {
+    const [z, yy] = ring(sv, kk > 0)[j];
+    return [face - ov * sv, yy, z];
+  }, M.whiteD);
+  const t0 = H.thick[0];
+  const fe = new THREE.Shape();
+  fe.moveTo(-hw + t0, bb);
+  fe.lineTo(hw - t0, bb);
+  for (const u of [...us].reverse()) fe.lineTo(u * (hw - t0), D.eaves - t0 + D.roofRise * iclRoofHigh(u));
+  const feM = mesh(new THREE.ShapeGeometry(fe).rotateY(Math.PI / 2), darkD, face - 0.006, 0, 0); // just proud of the body's end, which lies on the same plane
+  feM.castShadow = false;
+  eg.add(feM);
+  const [st0, st1] = ICL.cab.stripe.map(railY);
+  const sEnd = THREE.MathUtils.clamp((st1 - bb) / ov, 0, 1);
+  const sKink = THREE.MathUtils.clamp((st0 - bb) / ov, 0, sEnd);
+  const sv3 = [0, sKink, sEnd].filter((v, i, a) => i === 0 || v > a[i - 1] + 1e-4);
+  for (const side of [-1, 1]) {
+    const pos: number[] = [];
+    const idx: number[] = [];
+    sv3.forEach((sv, i) => {
+      const x = face - ov * sv;
+      const z = side * (hw - H.narrow * sv + 0.006);
+      pos.push(x, Math.max(st0, bb + ov * sv), z, x, st1, z);
+      if (i) idx.push(2 * i - 2, 2 * i, 2 * i - 1, 2 * i - 1, 2 * i, 2 * i + 1);
+    });
+    eg.add(meshFrom(pos, idx, M.redM));
+  }
+}
+
+/**
+ * Under the hood a dark grey skirt in two steps, and the buffers, sprung: placeTrain pushes them in
+ * where the locomotive's heads would meet them, the inner pair on a curve.
+ */
+function addIclHoodUnderframe(k: IclCarCtx, eg: THREE.Group, E: IclEndAt, buffers: SideBuffer[]): void {
+  const { hw, at } = k;
+  const { flankStart } = E;
+  const C = ICL.cab;
+  const bb = consist.dim.bodyBottom;
+  const skirtM = mat(ICL.skirt, { roughness: 0.6 });
+  for (const [d0, d1, zb] of C.endSkirt) {
+    const sh = new THREE.Shape();
+    sh.moveTo(-hw, bb + 0.01);
+    sh.lineTo(hw, bb + 0.01);
+    sh.lineTo(hw - C.endSkirtIn, railY(zb));
+    sh.lineTo(-hw + C.endSkirtIn, railY(zb));
+    eg.add(mesh(new THREE.ExtrudeGeometry(sh, { depth: d1 - d0, bevelEnabled: false }).rotateY(Math.PI / 2), skirtM, at(d0), 0, 0));
+  }
+  const hx = flankStart + 0.22;
+  const hb = at(C.endSkirt[0][0]);
+  // Its end faces -x here, before the car is turned round.
+  buffers.push(...addPlateBuffers(eg, -1, hb, hx, flankStart, ICL_MATS.dark, mat(ICL.grey, { roughness: 0.5 })));
+}
+
+/** Behind the bogie the step down: its upright front at s0 rounding over, concave, into the wheel arch's ceiling. */
+function addIclStepDown(k: IclCarCtx, eg: THREE.Group, E: IclEndAt): void {
+  const { W, hw, top } = k;
+  const { s0, step } = E;
+  if (step - s0 <= 0.05) return;
+  const bb = consist.dim.bodyBottom;
+  const rf = bb - top;
+  const prof = new THREE.Shape();
+  prof.moveTo(s0, top);
+  prof.lineTo(step, top);
+  prof.lineTo(step, bb);
+  prof.lineTo(s0 - rf, bb);
+  for (let i = 1; i <= 16; i++) {
+    const th = (Math.PI / 2) * (1 - i / 16);
+    prof.lineTo(s0 - rf + rf * Math.cos(th), bb - rf + rf * Math.sin(th));
+  }
+  const fillet = mesh(new THREE.ExtrudeGeometry(prof, { depth: W, bevelEnabled: false, curveSegments: 16 }).translate(0, 0, -hw), ICL_MATS.white);
+  fillet.castShadow = false; // its upright end otherwise shades itself in stripes
+  eg.add(fillet);
 }
 /**
  * A car's bogies: one under each full-height section, placed with bogie(x); the single (Talgo)

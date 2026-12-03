@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { box, cylX, mat, mesh, meshFrom } from '../../util';
+import { box, cylX, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import type { Car, LocoType } from '../types';
 import { consist } from '../consist';
-import { addHangingCoupling, addSnowplough, archRound, COUPLING_Y, curveRoofEnd, ELECTRIC_BUFFER_SHORTEN, HOOK_REACH, lampMaterial, lampOn, SKIRT } from '../kit/parts';
-import { addEmblemAt, addLocoEmblem } from '../kit/lettering';
+import { addHangingCoupling, addSnowplough, COUPLING_Y, curveRoofEnd, ELECTRIC_BUFFER_SHORTEN, HOOK_REACH, lampMaterial, SKIRT } from '../kit/parts';
+import { addLocoEmblem } from '../kit/lettering';
 import { addRoundBuffers, ROUND_HEAD, type SideBuffer } from '../kit/buffers';
 import { addWheels, WHEEL_RADIUS } from '../kit/wheels';
 import { addPantograph, PANTOGRAPH_GREY } from '../kit/pantograph';
-import { CAB_NOSE_LEN, noseCurve } from '../kit/cabNose';
+import { CAB_NOSE_LEN, cabNose, type CabNose, cabNoseBand, cabNoseLamps, cabSideWindow, cabWindscreen, noseCurve } from '../kit/cabNose';
 import { DB_LOCO, RJ_STRIPE_H, RJ_STRIPE_Y } from '../liveries';
 
 /**
@@ -35,7 +35,6 @@ const TAURUS = {
  */
 const RJ_CAB_WINDOW_LEN = -0.0635;
 
-
 /**
  * The Taurus, simplified: a rounded nose with a wraparound windscreen and trapezoid cab
  * side windows (cabWindowLen long), a solebar band with the buffers set into it, and
@@ -56,102 +55,23 @@ function makeTaurus(cabWindowLen = RJ_CAB_WINDOW_LEN): Car {
   const W = T.width;
   const front = T.half - 0.05; // the cab front faces
   const noseTop = front - T.noseLen; // where the nose meets the roof line
-  /** Where the windscreen glass starts on the nose curve (the side windows' bottoms line up with it). */
-  const WINDSCREEN_T0 = 0.45;
 
-  // The body starts at the bottom of the solebar band
+  // The body starts at the bottom of the solebar band; its noses' surfaces continue the roof's arch
   const base = T.solebarBottom;
-  const nose = (dir: number) => noseCurve(dir * front, dir * noseTop, base, T.roofEdge);
+  const noses = ([1, -1] as const).map((dir) => cabNose(g, noseCurve(dir * front, dir * noseTop, base, T.roofEdge), { dir, floor: base, eaves: T.roofEdge, roofRise: T.roofRise, W, castShadow: true }));
+  const [ahead, behind] = noses;
 
-  // The roof's arch carries on round the nose: seen from above, the nose's corners are
-  // rounded by the same arch, as deep as the roof rises, all the way down
-  const plan = (_t: number) => T.roofRise;
-  /** The side walls' outline: the nose curve at the sides, set back by the rounding. */
-  const sideCurve = (dir: number) => ({
-    getPoint: (t: number) => {
-      const p = nose(dir).getPoint(t);
-      return new THREE.Vector2(p.x - dir * plan(t), p.y);
-    },
-    getTangent(t: number) {
-      const e = 1e-3;
-      const a = this.getPoint(Math.max(0, t - e));
-      const b = this.getPoint(Math.min(1, t + e));
-      return b.sub(a).normalize();
-    },
-  });
-
-  // Red body: the side profile extruded across the width
+  // Red body: the side outline extruded across the width
   const profile = new THREE.Shape();
-  const sidePts = (dir: number) => Array.from({ length: 21 }, (_, i) => sideCurve(dir).getPoint(i / 20));
-  profile.moveTo(-front + plan(0), base);
-  profile.lineTo(front - plan(0), base);
-  for (const p of sidePts(1).slice(1)) profile.lineTo(p.x, p.y);
+  const sidePts = (n: CabNose) => Array.from({ length: 21 }, (_, i) => n.sidePoint(i / 20));
+  profile.moveTo(-front + T.roofRise, base);
+  profile.lineTo(front - T.roofRise, base);
+  for (const p of sidePts(ahead).slice(1)) profile.lineTo(p.x, p.y);
   profile.lineTo(-noseTop, T.roofEdge);
-  for (const p of sidePts(-1).reverse().slice(1)) profile.lineTo(p.x, p.y);
+  for (const p of sidePts(behind).reverse().slice(1)) profile.lineTo(p.x, p.y);
   profile.closePath();
   g.add(mesh(new THREE.ExtrudeGeometry(profile, { depth: W, bevelEnabled: false }).translate(0, 0, -W / 2), red));
-
-  // The nose's surface continues the roof's arch: across the width each profile is the
-  // nose curve stretched up by the arch's height there, so at the top it meets the roof
-  // exactly and towards the bottom it flattens out. u runs across, −1 to 1.
-  const H0 = T.roofEdge - base;
-  const surf = (dir: number, t: number, u: number) => {
-    const p = nose(dir).getPoint(t);
-    const hu = H0 + T.roofRise * Math.sqrt(Math.max(0, 1 - u * u));
-    return new THREE.Vector3(p.x - dir * plan(t) * archRound(u), base + ((p.y - base) * hu) / H0, (u * W) / 2);
-  };
-  /** Outward normal of the nose surface (numerically). */
-  const surfNormal = (dir: number, t: number, u: number) => {
-    const e = 1e-3;
-    const dt = surf(dir, Math.min(1, t + e), u).sub(surf(dir, Math.max(0, t - e), u));
-    const du = surf(dir, t, Math.min(1, u + e)).sub(surf(dir, t, Math.max(-1, u - e)));
-    const n = dt.cross(du).normalize();
-    if (n.x * dir + n.y < 0) n.negate();
-    return n;
-  };
-  /** Where on the nose (t) the surface reaches height y, at position u across. */
-  const tAtY = (dir: number, u: number, y: number) => {
-    let lo = 0;
-    let hi = 1;
-    for (let k = 0; k < 30; k++) {
-      const mid = (lo + hi) / 2;
-      if (surf(dir, mid, u).y < y) lo = mid;
-      else hi = mid;
-    }
-    return (lo + hi) / 2;
-  };
-  /** A patch of the nose surface over t0..t1 and u0..u1, lifted `out` off it; t0 and t1 may depend on u (e.g. for a level bottom edge). */
-  const nosePatch = (dir: number, t0: number | ((u: number) => number), t1: number | ((u: number) => number), u0: number, u1: number, out: number, material: THREE.Material) => {
-    // Across the width, sample evenly by angle round the arch (like the roof's own
-    // segments), not evenly in u: the arch turns sharply near the sides, and even steps
-    // in u would leave visible facets there
-    const nt = 24;
-    const nu = 24;
-    const th0 = Math.acos(THREE.MathUtils.clamp(u0, -1, 1));
-    const th1 = Math.acos(THREE.MathUtils.clamp(u1, -1, 1));
-    const pos: number[] = [];
-    const idx: number[] = [];
-    for (let i = 0; i <= nt; i++) {
-      for (let j = 0; j <= nu; j++) {
-        const u = Math.cos(th0 + ((th1 - th0) * j) / nu);
-        const tb = typeof t0 === 'number' ? t0 : t0(u);
-        const te = typeof t1 === 'number' ? t1 : t1(u);
-        const t = tb + ((te - tb) * i) / nt;
-        const p = surf(dir, t, u).addScaledVector(surfNormal(dir, t, u), out);
-        pos.push(p.x, p.y, p.z);
-        if (i > 0 && j > 0) {
-          const a = (i - 1) * (nu + 1) + (j - 1);
-          const b = a + 1;
-          const c = a + nu + 1;
-          const d = c + 1;
-          idx.push(a, c, b, b, c, d);
-        }
-      }
-    }
-    const m = material as THREE.MeshStandardMaterial;
-    g.add(meshFrom(pos, idx, new THREE.MeshStandardMaterial({ color: m.color, roughness: m.roughness, metalness: m.metalness, side: THREE.DoubleSide }), true));
-  };
-  for (const dir of [1, -1]) nosePatch(dir, 0, 1, -1, 1, 0, red);
+  for (const n of noses) n.patch(0, 1, -1, 1, 0, red);
 
   // Roof: shallow arches, with hatches along the middle
   const roofArch = (len: number, material: THREE.Material, x: number, noseEnd = 0) => {
@@ -184,101 +104,27 @@ function makeTaurus(cabWindowLen = RJ_CAB_WINDOW_LEN): Car {
   }
   for (const hx of [-3.4, -1.1, 1.1, 3.4]) g.add(box(1.9, 0.08, 1.5, darker, hx, T.roofEdge + T.roofRise - 0.02, 0));
 
-  // Windscreens and their black band, following the nose's curve; trapezoid side windows
-  const sideWindow = (dir: number, side: number, grow: number, material: THREE.Material, out: number) => {
-    // A contour: the front and top edges keep a fixed distance from the side panel's
-    // outline (the nose curve and the roof line), measured square to it
-    const inset = 0.32 - grow;
-    const curve = sideCurve(dir);
-    // Bottom edge level with the bottom of the windscreen
-    const yb = curve.getPoint(WINDSCREEN_T0).y - grow;
-    // Same length as the driving trailer's, from the corner where the nose meets the side,
-    // so the windows at both ends of the train match
-    const xBack = dir * (noseTop - T.roofRise - cabWindowLen - grow);
-    const r = 0.18;
-    const edge: THREE.Vector2[] = [];
-    for (let i = 0; i <= 60; i++) {
-      const t = i / 60;
-      const p = curve.getPoint(t);
-      const tan = curve.getTangent(t);
-      // outward normal of the outline (away from the body), then step inwards along it
-      let nx = dir * Math.abs(tan.y);
-      let ny = Math.abs(tan.x);
-      const len = Math.hypot(nx, ny) || 1;
-      nx /= len;
-      ny /= len;
-      const q = new THREE.Vector2(p.x - nx * inset, p.y - ny * inset);
-      // Stop before the back corner: on a short window the flat top of the curve would
-      // otherwise run back past it and fold the outline over itself
-      if (q.y >= yb && dir * q.x >= dir * xBack + r) edge.push(q);
-    }
-    if (edge.length < 2) return; // no room for a side window: a very short cab
-    const yt = edge[edge.length - 1].y; // = roof line − inset
-    const shape = new THREE.Shape();
-    shape.moveTo(xBack, yb + r);
-    shape.quadraticCurveTo(xBack, yb, xBack + dir * r, yb);
-    shape.lineTo(edge[0].x, yb);
-    for (const p of edge) shape.lineTo(p.x, p.y);
-    shape.lineTo(xBack + dir * r, yt);
-    shape.quadraticCurveTo(xBack, yt, xBack, yt - r);
-    shape.closePath();
-    const m = material as THREE.MeshStandardMaterial;
-    g.add(mesh(new THREE.ShapeGeometry(shape, 8).translate(0, 0, side * (W / 2 + out)), new THREE.MeshStandardMaterial({ color: m.color, roughness: 0.3, side: THREE.DoubleSide })));
-  };
-  for (const dir of [1, -1]) {
-    // Windscreen with a red border at the sides and above it
-    const uBand = (W / 2 - 0.28) / (W / 2);
-    const uGlass = (W / 2 - 0.42) / (W / 2);
-    // Level bottom edges (curved round the nose, but horizontal); the windscreen's
-    // bottom is at the same height as the side windows' bottoms
-    const bandY = nose(dir).getPoint(0.4).y;
-    const glassY = nose(dir).getPoint(WINDSCREEN_T0).y;
-    nosePatch(dir, (u) => tAtY(dir, u, bandY), 0.86, -uBand, uBand, 0.012, black);
-    // The grey roof carries on down the nose to the top of the black band (on the Railjet
-    // just the middle stripe)
-    if (bands) nosePatch(dir, 0.86, 1, -uBand, uBand, 0.008, dark);
-    else nosePatch(dir, 0.86, 1, -1, 1, 0.008, dark);
-    nosePatch(dir, (u) => tAtY(dir, u, glassY), 0.82, -uGlass, uGlass, 0.022, glass);
-    for (const side of [-1, 1]) {
-      sideWindow(dir, side, 0.07, black, 0.006);
-      sideWindow(dir, side, 0, sideGlass, 0.012);
-    }
+  // Windscreens, the grey roof carried on down the nose to their black band (on the Railjet just
+  // the middle stripe); side windows as long as the driving trailer's, so both ends of the train match
+  for (const n of noses) {
+    cabWindscreen(n, black, glass, 0.022, dark, !bands);
+    cabSideWindow(n, cabWindowLen, 0.07, black, 0.006);
+    cabSideWindow(n, cabWindowLen, 0, sideGlass, 0.012);
   }
 
-  {
-    // Bands along the whole length and round the noses: on the sides out to the nose's
-    // outline, and across the nose surface at the same heights
-    const band = (y0: number, y1: number, material: THREE.Material) => {
-      // Side: a shape bounded at both ends by the nose curve at those heights
-      const edge = (dir: number, y: number) => sideCurve(dir).getPoint(tAtY(dir, 1, y)).x;
-      const pts: THREE.Vector2[] = [];
-      for (let k = 0; k <= 8; k++) {
-        const y = y0 + ((y1 - y0) * k) / 8;
-        pts.push(new THREE.Vector2(edge(1, y), y));
-      }
-      for (let k = 8; k >= 0; k--) {
-        const y = y0 + ((y1 - y0) * k) / 8;
-        pts.push(new THREE.Vector2(edge(-1, y), y));
-      }
-      const shape = new THREE.Shape(pts);
-      for (const side of [-1, 1]) {
-        const geo = new THREE.ShapeGeometry(shape).translate(0, 0, side * (W / 2 + 0.004));
-        if (side < 0) geo.scale(1, 1, 1);
-        const m = mesh(geo, new THREE.MeshStandardMaterial({ color: (material as THREE.MeshStandardMaterial).color, roughness: 0.5, side: THREE.DoubleSide }));
-        m.castShadow = false;
-        g.add(m);
-      }
-      // Front: across the nose surface between the same heights
-      for (const dir of [1, -1]) nosePatch(dir, (u) => tAtY(dir, u, y0), (u) => tAtY(dir, u, y1), -1, 1, 0.006, material);
-    };
-    if (bands) {
-      const greyTop = RJ_STRIPE_Y - RJ_STRIPE_H / 2;
-      band(base, greyTop, mat(bands.below, { roughness: 0.5 }));
-      band(greyTop, greyTop + RJ_STRIPE_H, mat(bands.stripe, { roughness: 0.45 })); // in line with the coaches' stripe
-    } else {
-      // Taurus: the dark grey solebar band along the bottom, carried round the nose
-      band(base, T.bodyBottom, dark);
-    }
+  // Bands along the whole length and round the noses
+  const band = (y0: number, y1: number, material: THREE.Material) => {
+    const sideX = (n: CabNose) => (y: number) => n.sidePoint(n.tAtY(1, y)).x;
+    cabNoseBand(ahead, y0, y1, material, sideX(behind));
+    behind.patch((u) => behind.tAtY(u, y0), (u) => behind.tAtY(u, y1), -1, 1, 0.006, material);
+  };
+  if (bands) {
+    const greyTop = RJ_STRIPE_Y - RJ_STRIPE_H / 2;
+    band(base, greyTop, mat(bands.below, { roughness: 0.5 }));
+    band(greyTop, greyTop + RJ_STRIPE_H, mat(bands.stripe, { roughness: 0.45 })); // in line with the coaches' stripe
+  } else {
+    // Taurus: the dark grey solebar band along the bottom, carried round the nose
+    band(base, T.bodyBottom, dark);
   }
   // Halfway along, centred in the red area above the side stripe (the Taurus uses the same height)
   addLocoEmblem(g, 0, (RJ_STRIPE_Y + RJ_STRIPE_H / 2 + T.roofEdge) / 2, W / 2);
@@ -299,7 +145,8 @@ function makeTaurus(cabWindowLen = RJ_CAB_WINDOW_LEN): Car {
   ] as const) {
     // Buffers and the draw hook mount straight onto the foot of the curved front (no
     // separate buffer beam): their shanks run back to the body surface at that height
-    const bodyAt = (z: number) => surf(dir, tAtY(dir, z / (W / 2), COUPLING_Y), z / (W / 2)).x - dir * 0.02;
+    const n = dir > 0 ? ahead : behind;
+    const bodyAt = (z: number) => n.surf(n.tAtY(z / (W / 2), COUPLING_Y), z / (W / 2)).x - dir * 0.02;
     {
       // Draw hooks at both ends; at the front an unused screw coupling hangs from it
       const from = bodyAt(0);
@@ -311,26 +158,23 @@ function makeTaurus(cabWindowLen = RJ_CAB_WINDOW_LEN): Car {
     if (dir < 0) rearBuffers = ends;
     // Snowplough: a V, its point in line with the foot of the nose
     addSnowplough(g, dir * front, dir, T.solebarBottom - 0.05, W - 0.5, darker);
-    // Lights at both ends, so it can be driven either way: white headlights low in the
-    // corners and one above the windscreen, red tail lights beside the low ones. At the
-    // front the white ones are lit; the rear end is coupled to the train, so all off.
-    const white = lampMaterial('white', dir > 0);
-    const redLamp = lampMaterial('red', false);
-    for (const z of [-1.0, 1.0]) {
-      const u = z / (W / 2);
-      lampOn(g, surf(dir, 0.12, u), surfNormal(dir, 0.12, u), 0.09, white);
-      lampOn(g, surf(dir, 0.12, u * 0.78), surfNormal(dir, 0.12, u * 0.78), 0.06, redLamp);
-    }
-    lampOn(g, surf(dir, 0.92, 0), surfNormal(dir, 0.92, 0), 0.08, white);
-    {
-      // Emblem centred between the low lights and the bright red stripe
-      const te = tAtY(dir, 0, (surf(dir, 0.12, 0).y + RJ_STRIPE_Y - RJ_STRIPE_H / 2) / 2);
-      addEmblemAt(g, surf(dir, te, 0).addScaledVector(surfNormal(dir, te, 0), 0.006), surfNormal(dir, te, 0), 0.6); // lying flat on the sloping nose
-    }
+    // Lights at both ends, so it can be driven either way. At the front the white ones are lit;
+    // the rear end is coupled to the train, so all off.
+    cabNoseLamps(n, 1.0 / (W / 2), lampMaterial('white', dir > 0), lampMaterial('red', false));
   }
 
-  // Pantographs: the rear one raised to the contact wire, the front one lowered, each on
-  // insulators over a base frame; the roof line between them on insulators of its own
+  addTaurusPantographs(g);
+  const wheels = addTaurusBogies(g, dark, darker, black);
+
+  return { obj: g, offset: 0, wheels, rods: [], pivot: T.bogieX, rearBuffers };
+}
+
+/**
+ * Pantographs: the rear one raised to the contact wire, the front one lowered, each on
+ * insulators over a base frame; the roof line between them on insulators of its own.
+ */
+function addTaurusPantographs(g: THREE.Group): void {
+  const T = TAURUS;
   const roofTop = T.roofEdge + T.roofRise;
   const insulator = mat(0x9ba1a6, { roughness: 0.5 });
   const frameMat = mat(0x6c7176, { metalness: 0.4, roughness: 0.5 });
@@ -351,7 +195,11 @@ function makeTaurus(cabWindowLen = RJ_CAB_WINDOW_LEN): Car {
   const spans = Math.round((2 * lineEnd) / 1.7);
   for (let k = 0; k <= spans; k++) g.add(mesh(new THREE.CylinderGeometry(0.035, 0.045, INSULATOR_H, 10), insulator, -lineEnd + (2 * lineEnd * k) / spans, roofTop + INSULATOR_H / 2 - 0.02, 0.3));
 
-  // Bogies: two axles each, with deeper side frames, springs and axle boxes
+}
+
+/** Bogies: two axles each, with deeper side frames, springs and axle boxes. Returns the wheels. */
+function addTaurusBogies(g: THREE.Group, dark: THREE.Material, darker: THREE.Material, black: THREE.Material): Car['wheels'] {
+  const T = TAURUS;
   const xs = [T.bogieX + T.bogieWheelbase / 2, T.bogieX - T.bogieWheelbase / 2, -T.bogieX + T.bogieWheelbase / 2, -T.bogieX - T.bogieWheelbase / 2];
   const { wheels } = addWheels(g, xs);
   for (const bx of [-T.bogieX, T.bogieX]) {
@@ -364,8 +212,7 @@ function makeTaurus(cabWindowLen = RJ_CAB_WINDOW_LEN): Car {
       }
     }
   }
-
-  return { obj: g, offset: 0, wheels, rods: [], pivot: T.bogieX, rearBuffers };
+  return wheels;
 }
 
 /** The Taurus, drawing its power from the overhead line. */

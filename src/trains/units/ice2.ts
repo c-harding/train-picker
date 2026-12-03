@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { letterFont, letterGeometry } from '../../wallLetters';
-import { box, flatOn, mat, mesh, meshFrom } from '../../util';
+import { box, flatOn, indexedGeo, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarEnds, CarSpec, Drawbar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, ICE_LETTERS } from '../liveries';
-import { curveRoofEnd, dualLampMaterial, iceSkirtSection, roundedRect } from '../kit/parts';
+import { cornerArcs, curveRoofEnd, dualLampMaterial, iceSkirtSection, roundedRect } from '../kit/parts';
 import { addSideLetters } from '../kit/lettering';
 import { addUnitPantograph } from '../kit/pantograph';
 import { bogieInset, EMU_SPECS, endWheelbase, UNIT_WHEEL_R, unitBody, unitRunningGear } from '../kit/units';
@@ -35,7 +35,9 @@ export const ICE = {
   /** The driver's side window (its upright back edge behind the nose's tip, its bottom, at most its top); the power car's door's front edge behind the tip; the lamps (across, height); the nose's profile heights. */
   sideWin: { back: 3.2, bottom: 2.68, top: 3.27 }, cabDoorFront: 6.2, lampU: 0.47, lampY: 1.62 /* housings wholly on the flat slope, above slopeFrom */, slopeFrom: 1.45 /* where the rounded tip gives way to the straight slope */, tipY: 1.05 /* the tip's most forward point */, slopeTo: 2.0 /* the slope's end at the windscreen's top, this far behind the tip */,
 };
-export const ICE2_NOSE: NoseType = {
+/** How far the front is rounded back in plan: not at all over the windscreen's width, then a quarter circle out to the side. */
+const iceRound = cornerArcs(1 - ICE.screen[2]);
+const ICE2_NOSE: NoseType = {
   body: () => ICE.white,
   roughness: 0.4,
   profile: ice2Profile,
@@ -136,203 +138,235 @@ function iceLayout(c: CarEnds & { role?: UnitCar['role'] }): { doors: number[]; 
   return { doors, windows, letters, lettersW };
 }
 
-/** How far the front is rounded back in plan at u across, as a fraction of the rounding: not at all over the windscreen's width, then a quarter circle out to the side. */
-function iceRound(u: number): number {
-  const u0 = ICE.screen[2];
-  const a = Math.abs(u);
-  if (a <= u0) return 0;
-  const t = Math.min(1, (a - u0) / (1 - u0));
-  return 1 - Math.sqrt(Math.max(0, 1 - t * t));
-}
+/** An ICE 2 car's shared parts: its group, body width and bottom, roof (eaves, rise), where its flat sides start and end (local x), and the materials several parts use. */
+type IceCarCtx = {
+  g: THREE.Group;
+  c: UnitCar;
+  W: number;
+  bb: number;
+  E: { eaves: number; rise: number };
+  sa: number;
+  sb: number;
+  flat: ReturnType<typeof flatOn>;
+  glass: THREE.Material;
+  seamMat: THREE.Material;
+};
+type IceLetters = { x: number; cap: number; maxW: number };
+const railY = (h: number) => RAIL_TOP + h;
 
 /** An ICE 2 car: white, a grey skirt below, the red stripe. */
 function makeIceCar(c: UnitCar, index: number): Car {
   const D = consist.dim;
-  // The intermediate cars' roof curves down lower; the power car's and trailer's match their noses.
-  const E = c.role === 'coach' ? { eaves: RAIL_TOP + ICE.coachRoof.eaves, rise: ICE.coachRoof.rise } : { eaves: D.eaves, rise: D.roofRise };
   const g = new THREE.Group();
-  const W = D.width;
-  const bb = D.bodyBottom;
-  const y = (h: number) => RAIL_TOP + h;
   const dark = mat(ICE.under, { roughness: 0.8 });
   const glass = mat(BAND_GLASS, { roughness: 0.15, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const seamMat = mat(0x9aa0a6, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   const [xa, xb] = unitBody(c);
+  const k: IceCarCtx = {
+    g, c, W: D.width, bb: D.bodyBottom, glass, seamMat,
+    // The intermediate cars' roof curves down lower; the power car's and trailer's match their noses.
+    E: c.role === 'coach' ? { eaves: RAIL_TOP + ICE.coachRoof.eaves, rise: ICE.coachRoof.rise } : { eaves: D.eaves, rise: D.roofRise },
+    sa: c.cabRear ? xa + noseRound() - 0.01 : xa,
+    sb: c.cabFront ? xb - noseRound() + 0.01 : xb,
+    flat: flatOn(g, D.width / 2),
+  };
+  addIceBody(k, xa, xb);
+  addIceSkirt(k);
+  const layout = iceLayout(c);
+  addIceDoorsAndWindows(k, layout);
+  const letterAt: IceLetters[] = [];
+  // Only where there's flat side enough for it.
+  if (layout.letters !== undefined && (layout.lettersW ?? 0) >= 0.8) letterAt.push({ x: layout.letters, cap: 0.62, maxW: layout.lettersW! });
+  if (c.role === 'power') letterAt.push(...addIcePowerCarSides(k));
+  addIceLettering(k, letterAt);
+  const front = c.cabFront ? buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false, bogieIn: bogieInset(c, true), single: iceSingle(c) }) : null;
+  const rear = c.cabRear ? buildNose(g, -1, c.len / 2, { frontOfTrain: false, rearOfTrain: lastOfTrain(index), bogieIn: bogieInset(c, false), single: iceSingle(c) }) : null;
+  return { ...unitRunningGear(g, c, dark), coupler: front?.coupler ?? rear?.coupler };
+}
+
+/** The white body with the red stripe, grey ends where cars meet, and the roof, its end at a cab following the nose's top. */
+function addIceBody(k: IceCarCtx, xa: number, xb: number): void {
+  const { g, c, W, bb, E, sa, sb } = k;
   const bodyL = xb - xa;
-  const mid = (xa + xb) / 2;
-  const sa = c.cabRear ? xa + noseRound() - 0.01 : xa;
-  const sb = c.cabFront ? xb - noseRound() + 0.01 : xb;
   const sideL = sb - sa;
   const sideMid = (sa + sb) / 2;
   const white = mat(ICE.white, { roughness: 0.4 });
-  const band = (y0: number, y1: number, color: number) => g.add(box(sideL + 0.01, y1 - y0, W + 0.012, mat(color, { roughness: 0.45 }), sideMid, (y0 + y1) / 2, 0));
   g.add(box(sideL, E.eaves - bb, W, white, sideMid, (bb + E.eaves) / 2, 0));
-  band(y(ICE.stripe[0]), y(ICE.stripe[1]), ICE.red);
+  const [s0, s1] = [railY(ICE.stripe[0]), railY(ICE.stripe[1])];
+  g.add(box(sideL + 0.01, s1 - s0, W + 0.012, mat(ICE.red, { roughness: 0.45 }), sideMid, (s0 + s1) / 2, 0));
   const roof = new THREE.CylinderGeometry(W / 2, W / 2, bodyL, 48, 1, false, 0, Math.PI)
     .rotateZ(Math.PI / 2)
     .scale(1, E.rise / (W / 2), 1);
-  // The ends where cars meet: grey, the body's section over the roof's arch.
-  {
-    const sh = new THREE.Shape();
-    sh.moveTo(-W / 2, bb);
-    sh.lineTo(W / 2, bb);
-    for (let i = 0; i <= 24; i++) {
-      const a = (i / 24) * Math.PI;
-      sh.lineTo((Math.cos(a) * W) / 2, E.eaves + Math.sin(a) * E.rise);
-    }
-    const endM = new THREE.MeshStandardMaterial({ color: ICE.grey, roughness: 0.5, side: THREE.DoubleSide });
-    for (const [cab, x] of [[c.cabFront, sb + 0.003], [c.cabRear, sa - 0.003]] as const) {
-      if (cab) continue;
-      g.add(mesh(new THREE.ShapeGeometry(sh).rotateY(Math.PI / 2), endM, x, 0, 0));
-    }
+  // The ends where cars meet: the body's section over the roof's arch.
+  const sh = new THREE.Shape();
+  sh.moveTo(-W / 2, bb);
+  sh.lineTo(W / 2, bb);
+  for (let i = 0; i <= 24; i++) {
+    const a = (i / 24) * Math.PI;
+    sh.lineTo((Math.cos(a) * W) / 2, E.eaves + Math.sin(a) * E.rise);
   }
-  // At a cab the roof's end follows the nose's top, rounded back only beside the windscreen.
+  const endM = new THREE.MeshStandardMaterial({ color: ICE.grey, roughness: 0.5, side: THREE.DoubleSide });
+  for (const [cab, x] of [[c.cabFront, sb + 0.003], [c.cabRear, sa - 0.003]] as const) {
+    if (cab) continue;
+    g.add(mesh(new THREE.ShapeGeometry(sh).rotateY(Math.PI / 2), endM, x, 0, 0));
+  }
   if (c.cabFront) curveRoofEnd(roof, bodyL / 2, -1, W / 2, noseRound(), false, iceRound);
   if (c.cabRear) curveRoofEnd(roof, -bodyL / 2, 1, W / 2, noseRound(), false, iceRound);
-  g.add(mesh(roof, white, mid, E.eaves, 0));
-  // A grey skirt along the body, open over the bogies (or single axles); at a cab the nose's
-  // white skirt runs on ahead of its bogie.
-  {
-    const top = bb + 0.01;
-    const bot = RAIL_TOP + ICE.skirtBottom;
-    const skirtM = mat(ICE.grey, { roughness: 0.5 });
-    const single = iceSingle(c);
-    const clear = (single ? 0 : endWheelbase() / 2) + UNIT_WHEEL_R + 0.1;
-    const fB = c.len / 2 - bogieInset(c, true);
-    const rB = -(c.len / 2 - bogieInset(c, false));
-    const spans: [number, number][] = [
-      [c.cabRear ? rB - clear : sa, rB - clear],
-      [rB + clear, fB - clear],
-      [fB + clear, c.cabFront ? fB + clear : sb],
-    ];
-    // In section a quarter circle, curving in from upright at the body to level at its depth.
-    const rr = top - bot;
-    const arc = (a: number, b: number, side: number) => {
-      const N = 10;
-      const pos: number[] = [];
-      const idx: number[] = [];
-      for (let k = 0; k <= N; k++) {
-        const th = (k / N) * (Math.PI / 2);
-        const z = side * (W / 2 - 0.005 - rr * (1 - Math.cos(th)));
-        const yy = top - rr * Math.sin(th);
-        pos.push(a, yy, z, b, yy, z);
-        if (k) idx.push(2 * k - 2, 2 * k - 1, 2 * k, 2 * k - 1, 2 * k + 1, 2 * k);
-      }
-      g.add(meshFrom(pos, idx, new THREE.MeshStandardMaterial({ color: ICE.grey, roughness: 0.5, side: THREE.DoubleSide }), true));
-    };
-    // Level under the car between the curves, closed by end plates at each stretch's ends.
-    const plateM = new THREE.MeshStandardMaterial({ color: ICE.grey, roughness: 0.5, side: THREE.DoubleSide });
-    for (const [a, b] of spans) {
-      if (b - a < 0.05) continue;
-      for (const side of [-1, 1]) arc(a, b, side);
-      g.add(box(b - a, 0.01, W - 0.01 - 2 * rr, skirtM, (a + b) / 2, bot, 0));
-      for (const x of [a, b]) g.add(mesh(iceSkirtSection(W / 2 - 0.005, top, rr), plateM, x, 0, 0));
+  g.add(mesh(roof, white, (xa + xb) / 2, E.eaves, 0));
+}
+
+/**
+ * A grey skirt along the body, open over the bogies (or single axles); at a cab the nose's white
+ * skirt runs on ahead of its bogie. In section a quarter circle, curving in from upright at the
+ * body to level at its depth; closed by end plates.
+ */
+function addIceSkirt(k: IceCarCtx): void {
+  const { g, c, W, bb, sa, sb } = k;
+  const top = bb + 0.01;
+  const bot = RAIL_TOP + ICE.skirtBottom;
+  const skirtM = mat(ICE.grey, { roughness: 0.5 });
+  const clear = (iceSingle(c) ? 0 : endWheelbase() / 2) + UNIT_WHEEL_R + 0.1;
+  const fB = c.len / 2 - bogieInset(c, true);
+  const rB = -(c.len / 2 - bogieInset(c, false));
+  const spans: [number, number][] = [
+    [c.cabRear ? rB - clear : sa, rB - clear],
+    [rB + clear, fB - clear],
+    [fB + clear, c.cabFront ? fB + clear : sb],
+  ];
+  const rr = top - bot;
+  const arc = (a: number, b: number, side: number) => {
+    const N = 10;
+    const pos: number[] = [];
+    const idx: number[] = [];
+    for (let i = 0; i <= N; i++) {
+      const th = (i / N) * (Math.PI / 2);
+      const z = side * (W / 2 - 0.005 - rr * (1 - Math.cos(th)));
+      const yy = top - rr * Math.sin(th);
+      pos.push(a, yy, z, b, yy, z);
+      if (i) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
+    }
+    g.add(meshFrom(pos, idx, new THREE.MeshStandardMaterial({ color: ICE.grey, roughness: 0.5, side: THREE.DoubleSide }), true));
+  };
+  const plateM = new THREE.MeshStandardMaterial({ color: ICE.grey, roughness: 0.5, side: THREE.DoubleSide });
+  for (const [a, b] of spans) {
+    if (b - a < 0.05) continue;
+    for (const side of [-1, 1]) arc(a, b, side);
+    g.add(box(b - a, 0.01, W - 0.01 - 2 * rr, skirtM, (a + b) / 2, bot, 0));
+    for (const x of [a, b]) g.add(mesh(iceSkirtSection(W / 2 - 0.005, top, rr), plateM, x, 0, 0));
+  }
+}
+
+/**
+ * A door's seams, x0..x1 along on one side, from `bottom` up the flat side to the eaves, then
+ * following the roof's curve, its top edge lying on the curve.
+ */
+function addIceDoorSeams(k: IceCarCtx, x0: number, x1: number, side: number, bottom = ICE.door.bottom): void {
+  const { g, W, E, seamMat } = k;
+  const archZ = (h: number) => (W / 2 + 0.01) * Math.sqrt(Math.max(0, 1 - ((h - E.eaves) / E.rise) ** 2));
+  const z = side * (W / 2 + 0.01);
+  const [d0, d1] = [railY(bottom), railY(ICE.door.top)];
+  const flatTop = Math.min(d1, E.eaves);
+  for (const x of [x0, x1]) g.add(box(0.02, flatTop - d0, 0.008, seamMat, x, (d0 + flatTop) / 2, z));
+  g.add(box(x1 - x0 + 0.02, 0.02, 0.008, seamMat, (x0 + x1) / 2, d0, z));
+  if (d1 <= E.eaves) {
+    g.add(box(x1 - x0 + 0.02, 0.02, 0.008, seamMat, (x0 + x1) / 2, d1, z));
+    return;
+  }
+  const N = 8;
+  for (let i = 0; i < N; i++) {
+    const ya = E.eaves + ((d1 - E.eaves) * i) / N;
+    const yb = E.eaves + ((d1 - E.eaves) * (i + 1)) / N;
+    const za = side * archZ(ya);
+    const zb = side * archZ(yb);
+    for (const x of [x0, x1]) {
+      const seg = box(0.02, Math.hypot(yb - ya, zb - za) + 0.004, 0.008, seamMat, x, (ya + yb) / 2, (za + zb) / 2);
+      seg.rotation.x = Math.atan2(zb - za, yb - ya);
+      g.add(seg);
     }
   }
+  const zt = archZ(d1);
+  const nz = zt / (W / 2 + 0.01) ** 2;
+  const ny = (d1 - E.eaves) / E.rise ** 2;
+  const topSeam = box(x1 - x0 + 0.02, 0.02, 0.008, seamMat, (x0 + x1) / 2, d1, side * zt);
+  topSeam.rotation.x = Math.atan2(-ny, side * nz);
+  g.add(topSeam);
+}
+
+/** The passenger doors, each with an oval window, and the windows in one black band from the first to the last. */
+function addIceDoorsAndWindows(k: IceCarCtx, layout: ReturnType<typeof iceLayout>): void {
+  const { flat, glass } = k;
   const DR = ICE.door;
-  // A door's outline: up the flat side to the eaves, then following the roof's curve, its top
-  // edge lying on the curve.
-  const archZ = (h: number) => (W / 2 + 0.01) * Math.sqrt(Math.max(0, 1 - ((h - E.eaves) / E.rise) ** 2));
-  const seams = (x0: number, x1: number, side: number, bottom = DR.bottom) => {
-    const z = side * (W / 2 + 0.01);
-    const [d0, d1] = [y(bottom), y(DR.top)];
-    const flatTop = Math.min(d1, E.eaves);
-    for (const x of [x0, x1]) g.add(box(0.02, flatTop - d0, 0.008, seamMat, x, (d0 + flatTop) / 2, z));
-    g.add(box(x1 - x0 + 0.02, 0.02, 0.008, seamMat, (x0 + x1) / 2, d0, z));
-    if (d1 > E.eaves) {
-      const N = 8;
-      for (let i = 0; i < N; i++) {
-        const ya = E.eaves + ((d1 - E.eaves) * i) / N;
-        const yb = E.eaves + ((d1 - E.eaves) * (i + 1)) / N;
-        const za = side * archZ(ya);
-        const zb = side * archZ(yb);
-        for (const x of [x0, x1]) {
-          const seg = box(0.02, Math.hypot(yb - ya, zb - za) + 0.004, 0.008, seamMat, x, (ya + yb) / 2, (za + zb) / 2);
-          seg.rotation.x = Math.atan2(zb - za, yb - ya);
-          g.add(seg);
-        }
-      }
-      const zt = archZ(d1);
-      const nz = zt / (W / 2 + 0.01) ** 2;
-      const ny = (d1 - E.eaves) / E.rise ** 2;
-      const topSeam = box(x1 - x0 + 0.02, 0.02, 0.008, seamMat, (x0 + x1) / 2, d1, side * zt);
-      topSeam.rotation.x = Math.atan2(-ny, side * nz);
-      g.add(topSeam);
-    } else g.add(box(x1 - x0 + 0.02, 0.02, 0.008, seamMat, (x0 + x1) / 2, d1, z));
-  };
-  const flat = flatOn(g, W / 2);
-  const layout = iceLayout(c);
   const [o0, o1, ow] = DR.oval;
-  const letterAt: { x: number; cap: number; maxW: number }[] = [];
+  const winH = ICE.win[1] - ICE.win[0];
+  const winY = railY((ICE.win[0] + ICE.win[1]) / 2);
   for (const side of [-1, 1]) {
     for (const x of layout.doors) {
-      seams(x - DR.w / 2, x + DR.w / 2, side);
-      flat(new THREE.ShapeGeometry(roundedRect(ow, o1 - o0, ow / 2) as THREE.Shape, 10), glass, x, y((o0 + o1) / 2), side, 0.014);
+      addIceDoorSeams(k, x - DR.w / 2, x + DR.w / 2, side);
+      flat(new THREE.ShapeGeometry(roundedRect(ow, o1 - o0, ow / 2) as THREE.Shape, 10), glass, x, railY((o0 + o1) / 2), side, 0.014);
     }
-    // The windows in one black band, from the first to the last.
     if (layout.windows.length) {
       const f = layout.windows[0];
       const l = layout.windows[layout.windows.length - 1];
       const x0 = f.x - f.w / 2;
       const x1 = l.x + l.w / 2;
-      flat(new THREE.ShapeGeometry(roundedRect(x1 - x0, ICE.win[1] - ICE.win[0], ICE.winR) as THREE.Shape, 6), mat(ICE.band, { roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), (x0 + x1) / 2, y((ICE.win[0] + ICE.win[1]) / 2), side, 0.011);
+      flat(new THREE.ShapeGeometry(roundedRect(x1 - x0, winH, ICE.winR) as THREE.Shape, 6), mat(ICE.band, { roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), (x0 + x1) / 2, winY, side, 0.011);
     }
-    for (const win of layout.windows) flat(new THREE.ShapeGeometry(roundedRect(win.w, ICE.win[1] - ICE.win[0], ICE.winR) as THREE.Shape, 6), glass, win.x, y((ICE.win[0] + ICE.win[1]) / 2), side, 0.014);
+    for (const win of layout.windows) flat(new THREE.ShapeGeometry(roundedRect(win.w, winH, ICE.winR) as THREE.Shape, 6), glass, win.x, winY, side, 0.014);
   }
-  // Only where there's flat side enough for it.
-  if (layout.letters !== undefined && (layout.lettersW ?? 0) >= 0.8) letterAt.push({ x: layout.letters, cap: 0.62, maxW: layout.lettersW! });
-  if (c.role === 'power') {
-    // The power car: its cab door just behind the nose, the lettering, two grilles high up and
-    // a pantograph, laid out in distances back from the nose's tip; each left off a short car
-    // where it doesn't fit.
-    const e = c.cabFront ? 1 : -1;
-    const at = (d: number) => e * (c.len / 2 - d); // d behind the tip
-    const flatFrom = D.nose + noseRound() + 0.1;
-    const flatTo = c.len - D.jointGap / 2 - 0.2;
-    const DW = 0.65;
-    // The door at ICE.cabDoorFront, or as far forward as the flat side allows.
-    const dF = Math.min(Math.max(ICE.cabDoorFront, flatFrom), flatTo - DW);
-    const hasDoor = dF >= flatFrom - 1e-6;
-    const dB = hasDoor ? dF + DW : flatFrom - 0.2;
-    // The grilles: 2 m long, one 4.4 m behind the door, one 3.2 m from the far end; each only
-    // where it fits clear of the door, the other and the end.
-    const grilles: number[] = [];
-    for (const gd of [dB + 4.4, c.len - 3.2]) {
-      if (gd - 1.0 < dB + 0.3 || gd + 1.0 > flatTo) continue;
-      if (grilles.some((o) => Math.abs(o - gd) < 2.3)) continue;
-      grilles.push(gd);
-    }
-    for (const side of [-1, 1]) {
-      if (hasDoor) seams(Math.min(at(dF), at(dF + DW)), Math.max(at(dF), at(dF + DW)), side, ICE.stripe[0]); // down only to the stripe's bottom
-      for (const gd of grilles) {
-        const gx = at(gd);
-        flat(new THREE.PlaneGeometry(2.0, 0.42), mat(0xd3d7da, { roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), gx, y(2.98), side, 0.01);
-        for (let k = 0; k < 6; k++) flat(new THREE.PlaneGeometry(1.9, 0.02), mat(0x9ea3a8, { roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), gx, y(2.8 + k * 0.07), side, 0.012);
-      }
-    }
-    // The lettering between the door and the first grille, or the end.
-    const lEnd = grilles.length ? Math.min(...grilles) - 1.0 : flatTo;
-    const lRoom = lEnd - dB - 0.4;
-    if (lRoom >= 0.8) letterAt.push({ x: at((dB + lEnd) / 2), cap: 0.62, maxW: Math.min(2.9, lRoom) });
-    // The pantograph 2.5 m from the far end, never over the nose.
-    const pd = Math.max(c.len - 2.5, flatFrom + 0.6);
-    addUnitPantograph(g, at(pd), e, true);
+}
+
+/**
+ * The power car's sides: its cab door just behind the nose, two grilles high up and a pantograph,
+ * laid out in distances back from the nose's tip, each left off a short car where it doesn't fit.
+ * Returns where its lettering goes, between the door and the first grille, if it fits.
+ */
+function addIcePowerCarSides(k: IceCarCtx): IceLetters[] {
+  const { g, c, flat } = k;
+  const D = consist.dim;
+  const e = c.cabFront ? 1 : -1;
+  const at = (d: number) => e * (c.len / 2 - d);
+  const flatFrom = D.nose + noseRound() + 0.1;
+  const flatTo = c.len - D.jointGap / 2 - 0.2;
+  const DW = 0.65;
+  // The door at ICE.cabDoorFront, or as far forward as the flat side allows.
+  const dF = Math.min(Math.max(ICE.cabDoorFront, flatFrom), flatTo - DW);
+  const hasDoor = dF >= flatFrom - 1e-6;
+  const dB = hasDoor ? dF + DW : flatFrom - 0.2;
+  // The grilles: 2 m long, one 4.4 m behind the door, one 3.2 m from the far end; each only
+  // where it fits clear of the door, the other and the end.
+  const grilles: number[] = [];
+  for (const gd of [dB + 4.4, c.len - 3.2]) {
+    if (gd - 1.0 < dB + 0.3 || gd + 1.0 > flatTo) continue;
+    if (grilles.some((o) => Math.abs(o - gd) < 2.3)) continue;
+    grilles.push(gd);
   }
-  // The lettering setting, in grey, where the real train has "ICE".
-  if (letterAt.length && stock.lettering) {
-    const letterMat = mat(ICE.letters, { roughness: 0.5 });
-    for (const { x, cap, maxW } of letterAt) {
-      const geo = letterGeometry(letterFont(), stock.lettering, { capHeight: cap, depth: 0.004, tracking: 0.1, maxWidth: maxW });
-      if (!geo) continue;
-      geo.computeBoundingBox();
-      const bbx = geo.boundingBox!;
-      geo.translate(-(bbx.min.x + bbx.max.x) / 2, 0, 0);
-      addSideLetters(g, geo, letterMat, x, y((ICE.win[0] + ICE.win[1]) / 2) - cap / 2, W / 2 + 0.012);
+  for (const side of [-1, 1]) {
+    if (hasDoor) addIceDoorSeams(k, Math.min(at(dF), at(dF + DW)), Math.max(at(dF), at(dF + DW)), side, ICE.stripe[0]); // down only to the stripe's bottom
+    for (const gd of grilles) {
+      const gx = at(gd);
+      flat(new THREE.PlaneGeometry(2.0, 0.42), mat(0xd3d7da, { roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), gx, railY(2.98), side, 0.01);
+      for (let s = 0; s < 6; s++) flat(new THREE.PlaneGeometry(1.9, 0.02), mat(0x9ea3a8, { roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), gx, railY(2.8 + s * 0.07), side, 0.012);
     }
   }
-  const front = c.cabFront ? buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false, bogieIn: bogieInset(c, true), single: iceSingle(c) }) : null;
-  const rear = c.cabRear ? buildNose(g, -1, c.len / 2, { frontOfTrain: false, rearOfTrain: lastOfTrain(index), bogieIn: bogieInset(c, false), single: iceSingle(c) }) : null;
-  return { ...unitRunningGear(g, c, dark), coupler: front?.coupler ?? rear?.coupler };
+  const lEnd = grilles.length ? Math.min(...grilles) - 1.0 : flatTo;
+  const lRoom = lEnd - dB - 0.4;
+  // The pantograph 2.5 m from the far end, never over the nose.
+  addUnitPantograph(g, at(Math.max(c.len - 2.5, flatFrom + 0.6)), e, true);
+  return lRoom >= 0.8 ? [{ x: at((dB + lEnd) / 2), cap: 0.62, maxW: Math.min(2.9, lRoom) }] : [];
+}
+
+/** The lettering setting, in grey, at each of `letterAt`, where the real train has "ICE". */
+function addIceLettering(k: IceCarCtx, letterAt: IceLetters[]): void {
+  if (!letterAt.length || !stock.lettering) return;
+  const letterMat = mat(ICE.letters, { roughness: 0.5 });
+  for (const { x, cap, maxW } of letterAt) {
+    const geo = letterGeometry(letterFont(), stock.lettering, { capHeight: cap, depth: 0.004, tracking: 0.1, maxWidth: maxW });
+    if (!geo) continue;
+    geo.computeBoundingBox();
+    const bbx = geo.boundingBox!;
+    geo.translate(-(bbx.min.x + bbx.max.x) / 2, 0, 0);
+    addSideLetters(k.g, geo, letterMat, x, railY((ICE.win[0] + ICE.win[1]) / 2) - cap / 2, k.W / 2 + 0.012);
+  }
 }
 
 
@@ -505,140 +539,125 @@ function ice2Coupler(c: NoseCtx): void {
 /** The nose's skirt curving in underneath: in section a quarter circle from upright at the nose's bottom edge to level at the skirt's depth. */
 function ice2Skirt(c: NoseCtx): void {
   const { g, W, bb, dir, xR, cut, surfRaw, tAtYRaw, frontOnly } = c;
-  const iceCut = !!cut;
-  const iceCutX = cut ? cut.x : NaN;
-  const SKIRT_H = bb - (RAIL_TOP + ICE.skirtBottom);
+  const cutX = cut ? cut.x : NaN;
+  const rr = bb - (RAIL_TOP + ICE.skirtBottom);
   const flankX = skirtFlankX(c);
-  const { top } = skirtOutline(c, flankX, SKIRT_H, 0);
+  const { top } = skirtOutline(c, flankX, rr, 0);
   const pos: number[] = [];
   const idx: number[] = [];
-      const rr = SKIRT_H;
-      const ROWS = iceCut ? 24 : 10;
-      // At a coupled end the whole skirt hangs from the uncut outline at the tip's height and is
-      // sliced by the cut plane: any of it ahead of the plane lies on it.
-      const topAt = (u: number) => {
-        const q = iceCut ? surfRaw(tAtYRaw(u, RAIL_TOP + ICE.tipY), u) : surfRaw(0, u);
-        q.y = bb + 0.02;
-        return q;
-      };
-      if (iceCut) {
-        top.forEach((t, i) => {
-          if (i === 0 || i === top.length - 1) return;
-          const u = -Math.cos(((i - 1) / 24) * Math.PI);
-          const q = topAt(u);
-          t.x = q.x;
-          t.z = THREE.MathUtils.clamp(q.z, -W / 2 + 0.002, W / 2 - 0.002);
-        });
+  const ROWS = cut ? 24 : 10;
+  // At a coupled end the whole skirt hangs from the uncut outline at the tip's height and is
+  // sliced by the cut plane: any of it ahead of the plane lies on it.
+  const topAt = (u: number) => {
+    const q = cut ? surfRaw(tAtYRaw(u, RAIL_TOP + ICE.tipY), u) : surfRaw(0, u);
+    q.y = bb + 0.02;
+    return q;
+  };
+  if (cut) {
+    top.forEach((t, i) => {
+      if (i === 0 || i === top.length - 1) return;
+      const u = -Math.cos(((i - 1) / 24) * Math.PI);
+      const q = topAt(u);
+      t.x = q.x;
+      t.z = THREE.MathUtils.clamp(q.z, -W / 2 + 0.002, W / 2 - 0.002);
+    });
+  }
+  const skirtCut: boolean[] = [];
+  const sliced = (q: THREE.Vector3) => {
+    if (cut && (q.x - (cutX - dir * 0.01)) * dir > 0) q.x = cutX - dir * 0.01;
+    return q;
+  };
+  // At a cut nose: where each row of the uncut skirt crosses the plane, for trimming.
+  const rawSkirt = (u: number, th: number) => {
+    const e = 0.002;
+    const p0 = topAt(u);
+    const pa = topAt(Math.max(-1, u - e));
+    const pb = topAt(Math.min(1, u + e));
+    const n = new THREE.Vector3(pb.z - pa.z, 0, -(pb.x - pa.x)).normalize();
+    const toMid = new THREE.Vector3(xR - dir * 1.0 - p0.x, 0, -p0.z);
+    if (n.dot(toMid) < 0) n.negate();
+    return p0.addScaledVector(n, rr * (1 - Math.cos(th)));
+  };
+  const rowCut = (th: number) => (rawSkirt(0, th).x - cutX) * dir > 0;
+  // By bisection on u across; -1 where the row doesn't reach the plane.
+  const rowEdgeZ = (th: number) => {
+    if (!rowCut(th)) return -1;
+    let lo = 0;
+    let hi = 1;
+    for (let it = 0; it < 30; it++) {
+      const m = (lo + hi) / 2;
+      if ((rawSkirt(m, th).x - cutX) * dir > 0) lo = m;
+      else hi = m;
+    }
+    return Math.abs(rawSkirt(lo, th).z);
+  };
+  const inward = top.map((t, i) => {
+    const a = top[Math.max(0, i - 1)];
+    const b = top[Math.min(top.length - 1, i + 1)];
+    const n = new THREE.Vector3(b.z - a.z, 0, -(b.x - a.x)).normalize();
+    // Pointing in: towards the middle and back from the face.
+    const toMid = new THREE.Vector3(xR - dir * 1.0 - t.x, 0, -t.z);
+    if (n.dot(toMid) < 0) n.negate();
+    return n;
+  });
+  const rowY = (k: number, th: number) => bb + 0.02 - rr * Math.sin(th) - 0.02 * (k / ROWS);
+  for (let k = 0; k <= ROWS; k++) {
+    const th = (k / ROWS) * (Math.PI / 2);
+    const zE = cut ? rowEdgeZ(th) : -1;
+    top.forEach((t, i) => {
+      const q0 = t.clone().addScaledVector(inward[i], rr * (1 - Math.cos(th)));
+      const isCut = !!cut && (q0.x - cutX) * dir > 0;
+      skirtCut.push(isCut);
+      const q = sliced(q0);
+      // Trimmed exactly to the cut's edge on this row.
+      if (isCut && zE > 0) {
+        q.x = cutX;
+        q.z = Math.sign(q.z || 1) * zE;
       }
-      const skirtCut: boolean[] = [];
-      const sliced = (q: THREE.Vector3) => {
-        if (iceCut && (q.x - (iceCutX - dir * 0.01)) * dir > 0) q.x = iceCutX - dir * 0.01;
-        return q;
-      };
-      // At a cut nose: where each row of the uncut skirt crosses the plane, for trimming.
-      const rawSkirt = (u: number, th: number) => {
-        const e = 0.002;
-        const p0 = topAt(u);
-        const pa = topAt(Math.max(-1, u - e));
-        const pb = topAt(Math.min(1, u + e));
-        const n = new THREE.Vector3(pb.z - pa.z, 0, -(pb.x - pa.x)).normalize();
-        const toMid = new THREE.Vector3(xR - dir * 1.0 - p0.x, 0, -p0.z);
-        if (n.dot(toMid) < 0) n.negate();
-        return p0.addScaledVector(n, rr * (1 - Math.cos(th)));
-      };
-      const rowEdgeZ = (th: number) => {
-        if ((rawSkirt(0, th).x - iceCutX) * dir <= 0) return -1;
-        let lo = 0;
-        let hi = 1;
-        for (let it = 0; it < 30; it++) {
-          const m = (lo + hi) / 2;
-          if ((rawSkirt(m, th).x - iceCutX) * dir > 0) lo = m;
-          else hi = m;
-        }
-        return Math.abs(rawSkirt(lo, th).z);
-      };
-      const inward = top.map((t, i) => {
-        const a = top[Math.max(0, i - 1)];
-        const b = top[Math.min(top.length - 1, i + 1)];
-        const n = new THREE.Vector3(b.z - a.z, 0, -(b.x - a.x)).normalize();
-        // Pointing in: towards the middle and back from the face.
-        const toMid = new THREE.Vector3(xR - dir * 1.0 - t.x, 0, -t.z);
-        if (n.dot(toMid) < 0) n.negate();
-        return n;
-      });
-      for (let k = 0; k <= ROWS; k++) {
-        const th = (k / ROWS) * (Math.PI / 2);
-        const zE = iceCut ? rowEdgeZ(th) : -1;
-        top.forEach((t, i) => {
-          const q0 = t.clone().addScaledVector(inward[i], rr * (1 - Math.cos(th)));
-          const isCut = iceCut && (q0.x - iceCutX) * dir > 0;
-          skirtCut.push(isCut);
-          const q = sliced(q0);
-          // Trimmed exactly to the cut's edge on this row.
-          if (isCut && zE > 0) {
-            q.x = iceCutX;
-            q.z = Math.sign(q.z || 1) * zE;
-          }
-          pos.push(q.x, bb + 0.02 - rr * Math.sin(th) - 0.02 * (k / ROWS), q.z);
-        });
-        if (k) for (let i = 1; i < top.length; i++) {
-          const a = (k - 1) * top.length + i - 1;
-          const L = top.length;
-          if (!(skirtCut[a] && skirtCut[a + 1] && skirtCut[a + L] && skirtCut[a + L + 1])) idx.push(a, a + 1, a + L, a + 1, a + L + 1, a + L);
-        }
-      }
-      // Level underneath, filling inside its curve; an end plate where it ends, ahead of the bogie.
-      const zEb = iceCut ? rowEdgeZ(Math.PI / 2) : -1;
-      const under = top.map((t, i) => {
-        const q0 = t.clone().addScaledVector(inward[i], rr);
-        if (iceCut && (q0.x - iceCutX) * dir > 0) {
-          // Trimmed to the cut's edge, or, where the floor doesn't reach it, just behind.
-          if (zEb > 0) return new THREE.Vector3(iceCutX, q0.y, Math.sign(q0.z || 1) * zEb);
-          return sliced(q0);
-        }
-        return q0;
-      });
-      // The black cut face carried down over the skirt, where it's sliced.
-      if (iceCut) {
-        const fpos: number[] = [];
-        const fidx: number[] = [];
-        let rows = 0;
-        // Each row's sliced stretch: where the uncut skirt at that depth crosses the plane, by
-        // bisection on u across.
-        const rawAt = rawSkirt;
-        const FR = ROWS;
-        for (let k = 0; k <= FR; k++) {
-          const th = (k / FR) * (Math.PI / 2);
-          const yRow = bb + 0.02 - rr * Math.sin(th) - 0.02 * (k / FR);
-          if ((rawAt(0, th).x - iceCutX) * dir <= 0) break;
-          let lo = 0;
-          let hi = 1;
-          for (let it = 0; it < 30; it++) {
-            const m = (lo + hi) / 2;
-            if ((rawAt(m, th).x - iceCutX) * dir > 0) lo = m;
-            else hi = m;
-          }
-          const zE = Math.abs(rawAt(lo, th).z);
-          fpos.push(iceCutX, yRow, -zE, iceCutX, yRow, zE);
-          if (rows) fidx.push(2 * rows - 2, 2 * rows - 1, 2 * rows, 2 * rows - 1, 2 * rows + 1, 2 * rows);
-          rows++;
-        }
-        if (rows > 1) {
-          const fg = new THREE.BufferGeometry();
-          fg.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
-          fg.setIndex(fidx);
-          fg.computeVertexNormals();
-          const fm = mesh(fg, cut!.face.clone());
-          frontOnly(fm);
-          g.add(fm);
-        }
-      }
-      const ug = new THREE.ShapeGeometry(new THREE.Shape(under.map((q) => new THREE.Vector2(q.x, q.z)))).rotateX(Math.PI / 2).translate(0, bb - rr, 0);
-      const whiteD = new THREE.MeshStandardMaterial({ color: ICE.white, roughness: 0.5, side: THREE.DoubleSide });
-      const um = mesh(ug, whiteD);
-      um.castShadow = false;
-      g.add(um);
-      g.add(mesh(iceSkirtSection(W / 2 - 0.002, bb + 0.02, rr), whiteD, flankX, 0, 0));
+      pos.push(q.x, rowY(k, th), q.z);
+    });
+    if (k) for (let i = 1; i < top.length; i++) {
+      const a = (k - 1) * top.length + i - 1;
+      const L = top.length;
+      if (!(skirtCut[a] && skirtCut[a + 1] && skirtCut[a + L] && skirtCut[a + L + 1])) idx.push(a, a + 1, a + L, a + 1, a + L + 1, a + L);
+    }
+  }
+  // Level underneath, filling inside its curve; an end plate where it ends, ahead of the bogie.
+  const zEb = cut ? rowEdgeZ(Math.PI / 2) : -1;
+  const under = top.map((t, i) => {
+    const q0 = t.clone().addScaledVector(inward[i], rr);
+    if (cut && (q0.x - cutX) * dir > 0) {
+      // Trimmed to the cut's edge, or, where the floor doesn't reach it, just behind.
+      if (zEb > 0) return new THREE.Vector3(cutX, q0.y, Math.sign(q0.z || 1) * zEb);
+      return sliced(q0);
+    }
+    return q0;
+  });
+  // The black cut face carried down over the skirt, where it's sliced: each row's sliced stretch.
+  if (cut) {
+    const fpos: number[] = [];
+    const fidx: number[] = [];
+    let rows = 0;
+    for (let k = 0; k <= ROWS; k++) {
+      const th = (k / ROWS) * (Math.PI / 2);
+      if (!rowCut(th)) break;
+      const zE = rowEdgeZ(th);
+      fpos.push(cutX, rowY(k, th), -zE, cutX, rowY(k, th), zE);
+      if (rows) fidx.push(2 * rows - 2, 2 * rows - 1, 2 * rows, 2 * rows - 1, 2 * rows + 1, 2 * rows);
+      rows++;
+    }
+    if (rows > 1) {
+      const fm = mesh(indexedGeo(fpos, fidx), cut.face.clone());
+      frontOnly(fm);
+      g.add(fm);
+    }
+  }
+  const ug = new THREE.ShapeGeometry(new THREE.Shape(under.map((q) => new THREE.Vector2(q.x, q.z)))).rotateX(Math.PI / 2).translate(0, bb - rr, 0);
+  const whiteD = new THREE.MeshStandardMaterial({ color: ICE.white, roughness: 0.5, side: THREE.DoubleSide });
+  const um = mesh(ug, whiteD);
+  um.castShadow = false;
+  g.add(um);
+  g.add(mesh(iceSkirtSection(W / 2 - 0.002, bb + 0.02, rr), whiteD, flankX, 0, 0));
   const m = meshFrom(pos, idx, mat(ICE.white, { roughness: 0.5, side: THREE.DoubleSide }));
   m.receiveShadow = false;
   g.add(m);
