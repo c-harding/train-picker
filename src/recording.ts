@@ -1,6 +1,8 @@
 import { state } from './state';
 import { renderer, REVERSED } from './scene';
-import { cameraView, DRIVER_LEAN_TIME, driverLean, flight, frameCamera, setFlight, setInStationView, setLeanBackThen, setOnFlightLanded, setUserMovedCamera } from './camera';
+import { frameCamera } from './camera';
+import { view } from './cameraState';
+import { driver, DRIVER_LEAN_TIME } from './firstPerson';
 import { refreshStations } from './stations';
 import { placeTrain, train } from './trains/train';
 import { hideBanner, pickBtn } from './hud';
@@ -55,13 +57,13 @@ function startRecording(): void {
   pickBtn.disabled = true;
   // Back to the start: the train in the tunnel, no one picked, the overview
   setQueuedTrip(null);
-  setLeanBackThen(null);
+  driver.leanBackThen = null;
   state.winner = null;
   refreshStations();
   hideBanner();
-  setInStationView(false);
-  setUserMovedCamera(false);
-  setFlight(null);
+  view.inStation = false;
+  view.userMoved = false;
+  view.flight = null;
   frameCamera();
   startOpeningRun();
   placeTrain(train);
@@ -101,13 +103,13 @@ setRunListener({
   arrived: () => {
     if (!recording) return;
     // A second after the camera has landed (in the driver's view, after leaning out), stop recording
-    const stop = () => setTimeout(stopRecording, 1000 + (cameraView === 'driver' ? (1 - driverLean) * DRIVER_LEAN_TIME * 1000 : 0));
-    if (!flight) stop();
+    const stop = () => setTimeout(stopRecording, 1000 + (view.mode === 'driver' ? (1 - driver.lean) * DRIVER_LEAN_TIME * 1000 : 0));
+    if (!view.flight) stop();
     else
-      setOnFlightLanded(() => {
-        setOnFlightLanded(null);
+      view.onFlightLanded = () => {
+        view.onFlightLanded = null;
         stop();
-      });
+      };
   },
   nowhereToGo: stopRecording,
 });

@@ -67,7 +67,7 @@ controls.minDistance = 10.25;
 // Pan across the ground rather than in screen space, so panning never drags the
 // view's focus point up or down into the ground.
 controls.screenSpacePanning = false;
-controls.enableZoom = false; // (scrolling zooms about the point under the cursor: see camera.ts)
+controls.enableZoom = false; // (scrolling zooms about the point under the cursor: see orbit.ts)
 
 export const hemi = new THREE.HemisphereLight(0xffffff, 0x5a7d3a, 1.4);
 scene.add(hemi);

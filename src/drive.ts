@@ -3,7 +3,8 @@ import { boreRadii, sToPos, tunnelHiddenAngle, TUNNEL_BEND } from './layout';
 import { route } from './network';
 import { loopLength } from './loop';
 import { moduleListeners, setReservedRight } from './scene';
-import { cameraView, setDriverLook } from './camera';
+import { view } from './cameraState';
+import { setDriverLook } from './firstPerson';
 import { freezeSwitches, releaseSwitches, setSwitch, setSwitchLock, type SwitchId, switchRoute } from './switches';
 import { hideBanner, pickBtn, showBanner } from './hud';
 import { refreshStations } from './stations';
@@ -247,7 +248,7 @@ addEventListener('keydown', (e) => {
   else if (digit?.[1] === '0') d.notch = 0;
   else if (digit && sign && Number(digit[1]) <= 4) d.notch = sign * Number(digit[1]);
   else if (e.code === 'KeyN') d.notch = EMERGENCY_NOTCH;
-  else if ((e.code === 'ArrowUp' || e.code === 'ArrowDown') && cameraView === 'driver') step(e.code === 'ArrowUp' ? 1 : -1);
+  else if ((e.code === 'ArrowUp' || e.code === 'ArrowDown') && view.mode === 'driver') step(e.code === 'ArrowUp' ? 1 : -1);
   else return;
   e.preventDefault();
   showGauges();
@@ -386,7 +387,7 @@ function tunnelAhead(dir = dirOf()): { entrance: number; hidden: number; wall: n
  * it's driven meanwhile: from speed v, at its strongest pull).
  */
 function tunnelLimit(t: NonNullable<ReturnType<typeof tunnelAhead>>, v: number): number {
-  if (cameraView !== 'driver') return t.hidden;
+  if (view.mode !== 'driver') return t.hidden;
   const fade = FADE_MS / 1000;
   return Math.min(t.hidden, t.wall - v * fade - (QUICKER * model().pull * fade * fade) / 2 - 1);
 }
@@ -424,7 +425,7 @@ function respawn(then: () => void): void {
     showGauges();
   };
   // (watching from outside, the train is out of sight in the tunnel already: straight back)
-  if (cameraView !== 'driver') {
+  if (view.mode !== 'driver') {
     back();
     then();
     return;
@@ -485,7 +486,7 @@ function pickWhileDriving(choose: () => { winner: Station; laps: number } | null
     const duration = tripDuration(toEnd(tunnelLimit(t, 0)), loopLength(), 0);
     const cruise = (Math.abs(toEnd(tunnelLimit(t, 0))) / duration) * (1 / (1 - 0.15));
     const back = tunnelLimit(t, cruise);
-    const fadeOn = cameraView === 'driver' ? cruise * (FADE_MS / 1000) : 0;
+    const fadeOn = view.mode === 'driver' ? cruise * (FADE_MS / 1000) : 0;
     const delta = toEnd(back) + dir * fadeOn;
     state.run = { ...trip0(delta, duration), profile: 'enter', winner: null, thenTo: trip, backAt: state.s + toEnd(back) };
     setOff();

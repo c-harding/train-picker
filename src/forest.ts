@@ -4,7 +4,8 @@ import type { Terrain } from './terrain';
 import { mat, mulberry32, TAU } from './util';
 import { OUTER_PLATFORM_EDGE, HOME_PLATFORM_INNER, PLATFORM_INNER, PLATFORM_OUTER, TRACK_SPACING, TRACKS } from './layout';
 import { snowWhite } from './scene';
-import { fogBase, overviewDistance, setTreeGrid, TREE_CELL, treeGrid } from './camera';
+import { overviewDistance } from './camera';
+import { scenery, TREE_CELL } from './cameraState';
 import { BUILDING } from './stations';
 import { loopNearest } from './loop';
 
@@ -39,8 +40,8 @@ export function makeForest(R: number, terrain: Terrain): THREE.Group {
   // How far out it reaches: as far as can be seen through the fog from the overview
   // (see updateFog), and never past the WORLD_SCALE edge
   const back = overviewDistance();
-  const fogNear = Math.max(fogBase.near, back + R * 1.2);
-  const seen = back + fogNear + (fogBase.far - fogBase.near);
+  const fogNear = Math.max(scenery.fogBase.near, back + R * 1.2);
+  const seen = back + fogNear + (scenery.fogBase.far - scenery.fogBase.near);
   const reach = Math.min((R * 2.5 + 61.5) * WORLD_SCALE, seen);
   // At most TREE_MAX trees: full density out to 70% of the edge, thinning to none at
   // the edge, the edge brought in as needed
@@ -89,7 +90,7 @@ export function makeForest(R: number, terrain: Terrain): THREE.Group {
 
   const dummy = new THREE.Object3D();
   const matrices: THREE.Matrix4[] = [];
-  setTreeGrid(new Map());
+  scenery.treeGrid = new Map();
   const colors: THREE.Color[] = [];
   const attempts = Math.round(Math.PI * maxR * maxR * TREE_DENSITY);
   for (let i = 0; i < attempts; i++) {
@@ -108,8 +109,8 @@ export function makeForest(R: number, terrain: Terrain): THREE.Group {
     if (blocked(x, z, TREE_TOP * s * tall, TREE_RADIUS * s)) continue;
     dummy.position.set(x, base, z);
     const key = `${Math.floor(x / TREE_CELL)},${Math.floor(z / TREE_CELL)}`;
-    if (!treeGrid.has(key)) treeGrid.set(key, []);
-    treeGrid.get(key)!.push({ x, z, r: TREE_RADIUS * s * 0.75, top: base + TREE_TOP * s * tall });
+    if (!scenery.treeGrid.has(key)) scenery.treeGrid.set(key, []);
+    scenery.treeGrid.get(key)!.push({ x, z, r: TREE_RADIUS * s * 0.75, top: base + TREE_TOP * s * tall });
     dummy.rotation.set(0, spin, 0);
     dummy.scale.set(s, s * tall, s);
     dummy.updateMatrix();

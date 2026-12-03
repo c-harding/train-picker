@@ -8,8 +8,9 @@ import { state, type TrainPos } from './state';
 import { CROSSOVER_RADIUS, crossoverAt, scissors, slip2At, slipAt, TRACK_SPACING, TRACKS } from './layout';
 import { loopShape, STRAIGHT_STATIONS } from './loop';
 import * as THREE from 'three';
-import { camera, CAMERA_NEAR, controls, moduleListeners, pointerNdc, renderer, REVERSED, setCameraNear } from './scene';
-import { cameraView, leanBackThen, parseCameraView, resetCamera, safeInsets, setCameraView, setDriverLean, setLeanBackThen, skipAnimation } from './camera';
+import { camera, controls, moduleListeners, pointerNdc, renderer, REVERSED } from './scene';
+import { setCameraView, skipAnimation } from './camera';
+import { parseCameraView, safeInsets, view } from './cameraState';
 import { parseWeather, setWeather, showWeather, weather } from './weather';
 import { drawSign, homeStation, refreshStations, showHomeStation, stations } from './stations';
 import { buildWorld } from './world';
@@ -49,24 +50,14 @@ function updateUrl(change: (q: URLSearchParams) => void): void {
 {
   const radios = [...document.querySelectorAll<HTMLInputElement>('input[name="camera-view"]')];
   for (const radio of radios) {
-    radio.checked = radio.value === cameraView;
+    radio.checked = radio.value === view.mode;
     radio.addEventListener('change', () => {
       if (!radio.checked) return;
       setCameraView(parseCameraView(radio.value));
-      controls.enabled = cameraView !== 'driver';
-      if (cameraView !== 'driver') setCameraNear(CAMERA_NEAR);
-      if (cameraView !== 'driver') {
-        // Left the driver's view: no one to lean back in, so a waiting trip goes now
-        setDriverLean(0);
-        const then = leanBackThen;
-        setLeanBackThen(null);
-        then?.();
-      }
-      if (cameraView !== 'driver') resetCamera(); // the overview, or the close-up if the train is standing at someone's station
-      updateUrl((q) => (cameraView !== 'aerial' ? q.set('view', cameraView) : q.delete('view')));
+      updateUrl((q) => (view.mode !== 'aerial' ? q.set('view', view.mode) : q.delete('view')));
     });
   }
-  controls.enabled = cameraView !== 'driver';
+  controls.enabled = view.mode !== 'driver';
 }
 
 namesInput.value = state.names.join('\n');
@@ -244,7 +235,7 @@ function settingsQuery(): string[] {
   if (REVERSED) q.push('reverse');
   q.push(`names=${state.names.length}`);
   if (myName) q.push('me=me');
-  if (cameraView !== parseCameraView(null)) q.push(`view=${cameraView}`);
+  if (view.mode !== parseCameraView(null)) q.push(`view=${view.mode}`);
   if (weather !== parseWeather(null)) q.push(`weather=${weather}`);
   if (import.meta.env.DEV) q.push(`points=${pointsParam()}`);
   q.push(`lang=${getLang()}`, `debug=${[...DEBUG].join('+')}`);

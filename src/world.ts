@@ -7,7 +7,9 @@ import { consist } from './trains/consist';
 import { state, type Station } from './state';
 import { scissorsBladeLength, trackReach, BED_TOP, GROUND_Y, grassTrack, LEAD_BED_TOP, platformEdge, ROAD_Y, setTrack, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, scissorsOffset, setPlatformEdges, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, runTrack, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startS, STATION_HALF, TUNNEL_BEND } from './layout';
 import { camera, groundMat, scene, sun } from './scene';
-import { resetCamera, setFitPoints, STATION_VIEW_LOWEST, setFogBase, setGroundHeight, setTreeGrid, updateFog } from './camera';
+import { resetCamera, updateFog } from './camera';
+import { scenery } from './cameraState';
+import { STATION_VIEW_LOWEST } from './closeUps';
 import { showWeather } from './weather';
 import { DEBUG } from './debug';
 import { makeForest, setForestLeafTiles, WORLD_SCALE } from './forest';
@@ -318,7 +320,7 @@ function fitShadowsAndView(R: number, homeX: number, terrain: Terrain): void {
   // front and back of the ring (including the signs of the stations at the back).
   const left = Math.min(homeX - consist.length / 2 - RAMP_LEN - 0.82, terrain.portalX - 3.075);
   const signTop = signCentreY() + signHeight() / 2 + 0.205;
-  setFitPoints([
+  scenery.fitPoints = [
     new THREE.Vector3(left, 0, -R),
     new THREE.Vector3(left, signTop, -R - HOME_PLATFORM_INNER), // home station's sign
     new THREE.Vector3(0, signTop, -R + PLATFORM_INNER), // sign of a station at the back
@@ -327,7 +329,7 @@ function fitShadowsAndView(R: number, homeX: number, terrain: Terrain): void {
       const q = loopPoint((i / 48) * loopLength(), TRACK_SPACING + 2.46);
       return new THREE.Vector3(q.x, 0, q.z);
     }),
-  ]);
+  ];
 }
 
 export function buildWorld(): void {
@@ -368,7 +370,7 @@ export function buildWorld(): void {
   const slopeStart = Math.min(homeX - STATION_HALF() - 4.1, westmost - Math.max(hillClearance(STATION_VIEW_LOWEST), platforms));
   // Fog scales with the ring: unchanged up to a radius of ~51 m, further out beyond.
   // The ground grows too, so its edge is always lost in the fog.
-  setFogBase({ near: Math.max(102.5, R * 2), far: Math.max(266.5, R * 5.2) });
+  scenery.fogBase = { near: Math.max(102.5, R * 2), far: Math.max(266.5, R * 5.2) };
   updateFog();
   // A detailed ground, and a coarser one round it out to the forest's edge
   const groundSize = Math.max(656, R * 10);
@@ -387,7 +389,7 @@ export function buildWorld(): void {
   setTunnelCurveX(terrain.curveStartX);
   // Branch landmarks (train midpoint): end of the tunnel bore, tunnel mouth, home station, the points
   setBranchMarks([terrain.curveStartX - TUNNEL_BEND * R, terrain.portalX, homeX, 0]);
-  setGroundHeight(terrain.height, terrain.rise);
+  Object.assign(scenery, { groundHeight: terrain.height, focusHeight: terrain.rise });
   const leadStart = terrain.curveStartX; // straight ends behind the portal wall; then the tunnel curve
   const R2 = R + TRACK_SPACING; // a second track's radius, outside the train's
   world.add(track(buildTunnelTrack(R, leadStart, [R - tunnelReach.inner, R2 + tunnelReach.outer])));
@@ -453,7 +455,7 @@ export function buildWorld(): void {
   // After fitPoints: how far the forest reaches depends on the overview
   if (!DEBUG.has('no-trees')) world.add(makeForest(R, terrain));
   else {
-    setTreeGrid(new Map());
+    scenery.treeGrid = new Map();
     setForestLeafTiles([]);
   }
   // After the forest: its snow caps and frosted leaves follow the weather too

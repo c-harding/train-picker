@@ -8,7 +8,11 @@ import * as THREE from 'three';
 import { alongRun, circumference, homeStartS, posToS, runTrack, stationAt, sToPos, trackPose, tunnelCurveX, tunnelHiddenAngle, tunnelOccluder } from './layout';
 import { camera } from './scene';
 import { RAIL_TOP } from './railway';
-import { cameraView, driverLean, flyCamera, frameCamera, inStationView, setInStationView, setLeanBackThen, setUserMovedCamera, stationView } from './camera';
+import { flyCamera, frameCamera } from './camera';
+import { view } from './cameraState';
+import { PLATFORM_VIEW, platformView, stationView } from './closeUps';
+import { driver } from './firstPerson';
+import { pantographsSettled } from './trains/kit/pantograph';
 import { refreshStations, stations } from './stations';
 import { burstConfetti } from './effects';
 import { hideBanner, pickBtn, showBanner } from './hud';
@@ -34,7 +38,7 @@ function enterProfile(u: number, w0: number): number {
   return u < a ? w0 * u + ((v - w0) * u * u) / (2 * a) : (a * (w0 + v)) / 2 + v * (u - a);
 }
 /** A run's progress (0..1) at time fraction u, by its profile. */
-export function runProfile(run: Run, u: number): number {
+function runProfile(run: Run, u: number): number {
   if (run.profile === 'brake') return 1 - (1 - u) * (1 - u);
   const w0 = ((run.v0 ?? 0) * run.duration) / Math.abs(run.delta || 1);
   return run.profile === 'enter' ? enterProfile(u, w0) : travelProfile(u, w0);
@@ -103,10 +107,10 @@ function dispatch(choose: () => { winner: Station; laps: number } | null): void 
     return;
   }
   if (state.run) return;
-  if (cameraView === 'driver' && driverLean > 0) {
+  if (view.mode === 'driver' && driver.lean > 0) {
     // Driver's view, leaning out at a station: lean back in first; driverView departs
     // once facing forward again
-    setLeanBackThen(() => dispatch(choose));
+    driver.leanBackThen = () => dispatch(choose);
     pickBtn.disabled = true;
     hideBanner();
     return;
@@ -139,11 +143,11 @@ export function tripDuration(delta: number, C: number, laps: number): number {
 /** A trip has set off: the pick button waits, the banner goes, the camera backs out to the overview. */
 export function setOff(): void {
   pickBtn.disabled = true;
-  if (inStationView) {
+  if (view.inStation) {
     // Back out to the overview to watch the train go round
-    setInStationView(false);
-    setUserMovedCamera(false);
-    if (cameraView !== 'driver') frameCamera(true);
+    view.inStation = false;
+    view.userMoved = false;
+    if (view.mode !== 'driver') frameCamera(true);
   }
   hideBanner();
 }
@@ -152,6 +156,24 @@ export function setOff(): void {
 let respawn: ((then: () => void) => void) | null = null;
 export function setRespawn(v: typeof respawn): void {
   respawn = v;
+}
+
+/**
+ * Moves the train on along its trip by dt, once the pantographs are up; with the platform view the
+ * camera flies down to the picked station's platform PLATFORM_VIEW.lead seconds before it stops.
+ * It finishes on arriving, or, into the tunnel, where it's due to go back to the start, still moving.
+ */
+export function updateRun(run: Run, dt: number): void {
+  if (pantographsSettled()) run.t += dt;
+  const u = Math.min(run.t / run.duration, 1);
+  state.s = run.from + run.delta * runProfile(run, u);
+  if (run.winner && !run.platformShown && view.mode === 'platform' && run.duration - run.t < PLATFORM_VIEW.lead) {
+    run.platformShown = true;
+    const v = platformView(run.winner);
+    flyCamera(v.pos, v.target, PLATFORM_VIEW.flight);
+  }
+  if (run.thenTo && run.backAt !== undefined && Math.sign(run.delta) * (state.s - run.backAt) >= 0) finishRun(run);
+  else if (u >= 1 && !run.backAt) finishRun(run);
 }
 
 export function finishRun(run: Run): void {
@@ -192,11 +214,11 @@ function arrive(winner: Station): void {
   pickBtn.disabled = false;
   // Fly in for a close-up of the train at the station; the platform view stays on the
   // platform and the driver's view rides on
-  if (cameraView === 'aerial') {
+  if (view.mode === 'aerial') {
     const view = stationView(winner);
     flyCamera(view.pos, view.target);
   }
-  setInStationView(true);
+  view.inStation = true;
   runListener?.arrived();
 }
 
@@ -207,7 +229,7 @@ function arrive(winner: Station): void {
  */
 export function tunnelStartS(): number {
   // (s grows out of the tunnel: the eye, driverLeanX() ahead of s, a metre deeper than the angle)
-  const lead = cameraView === 'driver' ? driverLeanX() + 1 : consist.front;
+  const lead = view.mode === 'driver' ? driverLeanX() + 1 : consist.front;
   return tunnelCurveX - tunnelHiddenAngle() * state.radius - lead;
 }
 
@@ -219,7 +241,7 @@ export function tunnelStartS(): number {
  */
 function spawnS(): number {
   const deepest = tunnelStartS();
-  if (cameraView === 'driver' || !tunnelOccluder) return deepest;
+  if (view.mode === 'driver' || !tunnelOccluder) return deepest;
   const occluder = tunnelOccluder;
   occluder.updateMatrixWorld(true);
   const ray = new THREE.Raycaster();
