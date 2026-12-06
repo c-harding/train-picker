@@ -4,11 +4,12 @@ import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarSpec, DoorCar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
-import { lampMaterial, lampOn, roundedRect } from '../kit/parts';
+import { lampMaterial, lampOn } from '../kit/parts';
 import { addUnitPantograph } from '../kit/pantograph';
-import { addDbLogo, dotMatrix } from '../kit/lettering';
+import { addDbLogo } from '../kit/lettering';
 import { EMU_SPECS, unitBody, unitRunningGear } from '../kit/units';
-import { buildNose, type NoseCtx, noseDbLogo, type NoseFrame, type NoseType, roundedNosePanel, uprightOn } from '../kit/nose';
+import { doorLeaves, frontDestination, sideDestination, sweptBody } from '../kit/tram';
+import { buildNose, type NoseCtx, noseDbLogo, type NoseFrame, type NoseType, roundedNosePanel } from '../kit/nose';
 
 /**
  * Munich's R2.2 tram (the GT6N, modernised as the R2.2b): three sections, each on a bogie of its
@@ -16,58 +17,50 @@ import { buildNose, type NoseCtx, noseDbLogo, type NoseFrame, type NoseType, rou
  * (estimates where marked). Heights above the rails; x from the front of each section.
  */
 const R22 = {
-  blue: 0x3d7ccf, black: 0x1a1c1e, skirt: 0x3a3e42, silver: 0xc8ccd0, roof: 0x9aa0a6, under: 0x2f3236, bellows: 0x45494d, glass: 0x5f7678, amber: 0xffa31a,
-  /**
-   * Measured off the drawing (side view, 0.0396 m/px: its 27.394 m over 691 px; heights from the
-   * rails at y = 139, the floor's 0.36 m at the doors' foot): each section's length, nose tip or
-   * gangway's middle to gangway's middle (227, 218.5 and 231.5 px), scaled so the whole is its length
-   * over the bumpers (see rSections).
-   */
+  blue: 0x3d7ccf, black: 0x1a1c1e, skirt: 0x3a3e42, silver: 0xc8ccd0, roof: 0x9aa0a6, under: 0x2f3236, bellows: 0x45494d, glass: 0x5f7678,
+  /** Each section's length, nose tip or gangway's middle to gangway's middle, scaled so the whole is its length over the bumpers (see rSections). */
   lengths: { front: 8.97, middle: 8.65, rear: 9.17 },
-  /** Its bogies' wheelbase (MVG). */
+  /** Its bogies' wheelbase. */
   wheelbase: 1.85,
-  /** The floor (MVG), the windows (bottom, top: y 102.5 and 78.5), their black band's reach beyond them, the doors' top (y 74). */
+  /** The floor, the windows (bottom, top), their black band's reach beyond them, the doors' top. */
   floor: 0.36, win: [1.45, 2.4], band: 0.06, doorTop: 2.57,
-  /** How far the sides lean in by the eaves, upright up to the windows' bottom (an estimate: "a little"). */
+  /** How far the sides lean in by the eaves, upright up to the windows' bottom (an estimate). */
   lean: 0.07,
-  /** The silver stripes along the window band's edges, touching it: under its bottom (the windows' band) and over its top (the doors' tops): their width (photos, an estimate). */
+  /** The silver stripes along the window band's edges, touching it: under its bottom (the windows' band) and over its top (the doors' tops): their width (an estimate). */
   stripe: 0.1,
-  /** A double door's width (frame: 39–40 px), the gap to things beside a door or window; the windows' width and the pillars between (37–38 px, 4 px). */
+  /** A double door's width, the gap to things beside a door or window; the windows' width and the pillars between. */
   door: 1.56, gap: 0.12, window: 1.48, pillar: 0.16,
   /** From a door's windows to the passenger window beside it (the driver's and rear windows aside). */
   toDoorWindow: 0.3,
-  /** Each door leaf's window: its width (11–12 px), bottom and top (y 112 and 80). */
+  /** Each door leaf's window: its width, bottom and top. */
   leafWindow: { w: 0.46, y: [1.07, 2.34] },
   /**
    * The cab: its sides narrowing in a straight line from the front door's frame (`from` behind the
-   * tip) to where the nose's rounding in plan takes over (its half-width there: the drawing's plan,
-   * an estimate); the windscreen carried on round onto them to `screenRear` behind the tip, then
-   * `toWindow` on the driver's window (the drawing's windscreen to 0.47 m: x 712; the driver's
-   * window starting a little further back than its 0.51 m, x 711, so its border, reaching as far
-   * ahead of it as below it, leaves a strip of blue to the windscreen's; ending at 1.35 m, x 690), and
-   * from its end `toDoor` to the door's frame.
+   * tip) to where the nose's rounding in plan takes over (its half-width there, an estimate); the
+   * windscreen carried on round onto them to `screenRear` behind the tip, then `toWindow` on the
+   * driver's window (far enough back that its border leaves a strip of blue to the windscreen's),
+   * and from its end `toDoor` to the door's frame.
    */
   cab: { from: 1.4, tip: 0.95, screenRear: 0.45, toWindow: 0.13, toDoor: 0.09 },
-  /** The rear end (single-ended, no cab, but shaped as the front, photos): narrowing from just behind its door's frame, its rear window wrapping round as far. */
+  /** The rear end (single-ended, no cab, but shaped as the front): narrowing from just behind its door's frame, its rear window wrapping round as far. */
   rear: { from: 1.4, screenRear: 0.45 },
-  /** Each section's ends at a gangway: narrowing in a straight line over `len` (the drawing's side view: 6 px at 0.0396 m/px) to the gangway, to its half-width `hw` (its plan: 53 px across). */
+  /** Each section's ends at a gangway: narrowing in a straight line over `len` to the gangway, to its half-width `hw`. */
   joint: { len: 0.24, hw: 1.05 },
-  /** The bumpers at both ends: how far they stand out beyond the nose (7 px); from the body's bottom up to halfway between the floor and the windows' black border's bottom (see makeRCar). */
+  /** The bumpers at both ends: how far they stand out beyond the nose; from the body's bottom up to halfway between the floor and the windows' black border's bottom (see makeRCar). */
   bumper: { out: 0.28 },
   /**
-   * Each kind of section's doors (on its right), their middles from its front (x 668, 539.5; 325;
-   * 103.5): the front section two, a middle one (and the rear) one each, towards their rear.
+   * Each kind of section's doors (on its right), their middles from its front: the front section two, a middle one (and the rear) one each, towards their rear.
    */
   doors: { front: [2.22, 7.31], middle: [6.83], rear: [6.95] },
-  /** The destination displays' capitals' height (dot matrix: see dotMatrix). */
-  destCap: 0.085,
+  /** The destination displays' lettering (dot matrix: see dotMatrix). */
+  destLook: { cap: 0.085, color: 0xffa31a },
   /** The side destination displays (bottom, top), in the band between the windows' tops and the doors', over the window just behind the front section's first door and on the rear section. */
   dest: [2.42, 2.55],
-  /** The pantograph's middle behind the front section's front (the drawing). */
+  /** The pantograph's middle behind the front section's front. */
   panto: 3.6,
   /**
-   * The front (photos, estimates): upright up to `kink` (the windows' bottom, as the drawing has it; the windscreen's bottom level with them), then the windscreen raked back `rake` by
-   * its top, rounding over onto the roof; its windscreen (bottom, top), the destination display
+   * The front (estimates): upright up to `kink` (the windows' bottom; the windscreen's bottom level
+   * with them), then the windscreen raked back `rake` by its top, rounding over onto the roof; its windscreen (bottom, top), the destination display
    * in its top (from `destBottom` up to the windscreen's top: halfway up it level with the sides'
    * top stripe's bottom, the doors' top 2.57, so the windscreen's top as far above that), its
    * lettering `destH` / 2 high; rounded in plan only at its corners (depth noseRound(), across the
@@ -75,7 +68,7 @@ const R22 = {
    */
   front: { kink: 1.45, rake: 0.32, screen: [1.45, 2 * 2.57 - 2.39], destBottom: 2.39, destH: 0.17, corner: 0.28, bow: 0.6 },
   /**
-   * The lamps' housing in each front box, at both ends alike (see rLamps; measured off photos): its
+   * The lamps' housing in each front box, at both ends alike (see rLamps): its
    * share of the box's height, the gap between it and the box's inner side (a share of the box's
    * width), its corners' radius (of its height). Inside it, in its heights: the headlight (radius
    * `head`) at its inner end, as far from it as from its top and bottom; a `gap`; the indicator
@@ -124,7 +117,7 @@ function rLayout(c: { len: number; cabFront: boolean; role?: string }): { doors:
   const front = c.cabFront ? c.len / 2 - R22.cab.from : xb - R22.gap;
   const back = (c as { cabRear?: boolean }).cabRear ? -c.len / 2 + R22.rear.from : xa + R22.gap;
   /** How far from a door's middle its leaves' windows reach (see makeRCar), and the windows beside it start: R22.toDoorWindow further. */
-  const leafReach = R22.door / 2 - 0.04 - (R22.door - 0.11) / 4 + R22.leafWindow.w / 2;
+  const leafReach = doorLeaves(0, R22.door, 2)[1].x + R22.leafWindow.w / 2;
   const besideDoor = leafReach + R22.toDoorWindow;
   /**
    * Windows between a and b (each a door's middle, if aDoor / bDoor, else an end): beside a door
@@ -295,30 +288,14 @@ function rBody(k: RCar): void {
   const R = roofEdge();
   const he = rHalfWidth(D.eaves);
   const s = rSection();
-  /** Narrows a geometry along the section as the body is, about its middle. */
-  const narrowed = (geo: THREE.BufferGeometry) => {
-    const p = geo.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) * narrowAt(p.getX(i)));
-  };
   // (at each nose, on to the upright line where its rounded corners start, see cornerEnd: its roof
   // over the flanks there too, which only rise along the profile)
   const x1 = c.cabFront ? c.len / 2 - cornerEnd() + 0.005 : k.xb;
   const x0 = c.cabRear ? -c.len / 2 + cornerEnd() - 0.005 : k.xa;
   // (in pieces: at each end, from where its sides start narrowing on, each narrowed to them)
   const cuts = [x0, ...k.kinks, x1].sort((u, v) => u - v);
-  for (let i = 1; i < cuts.length; i++) {
-    const [p0, p1] = [cuts[i - 1], cuts[i]];
-    if (p1 - p0 < 1e-6) continue;
-    const steps = narrowAt(p0) < 1 || narrowAt(p1) < 1 ? 8 : 1;
-    const geo = new THREE.ExtrudeGeometry(s, { depth: p1 - p0, bevelEnabled: false, curveSegments: 6, steps }).rotateY(Math.PI / 2).translate(p0, 0, 0);
-    const top = new THREE.BoxGeometry(p1 - p0, 0.01, 2 * (he - R), steps).translate((p0 + p1) / 2, D.eaves + R + 0.005, 0);
-    for (const piece of [geo, top]) {
-      narrowed(piece);
-      piece.computeVertexNormals();
-    }
-    g.add(mesh(geo, k.blue));
-    g.add(mesh(top, mat(R22.roof, { roughness: 0.6 })));
-  }
+  const steps = (p0: number, p1: number) => (narrowAt(p0) < 1 || narrowAt(p1) < 1 ? 8 : 1);
+  sweptBody(g, s, cuts, { topHw: he - R, narrowAt, steps, body: k.blue, roof: mat(R22.roof, { roughness: 0.6 }) });
 }
 
 /**
@@ -442,12 +419,10 @@ function rDoors(k: RCar): void {
   for (const dx of k.L.doors) {
     const [d0, d1] = [yAt(R22.floor), yAt(R22.doorTop)];
     rPanel(k, dx - R22.door / 2, dx + R22.door / 2, d0, d1, k.black, 1, 0.009);
-    // (each leaf's window, centred on it: the drawing's, about)
-    const lw = (R22.door - 0.08 - 0.03) / 2;
-    for (const i of [0, 1]) {
-      const lx = dx - R22.door / 2 + 0.04 + lw / 2 + i * (lw + 0.03);
+    // (each leaf's window, centred on it)
+    for (const leaf of doorLeaves(dx, R22.door, 2)) {
       const [g0, g1] = R22.leafWindow.y.map(yAt);
-      rPanel(k, lx - R22.leafWindow.w / 2, lx + R22.leafWindow.w / 2, g0, g1, k.glass, 1, 0.014);
+      rPanel(k, leaf.x - R22.leafWindow.w / 2, leaf.x + R22.leafWindow.w / 2, g0, g1, k.glass, 1, 0.014);
     }
   }
 }
@@ -461,19 +436,11 @@ function rSideDest(k: RCar): void {
   const at = role === 'front' ? ws.find((w) => w.x < L.doors[0] && w.x > L.doors[1]) : ws.find((w) => w.x > L.doors[0]);
   if (!at) return;
   const [e0, e1] = R22.dest.map(yAt);
-  const plate = mat(R22.black, { roughness: 0.5 });
   const dw = Math.min(1.2, at.w);
-  for (const side of [-1, 1]) rPanel(k, at.x - dw / 2, at.x + dw / 2, e0, e1, plate, side, 0.012, roundedRect(dw, e1 - e0, 0.02) as THREE.Shape);
-  // (drawn over the band and the board, which are themselves pulled forward in depth: else at a
-  // glancing angle they would hide it, though it stands in front)
-  const words = dotMatrix(stock.lettering, { cap: R22.destCap, maxW: dw - 0.08, color: R22.amber });
-  if (words)
-    for (const side of [1, -1]) {
-      const m = words.clone();
-      m.position.set(at.x, (e0 + e1) / 2, side * (rHalfWidth((e0 + e1) / 2) + 0.016));
-      m.rotation.y = side > 0 ? 0 : Math.PI;
-      k.g.add(m);
-    }
+  // (the lettering drawn over the band and the board, which are themselves pulled forward in depth:
+  // else at a glancing angle they would hide it, though it stands in front)
+  const d = { x: at.x, w: dw, y0: e0, y1: e1, margin: 0.08, z: rHalfWidth((e0 + e1) / 2) + 0.016 };
+  sideDestination(k.g, R22.destLook, R22.black, d, (outline, m, side) => rPanel(k, at.x - dw / 2, at.x + dw / 2, e0, e1, m, side, 0.012, outline));
 }
 
 /**
@@ -708,14 +675,9 @@ function rFront(c: NoseCtx): void {
   // millimetre out, drawn in front of it by depth offsets)
   patch(rounded(y(s0), rBottom - BORDER, BORDER, 1), rounded(y(s1), rBorder - BORDER, BORDER), -uIn, uIn, 0.007, glass);
   patch((u) => tAtY(u, e0), rounded(e1, rBorder - BORDER, BORDER), -uIn, uIn, 0.008, mat(0x0d0e0f, { roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
-  const m = dotMatrix(stock.lettering, { cap: R22.destCap, maxW: 0.6 * consist.dim.width - 0.1, color: R22.amber });
-  if (m) {
-    const t = tAtY(0, (e0 + e1) / 2);
-    const n = normal(t, 0);
-    m.position.copy(surf(t, 0)).addScaledVector(n, 0.015);
-    uprightOn(m, n);
-    g.add(m);
-  }
+  const t = tAtY(0, (e0 + e1) / 2);
+  const n = normal(t, 0);
+  frontDestination(g, R22.destLook, 0.6 * consist.dim.width - 0.1, surf(t, 0).addScaledVector(n, 0.015), n);
 }
 /**
  * In plan, at height y: curved right across (nothing straight in front of the upright line, see

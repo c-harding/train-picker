@@ -4,11 +4,12 @@ import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarSpec, DoorCar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
-import { lampMaterial, lampOn, roundedRect } from '../kit/parts';
+import { lampMaterial, lampOn } from '../kit/parts';
 import { BAND_GLASS } from '../liveries';
 import { addUnitPantograph } from '../kit/pantograph';
-import { addDbLogo, dotMatrix } from '../kit/lettering';
+import { addDbLogo } from '../kit/lettering';
 import { EMU_SPECS, UNIT_GAP, unitBody, unitRunningGear } from '../kit/units';
+import { doorLeaves, frontDestination, sideDestination, sweptBody } from '../kit/tram';
 import { buildNose, type NoseCtx, noseDbLogo, type NoseFrame, noseRound, type NoseType, uprightOn } from '../kit/nose';
 
 /**
@@ -17,7 +18,7 @@ import { buildNose, type NoseCtx, noseDbLogo, type NoseFrame, noseRound, type No
  * from them; heights above the rails.
  */
 const FX = {
-  red: 0x9d0d30, black: 0x1b1c1e, roof: 0x8d9093, under: 0x2f3236, bellows: 0x6a6e72, glass: BAND_GLASS, amber: 0xffa31a,
+  red: 0x9d0d30, black: 0x1b1c1e, roof: 0x8d9093, under: 0x2f3236, bellows: 0x6a6e72, glass: BAND_GLASS,
   /** Each section's length from joint to joint: a cab's, a hung one's (as long as it's left), the middle one's. */
   cab: 6.05, middle: 3.5,
   /** A hung section at its shortest: a double door with a window either side. */
@@ -39,8 +40,8 @@ const FX = {
   bottomRise: 0.3 - 0.22,
   /** The destination displays (bottom, top): on the sides over a window; on the front over the windscreen, its frame (bottom, top, half-width) and the display in it. */
   dest: [2.45, 2.62],
-  /** Their capitals' height (dot matrix: see dotMatrix). */
-  destCap: 0.09,
+  /** Their lettering (dot matrix: see dotMatrix). */
+  destLook: { cap: 0.09, color: 0xffa31a },
   frontDest: { frame: [2.79, 3.08, 0.67], display: [2.84, 3.02, 0.62] },
   /** The front: the windscreen (bottom, top: its border 5 cm beyond), wrapping round the nose's corners onto the sides and on back along them to this far behind the tip. */
   screen: [1.26, 2.55], screenRear: 1.1,
@@ -295,10 +296,6 @@ function tramBody(k: TramCar): void {
   const { c, g } = k;
   const D = consist.dim;
   const [xa, xb] = unitBody(c);
-  const narrowed = (geo: THREE.BufferGeometry) => {
-    const p = geo.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i), raisedBottom(p.getY(i), k.behindTip(p.getX(i))), p.getZ(i) * k.narrowAt(p.getX(i)));
-  };
   const { lean, r, cz, cy } = roofCorner();
   const n = 32;
   const right = Array.from({ length: n + 1 }, (_, i) => D.bodyBottom + ((D.eaves - D.bodyBottom) * i) / n).map((yy) => new THREE.Vector2(tramHalfWidth(yy), yy));
@@ -316,19 +313,7 @@ function tramBody(k: TramCar): void {
   const ba = c.cabRear ? -c.len / 2 + D.nose + noseRound() - OVERLAP : xa;
   const bb2 = c.cabFront ? c.len / 2 - D.nose - noseRound() + OVERLAP : xb;
   const cuts = [ba, ...(c.cabRear ? [-c.len / 2 + door] : []), ...(c.cabFront ? [c.len / 2 - door] : []), bb2].filter((x) => x >= ba && x <= bb2).sort((u, v) => u - v);
-  const roofMat = mat(FX.roof, { roughness: 0.6 });
-  for (let i = 1; i < cuts.length; i++) {
-    const [x0, x1] = [cuts[i - 1], cuts[i]];
-    if (x1 - x0 < 1e-6) continue;
-    const geo = new THREE.ExtrudeGeometry(s, { depth: x1 - x0, bevelEnabled: false, curveSegments: 6 }).rotateY(Math.PI / 2).translate(x0, 0, 0);
-    const top = new THREE.BoxGeometry(x1 - x0, 0.01, 2 * cz).translate((x0 + x1) / 2, D.eaves + D.roofRise + 0.005, 0);
-    for (const piece of [geo, top]) {
-      narrowed(piece);
-      piece.computeVertexNormals();
-    }
-    g.add(mesh(geo, k.red));
-    g.add(mesh(top, roofMat));
-  }
+  sweptBody(g, s, cuts, { topHw: cz, narrowAt: k.narrowAt, lift: (y, x) => raisedBottom(y, k.behindTip(x)), steps: () => 1, body: k.red, roof: mat(FX.roof, { roughness: 0.6 }) });
 }
 
 /** A flat panel on the sides (as onSide), bent to the body's curve where it reaches above or below the upright part. */
@@ -363,12 +348,7 @@ function tramDoors(k: TramCar, side: number): void {
     // (the plan's y across, the depth down from the floor)
     k.g.add(mesh(new THREE.ExtrudeGeometry(plan, { depth: stepH, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, d0, 0), k.stepMat));
     tramOnBody(k, d.w, d1 - d0, k.black, d.x, (d0 + d1) / 2, side, 0.008);
-    const leaves = d.w > 1 ? 2 : 1;
-    const lw = (d.w - 0.08 - (leaves - 1) * 0.03) / leaves;
-    for (let i = 0; i < leaves; i++) {
-      const lx = d.x - d.w / 2 + 0.04 + lw / 2 + i * (lw + 0.03);
-      tramOnBody(k, lw - 0.1, d1 - d0 - 0.4, k.glass, lx, (d0 + d1) / 2 + 0.08, side, 0.014);
-    }
+    for (const leaf of doorLeaves(d.x, d.w, d.w > 1 ? 2 : 1)) tramOnBody(k, leaf.w - 0.1, d1 - d0 - 0.4, k.glass, leaf.x, (d0 + d1) / 2 + 0.08, side, 0.014);
   }
 }
 
@@ -414,17 +394,8 @@ function tramSideDest(k: TramCar): void {
   if (L.dest === null) return;
   const win = L.windows.find((w) => w.x === L.dest)!;
   const [e0, e1] = FX.dest.map(yAt);
-  // (no depth offset: it would hide the lettering in front of it when seen at a glancing angle)
-  const panel = mat(FX.black, { roughness: 0.5 });
-  for (const side of [-1, 1]) k.onSide(new THREE.ShapeGeometry(roundedRect(win.w, e1 - e0, 0.02) as THREE.Shape, 4), panel, win.x, (e0 + e1) / 2, side, 0.01);
-  const words = dotMatrix(stock.lettering, { cap: FX.destCap, maxW: win.w - 0.1, color: FX.amber });
-  if (words)
-    for (const side of [1, -1]) {
-      const m = words.clone();
-      m.position.set(win.x, (e0 + e1) / 2, side * (consist.dim.width / 2 + 0.014));
-      m.rotation.y = side > 0 ? 0 : Math.PI;
-      k.g.add(m);
-    }
+  const at = { x: win.x, w: win.w, y0: e0, y1: e1, margin: 0.1, z: consist.dim.width / 2 + 0.014 };
+  sideDestination(k.g, FX.destLook, FX.black, at, (outline, m, side) => k.onSide(new THREE.ShapeGeometry(outline, 4), m, win.x, (e0 + e1) / 2, side, 0.01));
 }
 
 /** The operator's logo just ahead of the door nearest each driver, below the windows: on the narrowing side, as far in as the body there, square to it. */
@@ -742,12 +713,7 @@ function tramFront(c: NoseCtx): void {
   flat(new THREE.PlaneGeometry(2 * plate.z, plate.y1 - plate.y0), blackM, 0, (plate.y0 + plate.y1) / 2);
   flat(new THREE.PlaneGeometry(2 * ez, e1 - e0), mat(0x0d0e0f, { roughness: 0.3 }), 0.002, (e0 + e1) / 2);
   // (the destination, lit amber, on the display)
-  const words = dotMatrix(stock.lettering, { cap: FX.destCap, maxW: 2 * (ez - 0.05), color: FX.amber });
-  if (words) {
-    words.position.set(dir * (plate.face + 0.004), (e0 + e1) / 2, 0);
-    uprightOn(words, ahead);
-    g.add(words);
-  }
+  frontDestination(g, FX.destLook, 2 * (ez - 0.05), new THREE.Vector3(dir * (plate.face + 0.004), (e0 + e1) / 2, 0), ahead);
 }
 /** How far the windscreen's border and glass stand out from the surface (the nose's and on round onto the sides). */
 const SCREEN_OUT = { border: 0.008, glass: 0.013 };
