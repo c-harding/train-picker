@@ -9,13 +9,12 @@ import { addSnowplough, archedRoof, archRound, BODY_BOTTOM, BUFFER_REACH, CARRIA
 import { addSideLetters } from '../kit/lettering';
 import { addRoundBuffers, type SideBuffer } from '../kit/buffers';
 import { addWheels } from '../kit/wheels';
-import { CARRIAGE_DOOR_W, CARRIAGE_WHEEL_R, endSlant, CARRIAGE_EAVES, GANGWAY, gangwayShape, doorCentre, carriageAxles } from '../kit/carriage';
+import { CARRIAGE_DOOR_W, CARRIAGE_WHEEL_R, endSlant, CARRIAGE_EAVES, COACH_ROOF, GANGWAY, gangwayShape, doorCentre, carriageAxles } from '../kit/carriage';
 import { buildCabNose, CAB_NOSE_LEN, noseCurve } from '../kit/cabNose';
 import { COACH_FLOOR, DB_COACHES, RJ_STRIPE_H, RJ_STRIPE_Y, RJ_WINDOW_MARGIN } from '../liveries';
 
-const BODY_W = TRAIN_WIDTH - 0.082;
-/** The roof's top (eaves + ROOF_RISE) lines up with the locomotive's cab roof. */
-const ROOF_RISE = 0.574;
+const BODY_W = COACH_ROOF.width;
+const ROOF_RISE = COACH_ROOF.rise;
 /** The EC / Railjet plug doors' bottom edge, well below the wheels' tops. */
 const SKIRT_DOOR_BOTTOM = RAIL_TOP + 0.7;
 const LETTER_CAP = 0.328;

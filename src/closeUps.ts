@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { bisect, mod } from './util';
 import { consist } from './trains/consist';
-import { TRAIN_WIDTH } from './trains/kit/parts';
 import { state, type Station } from './state';
 import { OUTER_PLATFORM_EDGE, PLATFORM_INNER, PLATFORM_OUTER, runTrack, TRACK_SPACING } from './layout';
 import { camera } from './scene';
@@ -14,9 +13,6 @@ import { inSafeArea } from './cameraState';
 // Where the camera stands for a close-up of the picked station: across the train at the
 // building, or down on the platform.
 // ---------------------------------------------------------------------------
-
-/** Height of the train's roof crest (the KISS's upper deck stands taller than the rest). */
-const trainCrest = () => (consist.unit?.desiro?.deck ? consist.dim.eaves + consist.dim.roofRise : 4.592);
 
 /** The station close-up's lowest angle above the horizontal (degrees): the hill stays below sight lines that low (see hillClearance). */
 export const STATION_VIEW_LOWEST = 16;
@@ -42,10 +38,11 @@ export function stationView(st: Station): { pos: THREE.Vector3; target: THREE.Ve
   const o0 = runTrack() === 2 ? TRACK_SPACING : 0;
   const r = loopRadius(st.d);
   const half = (consist.length / 2 + 0.615) / (r ? 1 + o0 / r : 1);
+  const { eaves, rise, width } = consist.roof;
   const pts: THREE.Vector3[] = [];
   for (const along of [-half, half]) {
-    for (const o of [-TRAIN_WIDTH / 2, TRAIN_WIDTH / 2]) {
-      for (const y of [0, Math.max(4.92, trainCrest() + 0.3)]) pts.push(at(along, o0 + o, y));
+    for (const o of [-width / 2, width / 2]) {
+      for (const y of [0, eaves + rise + 0.3]) pts.push(at(along, o0 + o, y));
     }
   }
   pts.push(at(0, -PLATFORM_INNER - BUILDING.d / 2, signCentreY() + signHeight() / 2 + 0.41));
@@ -74,16 +71,11 @@ export function stationView(st: Station): { pos: THREE.Vector3; target: THREE.Ve
   // the sight line to the lettering's bottom edge must pass above the roof.
   const labelO = -PLATFORM_INNER; // the building's front wall
   const labelBottom = consist.platformHeight + WINDOW.sill + WINDOW.h + 0.103 + 0.205;
-  // A double-decker's arched roof, sampled across; otherwise the crest and inner edge
-  const roof = consist.unit?.desiro?.deck
-    ? Array.from({ length: 9 }, (_, i) => {
-      const u = -i / 8; // from the crest in towards the station
-      return { o: o0 + (u * consist.dim.width) / 2, y: consist.dim.eaves + consist.dim.roofRise * Math.sqrt(1 - u * u) + 0.164 };
-      })
-    : [
-        { o: o0, y: 4.592 + 0.164 }, // roof crest
-        { o: o0 - TRAIN_WIDTH / 2, y: 4.018 + 0.164 }, // roof's inner edge
-      ];
+  // The roof's arch, sampled from the crest in towards the station
+  const roof = Array.from({ length: 9 }, (_, i) => {
+    const u = -i / 8;
+    return { o: o0 + (u * width) / 2, y: eaves + rise * Math.sqrt(1 - u * u) + 0.164 };
+  });
   const nameShows = (camO: number, camY: number) =>
     roof.every(({ o, y }) => camY + ((labelBottom - camY) * (camO - o)) / (camO - labelO) >= y);
 

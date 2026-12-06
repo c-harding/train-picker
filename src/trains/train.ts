@@ -42,12 +42,10 @@ function jointProfile(): [number, number][] {
   const y0 = jb;
   let y1 = jt;
   const r = 0.3;
-  // A double-decker's car ends are arched: lower the top until its rounded corners stay 3 cm inside
-  if (consist.unit?.desiro?.deck) {
-    const inside = (z: number, y: number) => y <= D.eaves || Math.abs(z) + 0.03 <= (D.width / 2) * Math.sqrt(Math.max(0, 1 - ((y - D.eaves) / D.roofRise) ** 2));
-    const fits = (top: number) => Array.from({ length: 9 }, (_, i) => (i / 8) * (Math.PI / 2)).every((a) => inside(hw - r + Math.cos(a) * r, top - r + Math.sin(a) * r));
-    while (y1 > D.eaves && !fits(y1)) y1 -= 0.01;
-  }
+  // Under the arched roof at a car's end: lower the top until its rounded corners stay 3 cm inside
+  const inside = (z: number, y: number) => y <= D.eaves || Math.abs(z) + 0.03 <= (D.width / 2) * Math.sqrt(Math.max(0, 1 - ((y - D.eaves) / D.roofRise) ** 2));
+  const fits = (top: number) => Array.from({ length: 9 }, (_, i) => (i / 8) * (Math.PI / 2)).every((a) => inside(hw - r + Math.cos(a) * r, top - r + Math.sin(a) * r));
+  while (y1 > D.eaves && !fits(y1)) y1 -= 0.01;
   const pts: [number, number][] = [];
   const corner = (cz: number, cy: number, a0: number) => {
     // finely, as smooth as the bodies' rounding

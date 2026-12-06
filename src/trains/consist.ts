@@ -47,6 +47,8 @@ export interface Consist {
   sleeperLen: number;
   /** A multiple unit's body (EMU_SPECS), its cab's extra length and cab bogie. */
   dim: typeof EMU_SPECS.s423.dim;
+  /** The cars' roof arch: where it begins, how far it rises, how wide it is (a multiple unit's body, else the coaches'). */
+  roof: { eaves: number; rise: number; width: number };
   cabExtra: number;
   endBogie: number;
   /** Length of body behind each nose that belongs to the cab (where the driver's door is). */

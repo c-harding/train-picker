@@ -6,7 +6,7 @@ import { consist, type Consist, setConsist } from './consist';
 import { CARRIAGE_GAP } from './kit/parts';
 import { pantoSwap } from './kit/pantograph';
 import { EMU_SPECS, UNIT_GAP, unitDoors, unitLead } from './kit/units';
-import { doorCentre } from './kit/carriage';
+import { COACH_ROOF, doorCentre } from './kit/carriage';
 import { DB_LOCO, EC_COACHES, RJ_COACHES, RJ_LOCO } from './liveries';
 
 /** Carriage length: as given, or the train type's default (TRAINS). */
@@ -117,6 +117,7 @@ export function deriveStock(): void {
   consist.sleeperLen = consist.type.sleeper ?? 2.6;
   const spec = u?.spec ?? EMU_SPECS.s423;
   consist.dim = spec.dim;
+  consist.roof = u ? { eaves: spec.dim.eaves, rise: spec.dim.roofRise, width: spec.dim.width } : COACH_ROOF;
   consist.cabExtra = spec.cabExtra;
   consist.endBogie = spec.endBogie;
   consist.cabBody = u?.cabBody ? u.cabBody() : consist.cabExtra - consist.dim.nose;

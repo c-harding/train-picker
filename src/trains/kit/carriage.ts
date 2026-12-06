@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SKIRT } from './parts';
+import { SKIRT, TRAIN_WIDTH } from './parts';
 
 // The classic coaches' doors, axles and gangways, also used by the layout and couplings for any train.
 
@@ -35,6 +35,8 @@ export function carriageAxles(L: number): { xs: number[]; innermost: number } {
 }
 
 export const CARRIAGE_EAVES = 4.018; // where the carriage's curved grey roof begins
+/** The coaches' roof arch: where it begins, how far it rises (its top level with the locomotive's cab roof), how wide it is. */
+export const COACH_ROOF = { eaves: CARRIAGE_EAVES, rise: 0.574, width: TRAIN_WIDTH - 0.082 };
 /**
  * Gangway surround, as on UIC-X coaches: a thick rubber roll framing the end door (heights above
  * the ground), its opening's top level with the eaves.
