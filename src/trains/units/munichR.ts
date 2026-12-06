@@ -4,7 +4,7 @@ import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarSpec, DoorCar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
-import { lampMaterial, lampOn } from '../kit/parts';
+import { fillWindows, lampMaterial, lampOn } from '../kit/parts';
 import { addUnitPantograph } from '../kit/pantograph';
 import { addDbLogo } from '../kit/lettering';
 import { EMU_SPECS, unitBody, unitRunningGear } from '../kit/units';
@@ -128,11 +128,7 @@ function rLayout(c: { len: number; cabFront: boolean; role?: string }): { doors:
     const [s0, s1] = [aDoor ? a + besideDoor : a + R22.gap, bDoor ? b - besideDoor : b - R22.gap];
     const span = s1 - s0;
     const step = R22.window + R22.pillar;
-    if (aDoor && bDoor) {
-      const n = Math.max(1, Math.round((span + R22.pillar) / step));
-      const w = (span - (n - 1) * R22.pillar) / n;
-      return w < 0.3 ? [] : Array.from({ length: n }, (_, i) => ({ x: s0 + w / 2 + i * (w + R22.pillar), w }));
-    }
+    if (aDoor && bDoor) return fillWindows(s0, s1, R22.window, R22.pillar, -Infinity).filter((p) => p.w >= 0.3);
     const n = Math.floor((span + R22.pillar) / step);
     if (n < 1) return [];
     const run = n * R22.window + (n - 1) * R22.pillar;
@@ -145,12 +141,9 @@ function rLayout(c: { len: number; cabFront: boolean; role?: string }): { doors:
       // (on the left, no doors: four windows filling the section; the cab's extra one
       // on its narrowing side: see makeRCar)
       if (side < 0) {
-        const span = front - back - 2 * R22.gap;
         // (as wide as a middle section's four at its usual length: as many of about that width as fit)
         const usual = (R22.lengths.middle - consist.dim.jointGap - 2 * R22.gap - (LEFT_WINDOWS - 1) * R22.pillar) / LEFT_WINDOWS;
-        const n = Math.max(1, Math.round((span + R22.pillar) / (usual + R22.pillar)));
-        const w = (span - (n - 1) * R22.pillar) / n;
-        return Array.from({ length: n }, (_, i) => ({ x: back + R22.gap + w / 2 + i * (w + R22.pillar), w }));
+        return fillWindows(back + R22.gap, front - R22.gap, usual, R22.pillar, -Infinity);
       }
       const stops = [...doors].sort((u, v) => u - v);
       const out: { x: number; w: number }[] = [];

@@ -5,7 +5,7 @@ import { stock } from '../../stock';
 import type { Car, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, DARK_GREY, DB_RED } from '../liveries';
-import { curveRoofEnd, lampMaterial, lampOn, roundedRect, S423_DOOR } from '../kit/parts';
+import { curveRoofEnd, doorSpans, fillWindows, lampMaterial, lampOn, roundedRect, S423_DOOR } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { addUnitPantograph } from '../kit/pantograph';
 import { EMU_SPECS, MIDDLE_PANTOS, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, unitsOfFour } from '../kit/units';
@@ -137,21 +137,10 @@ function make423Car(c: UnitCar, index: number): Car {
   const winH = S423_WIN.h;
   const winY = bb + S423_WIN.centre;
   const [pa, pb] = unitSaloon(c);
-  const segs: [number, number][] = [];
-  const edges = [pa + (c.cabRear ? 0.2 : 0.45), ...doors.flatMap((x) => [x - doorW / 2 - 0.3, x + doorW / 2 + 0.3]), pb - (c.cabFront ? 0.2 : 0.45)];
-  for (let i = 0; i < edges.length; i += 2) segs.push([edges[i], edges[i + 1]]);
-  for (const [a, b] of segs) {
-    const span = b - a;
-    if (span < 0.6) continue;
-    // Windows about 1.25 m wide with wide pillars between them
-    const P = S423_LAYOUT.pillar;
-    const n = Math.max(1, Math.round((span + P) / (1.25 + P)));
-    const w = (span - (n - 1) * P) / n;
-    for (let i = 0; i < n; i++) {
-      const x = a + w / 2 + i * (w + P);
-      for (const side of [-1, 1]) {
-        onSide(new THREE.ShapeGeometry(roundedRect(w, winH, 0.12) as THREE.Shape, 6), glass, x, winY, side, 0.012);
-      }
+  // Windows about 1.25 m wide with wide pillars between them
+  for (const [a, b] of doorSpans(pa + (c.cabRear ? 0.2 : 0.45), doors, doorW, 0.3, pb - (c.cabFront ? 0.2 : 0.45))) {
+    for (const { x, w } of fillWindows(a, b, 1.25, S423_LAYOUT.pillar)) {
+      for (const side of [-1, 1]) onSide(new THREE.ShapeGeometry(roundedRect(w, winH, 0.12) as THREE.Shape, 6), glass, x, winY, side, 0.012);
     }
   }
 

@@ -6,7 +6,7 @@ import { stock } from '../../stock';
 import type { Car, DoorCar, Panto, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BRB } from '../liveries';
-import { curveRoofEnd, roundedRect, SKIRT } from '../kit/parts';
+import { curveRoofEnd, doorSpans, fillWindows, roundedRect, SKIRT } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { addUnitPantograph, FOLDED_PANTO_REACH } from '../kit/pantograph';
 import { EMU_SPECS, endWheelbase, flirtUnits, UNIT_WHEEL_R, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon } from '../kit/units';
@@ -203,25 +203,14 @@ function makeFlirtCar(c: UnitCar, index: number): Car {
   const [pa, pb] = unitSaloon(c);
   // At a cab they start over the end bogie's inner wheel
   const CAB_WIN_END = consist.endBogie + endWheelbase() / 2 - D.nose; // from the body's end, where the nose begins
-  const edges = [c.cabRear ? xa + CAB_WIN_END : pa + FLIRT_WIN.jointEnd, ...doors.flatMap((x) => [x - doorW / 2 - FLIRT_WIN.doorGap, x + doorW / 2 + FLIRT_WIN.doorGap]), c.cabFront ? xb - CAB_WIN_END : pb - FLIRT_WIN.jointEnd];
-  for (let i = 0; i < edges.length; i += 2) {
-    const [a, b] = [edges[i], edges[i + 1]];
-    const span = b - a;
-    if (span < 0.6) continue;
-    // As many windows of about FLIRT_WIN.w as fit, with pillars between
-    const P = FLIRT_WIN.pillar;
-    const n = Math.max(1, Math.round((span + P) / (FLIRT_WIN.w + P)));
-    const ww = (span - (n - 1) * P) / n;
-    const cabSide = (i === 0 && c.cabRear) || (i === edges.length - 2 && c.cabFront);
+  const spans = doorSpans(c.cabRear ? xa + CAB_WIN_END : pa + FLIRT_WIN.jointEnd, doors, doorW, FLIRT_WIN.doorGap, c.cabFront ? xb - CAB_WIN_END : pb - FLIRT_WIN.jointEnd);
+  spans.forEach(([a, b], i) => {
+    const cabSide = (i === 0 && c.cabRear) || (i === spans.length - 1 && c.cabFront);
     const [y0, y1] = (cabSide ? FLIRT_WIN.high : FLIRT_WIN.low).map((y) => RAIL_TOP + y);
-    const winY = (y0 + y1) / 2;
-    const winH = y1 - y0;
-    for (let k = 0; k < n; k++) {
-      for (const side of [-1, 1]) {
-        onSide(new THREE.ShapeGeometry(roundedRect(ww, winH, 0.08) as THREE.Shape, 6), glass, a + ww / 2 + k * (ww + P), winY, side, 0.012);
-      }
+    for (const { x, w } of fillWindows(a, b, FLIRT_WIN.w, FLIRT_WIN.pillar)) {
+      for (const side of [-1, 1]) onSide(new THREE.ShapeGeometry(roundedRect(w, y1 - y0, 0.08) as THREE.Shape, 6), glass, x, (y0 + y1) / 2, side, 0.012);
     }
-  }
+  });
 
   // Lettering either side of the door (where there's room), in blue on the grey
   // below the band; left off where it would have to shrink too far

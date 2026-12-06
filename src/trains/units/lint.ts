@@ -5,7 +5,7 @@ import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BRB, DARK_GREY } from '../liveries';
-import { curveRoofEnd, roundedRect, SKIRT } from '../kit/parts';
+import { curveRoofEnd, doorSpans, fillWindows, roundedRect, SKIRT } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { bogieInset, EMU_SPECS, UNIT_WHEEL_R, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon } from '../kit/units';
 import { buildNose, type NoseCtx, noseEmblem, type NoseType, plainSkirt, roundLamps, skirtStrip } from '../kit/nose';
@@ -188,24 +188,12 @@ function makeLintCar(c: UnitCar, index: number): Car {
   // After the LINT 54 (cabEnd from the nose tip, jointEnd from the joint): each gap gets
   // as many windows as fit best at about the target width, filling it exactly
   const WIN = { target: 1.71, pillar: 0.34, doorGap: 0.43, cabEnd: 3.2 - D.nose, jointEnd: 0.84 - D.jointGap / 2 };
-  const edges = [
-    c.cabRear ? xa + WIN.cabEnd : pa + WIN.jointEnd,
-    ...doors.flatMap((x) => [x - doorW / 2 - WIN.doorGap, x + doorW / 2 + WIN.doorGap]),
-    c.cabFront ? xb - WIN.cabEnd : pb - WIN.jointEnd,
-  ];
-  for (let i = 0; i < edges.length; i += 2) {
-    const [a, b] = [edges[i], edges[i + 1]];
-    const span = b - a;
-    if (span < 0.6) continue;
-    const n = Math.max(1, Math.round((span + WIN.pillar) / (WIN.target + WIN.pillar)));
-    const w = (span - (n - 1) * WIN.pillar) / n;
-    const bottom = doors.length > 1 && i === 2 ? winBottomLow : winBottom; // the middle span: between the doors
-    for (let k = 0; k < n; k++) {
-      for (const side of [-1, 1]) {
-        onSide(new THREE.ShapeGeometry(roundedRect(w, winTop - bottom, 0) as THREE.Shape, 6), glass, a + w / 2 + k * (w + WIN.pillar), (winTop + bottom) / 2, side, 0.012);
-      }
+  doorSpans(c.cabRear ? xa + WIN.cabEnd : pa + WIN.jointEnd, doors, doorW, WIN.doorGap, c.cabFront ? xb - WIN.cabEnd : pb - WIN.jointEnd).forEach(([a, b], i) => {
+    const bottom = doors.length > 1 && i === 1 ? winBottomLow : winBottom; // the middle span: between the doors
+    for (const { x, w } of fillWindows(a, b, WIN.target, WIN.pillar)) {
+      for (const side of [-1, 1]) onSide(new THREE.ShapeGeometry(roundedRect(w, winTop - bottom, 0) as THREE.Shape, 6), glass, x, (winTop + bottom) / 2, side, 0.012);
     }
-  }
+  });
 
   // Lettering between the door and the nose (at each cab end), in blue, centred in
   // the white strip between the skirt and the windows

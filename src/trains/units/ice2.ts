@@ -6,7 +6,7 @@ import { stock } from '../../stock';
 import type { Car, CarEnds, CarSpec, Drawbar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, ICE_LETTERS } from '../liveries';
-import { cornerArcs, curveRoofEnd, dualLampMaterial, iceSkirtSection, roundedRect } from '../kit/parts';
+import { cornerArcs, curveRoofEnd, dualLampMaterial, fillWindows, iceSkirtSection, roundedRect } from '../kit/parts';
 import { addSideLetters } from '../kit/lettering';
 import { addUnitPantograph } from '../kit/pantograph';
 import { bogieInset, EMU_SPECS, endWheelbase, UNIT_WHEEL_R, unitBody, unitRunningGear } from '../kit/units';
@@ -116,10 +116,7 @@ function iceLayout(c: CarEnds & { role?: UnitCar['role'] }): { doors: number[]; 
   }
   const a = rear + ICE.door.w / 2 + 0.35;
   const b = front - ICE.door.w / 2 - 0.35;
-  const P = ICE.pillar;
-  const k = Math.max(1, Math.round((b - a + P) / (ICE.winTarget + P)));
-  const w = (b - a - (k - 1) * P) / k;
-  const windows: { x: number; w: number }[] = w > 0.3 && b - a > 0.3 ? Array.from({ length: k }, (_, i) => ({ x: a + w / 2 + i * (w + P), w })) : [];
+  const windows = fillWindows(a, b, ICE.winTarget, ICE.pillar, -Infinity).filter((p) => p.w > 0.3);
   // A short driving trailer with just the one door gets a window, not the lettering, between
   // it and the nose.
   if ((c.cabFront || c.cabRear) && doors.length === 1) {

@@ -5,7 +5,7 @@ import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CoachCar, CoachType } from '../types';
 import { consist } from '../consist';
-import { addSnowplough, lampMaterial, lampOn, roundedRect } from '../kit/parts';
+import { addSnowplough, fillWindows, lampMaterial, lampOn, roundedRect } from '../kit/parts';
 import { addEmblemAt, addSideLetters } from '../kit/lettering';
 import { addWheels } from '../kit/wheels';
 
@@ -199,12 +199,9 @@ function rhbSideDoors({ g, bb, glass, silver }: RhbBuild, doors: number[]): void
 function rhbWindows({ g, L, cab, glass }: RhbBuild, doors: number[]): [number, number] {
   const a = cab ? doors[0] + RHB.doorW / 2 + 0.5 : doors[0] + RHB.doorW / 2 + 0.55;
   const b = cab ? L / 2 - 0.9 : doors[1] - RHB.doorW / 2 - 0.55;
-  const n = Math.max(1, Math.round((b - a + RHB.pillar) / (RHB.winW + RHB.pillar)));
-  const ww = (b - a - (n - 1) * RHB.pillar) / n;
   const [w0, w1] = RHB.win.map(rhbY);
   const frame = mat(0x2b2e31, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  for (let k = 0; k < n; k++) {
-    const cx = a + ww / 2 + k * (ww + RHB.pillar);
+  for (const { x: cx, w: ww } of fillWindows(a, b, RHB.winW, RHB.pillar, -Infinity)) {
     for (const s of [-1, 1]) {
       g.add(onSide(mesh(new THREE.ShapeGeometry(roundedRect(ww + 0.08, w1 - w0 + 0.08, 0.12) as THREE.Shape, 6), frame, cx, (w0 + w1) / 2, 0), s));
       const m = onSide(mesh(new THREE.ShapeGeometry(roundedRect(ww, w1 - w0, 0.1) as THREE.Shape, 6), glass, cx, (w0 + w1) / 2, 0), s);

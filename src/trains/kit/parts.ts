@@ -25,6 +25,24 @@ export const COUPLING_Y = 1.558;
 /** Full width of the carriages. */
 export const TRAIN_WIDTH = 2.9;
 
+/**
+ * A row of windows filling a to b exactly: as many of about `target` wide as fit, `pillar` apart;
+ * none if the gap is shorter than minSpan. Each pane's middle and width.
+ */
+export function fillWindows(a: number, b: number, target: number, pillar: number, minSpan = 0.6): { x: number; w: number }[] {
+  const span = b - a;
+  if (span < minSpan) return [];
+  const n = Math.max(1, Math.round((span + pillar) / (target + pillar)));
+  const w = (span - (n - 1) * pillar) / n;
+  return Array.from({ length: n }, (_, i) => ({ x: a + w / 2 + i * (w + pillar), w }));
+}
+
+/** The wall either side of each door, from start to end: the doors doorW wide, the gaps kept `gap` clear of them. */
+export function doorSpans(start: number, doors: number[], doorW: number, gap: number, end: number): [number, number][] {
+  const edges = [start, ...doors.flatMap((x) => [x - doorW / 2 - gap, x + doorW / 2 + gap]), end];
+  return Array.from({ length: edges.length / 2 }, (_, i) => [edges[2 * i], edges[2 * i + 1]]);
+}
+
 /** Rounded rectangle centred on the origin. */
 export function roundedRect(w: number, h: number, r: number, path: THREE.Path = new THREE.Shape()): THREE.Path {
   const x = -w / 2;

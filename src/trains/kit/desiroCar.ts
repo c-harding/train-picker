@@ -6,7 +6,7 @@ import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarEnds, Panto, UnitCar } from '../types';
 import { consist, lastOfTrain } from '../consist';
-import { archRound, curveRoofEnd, roundedRect, SKIRT } from './parts';
+import { archRound, curveRoofEnd, fillWindows, roundedRect, SKIRT } from './parts';
 import { addSideLetters } from './lettering';
 import { addUnitPantograph, FOLDED_PANTO_REACH } from './pantograph';
 import { bogieInset, UNIT_WHEEL_R, unitBody, unitDoors, unitRunningGear } from './units';
@@ -485,11 +485,8 @@ function addDoors(k: DesiroCar): void {
  * w as fit, pillar apart. Returns each pane's extent along the car.
  */
 function addWindowRow(k: DesiroCar, a: number, b: number, h0: number, h1: number, w: number, pillar: number): [number, number][] {
-  const span = b - a;
-  if (span < 0.6) return [];
-  const n = Math.max(1, Math.round((span + pillar) / (w + pillar)));
-  const ww = (span - (n - 1) * pillar) / n;
-  const out: [number, number][] = [];
+  const panes = fillWindows(a, b, w, pillar);
+  if (!panes.length) return [];
   const [y0, y1] = [aboveRail(h0), aboveRail(h1)];
   const pane = (x0: number, x1: number, pad: number, m0: THREE.Material, dz: number) => {
     for (const side of [-1, 1]) {
@@ -499,12 +496,8 @@ function addWindowRow(k: DesiroCar, a: number, b: number, h0: number, h1: number
   // One black surround round the whole row (the pillars black too), the panes in it; both well
   // clear of the side bands, whose front is ~1 cm out, else they flicker through
   pane(a, b, WIN_SURROUND, k.frameMat, WIN_OUT);
-  for (let i = 0; i < n; i++) {
-    const cx = a + ww / 2 + i * (ww + pillar);
-    out.push([cx - ww / 2, cx + ww / 2]);
-    pane(cx - ww / 2, cx + ww / 2, 0, k.glass, WIN_OUT + 0.006);
-  }
-  return out;
+  for (const { x, w: ww } of panes) pane(x - ww / 2, x + ww / 2, 0, k.glass, WIN_OUT + 0.006);
+  return panes.map(({ x, w: ww }) => [x - ww / 2, x + ww / 2]);
 }
 
 /**
