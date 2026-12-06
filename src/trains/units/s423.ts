@@ -5,7 +5,7 @@ import { stock } from '../../stock';
 import type { Car, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, DARK_GREY, DB_RED } from '../liveries';
-import { curveRoofEnd, doorSpans, fillWindows, lampMaterial, lampOn, roundedRect, S423_DOOR } from '../kit/parts';
+import { archedRoof, doorSpans, fillWindows, lampMaterial, lampOn, roundedRect, S423_DOOR } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { addUnitPantograph } from '../kit/pantograph';
 import { EMU_SPECS, MIDDLE_PANTOS, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, unitsOfFour } from '../kit/units';
@@ -74,27 +74,14 @@ function make423Car(c: UnitCar, index: number): Car {
   const ST = S423_STRIPES;
   g.add(box(sideL + 0.01, ST.dark, W + 0.012, mat(ST.colorDark, { roughness: 0.6 }), sideMid, bb + ST.dark / 2, 0));
   g.add(box(sideL + 0.01, ST.silver - ST.dark, W + 0.012, grey, sideMid, bb + (ST.dark + ST.silver) / 2, 0));
-  const roof = new THREE.CylinderGeometry(W / 2, W / 2, bodyL, 48, 1, false, 0, Math.PI)
-    .rotateZ(Math.PI / 2)
-    .scale(1, D.roofRise / (W / 2), 1);
   // At a cab end the roof's end follows the nose's rounded top (set back at the
   // corners), so the two meet flush instead of the roof's end showing as a step
-  if (c.cabFront) curveRoofEnd(roof, bodyL / 2, -1, W / 2, D.roofRise);
-  if (c.cabRear) curveRoofEnd(roof, -bodyL / 2, 1, W / 2, D.roofRise);
-  g.add(mesh(roof, red, mid, D.eaves, 0));
+  const ends = { front: c.cabFront, rear: c.cabRear };
+  g.add(mesh(archedRoof(bodyL, W / 2, D.roofRise, ends), red, mid, D.eaves, 0));
   // Dark grey stripe along the middle of the roof, running down into the front panel
-  {
-    const k = S423_ROOF_STRIPE_U;
-    const r0 = W / 2 + 0.006;
-    const stripe = new THREE.CylinderGeometry(r0, r0, bodyL, 32, 1, true, Math.acos(k), Math.acos(-k) - Math.acos(k))
-      .rotateZ(Math.PI / 2)
-      .scale(1, D.roofRise / (W / 2), 1);
-    if (c.cabFront) curveRoofEnd(stripe, bodyL / 2, -1, W / 2, D.roofRise);
-    if (c.cabRear) curveRoofEnd(stripe, -bodyL / 2, 1, W / 2, D.roofRise);
-    const sm = mesh(stripe, mat(S423_STRIPES.colorDark, { roughness: 0.6 }), mid, D.eaves, 0);
-    sm.castShadow = false;
-    g.add(sm);
-  }
+  const stripe = mesh(archedRoof(bodyL, W / 2, D.roofRise, { ...ends, segments: 32, stripe: { u: S423_ROOF_STRIPE_U, out: 0.006 } }), mat(S423_STRIPES.colorDark, { roughness: 0.6 }), mid, D.eaves, 0);
+  stripe.castShadow = false;
+  g.add(stripe);
   // Roof equipment: an air-conditioning unit
   g.add(box(Math.min(3, bodyL * 0.25), 0.32, 1.7, mat(S423_STRIPES.colorDark, { roughness: 0.6 }), mid, D.eaves + D.roofRise + 0.12, 0));
   // Equipment under the floor, between the bogies

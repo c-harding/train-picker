@@ -5,7 +5,7 @@ import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
-import { cornerArcs, curveRoofEnd, lampMaterial, lampOn, roundedRect } from '../kit/parts';
+import { archedRoof, cornerArcs, curveRoofEnd, lampMaterial, lampOn, roundedRect } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { bogieInset, EMU_SPECS, rankedUnits, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, windowLayout } from '../kit/units';
 import { blindLettering, blindMaterial, metroBogies, metroDrawbars, underfloorBoxes } from '../kit/metro';
@@ -170,14 +170,7 @@ function aBody(k: ACar): void {
   const sideMid = (sa + sb) / 2;
   g.add(box(sb - sa, D.eaves - bb, W, m.blue, sideMid, (bb + D.eaves) / 2, 0));
   g.add(box(sb - sa + 0.01, y(UBA.band[1]) - y(UBA.band[0]), W + 0.012, m.cream, sideMid, (y(UBA.band[0]) + y(UBA.band[1])) / 2, 0));
-  const roof = new THREE.CylinderGeometry(W / 2, W / 2, bodyL, 48, 1, false, 0, Math.PI)
-    .rotateZ(Math.PI / 2)
-    .scale(1, D.roofRise / (W / 2), 1);
-  const rp = roof.attributes.position;
-  for (let i = 0; i < rp.count; i++) if (rp.getY(i) > 1e-6) rp.setY(i, D.roofRise * aRoof(rp.getZ(i) / (W / 2)));
-  roof.computeVertexNormals();
-  if (c.cabFront) curveRoofEnd(roof, bodyL / 2, -1, W / 2, noseRound(), false, aPlan);
-  if (c.cabRear) curveRoofEnd(roof, -bodyL / 2, 1, W / 2, noseRound(), false, aPlan);
+  const roof = archedRoof(bodyL, W / 2, D.roofRise, { section: aRoof, front: c.cabFront, rear: c.cabRear, setback: noseRound(), round: aPlan });
   g.add(mesh(roof, m.blue, (ra + rb) / 2, D.eaves, 0));
 }
 

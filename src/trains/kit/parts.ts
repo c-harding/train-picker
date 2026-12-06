@@ -77,6 +77,35 @@ export const cornerArcs = (k: number) => (u: number) => {
   const a = Math.abs(u) - (1 - k);
   return a <= 0 ? 0 : 1 - Math.sqrt(Math.max(0, 1 - (a / k) ** 2));
 };
+/**
+ * A roof arching across the car, along x: a half-cylinder len long, halfW across, flattened to rise
+ * (or shaped to section: height as a fraction of rise at u across). As a stripe along its crown
+ * instead: just the shell, out to ±u across, `out` clear of the roof all round. Its ends at a cab
+ * (front: +x, rear: −x) follow the nose's rounded top, `setback` far back in the middle (see curveRoofEnd).
+ */
+export function archedRoof(
+  len: number,
+  halfW: number,
+  rise: number,
+  o: { segments?: number; section?: (u: number) => number; stripe?: { u: number; out: number }; front?: boolean; rear?: boolean; setback?: number; round?: (u: number) => number } = {},
+): THREE.BufferGeometry {
+  const { segments = 48, section, stripe, front = false, rear = false, setback = rise, round } = o;
+  const out = stripe?.out ?? 0;
+  const r = halfW + out;
+  const th0 = stripe ? Math.acos(stripe.u) : 0;
+  const geo = new THREE.CylinderGeometry(r, r, len, segments, 1, !!stripe, th0, Math.PI - 2 * th0)
+    .rotateZ(Math.PI / 2)
+    .scale(1, (rise + out) / r, 1);
+  if (section) {
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) if (pos.getY(i) > 1e-6) pos.setY(i, rise * section(pos.getZ(i) / halfW));
+    geo.computeVertexNormals();
+  }
+  if (front) curveRoofEnd(geo, len / 2, -1, halfW, setback, false, round);
+  if (rear) curveRoofEnd(geo, -len / 2, 1, halfW, setback, false, round);
+  return geo;
+}
+
 /** Shift the vertices at one end of a roof arch (local x = endX) back by the same rounding, so its end follows the nose. */
 export function curveRoofEnd(geo: THREE.BufferGeometry, endX: number, back: number, halfW: number, rise: number, fromCorners = false, round: (u: number) => number = archRound): void {
   // fromCorners: the end stays put at the corners and is shifted in the middle instead

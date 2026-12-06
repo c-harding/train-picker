@@ -5,7 +5,7 @@ import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BRB, DARK_GREY } from '../liveries';
-import { curveRoofEnd, doorSpans, fillWindows, roundedRect, SKIRT } from '../kit/parts';
+import { archedRoof, doorSpans, fillWindows, roundedRect, SKIRT } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { bogieInset, EMU_SPECS, UNIT_WHEEL_R, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon } from '../kit/units';
 import { buildNose, type NoseCtx, noseEmblem, type NoseType, plainSkirt, roundLamps, skirtStrip } from '../kit/nose';
@@ -68,7 +68,6 @@ function lintLayout(c: CarEnds): { doors: number[]; insetFront: number; insetRea
  * an arched blue roof with a diesel equipment box on it, and red doors.
  */
 function makeLintCar(c: UnitCar, index: number): Car {
-  const c0 = c;
   const D = consist.dim;
   const L = LINT_LIVERY;
   const g = new THREE.Group();
@@ -91,26 +90,13 @@ function makeLintCar(c: UnitCar, index: number): Car {
   g.add(box(sb - sa, D.eaves - bb, W, white, sideMid, (bb + D.eaves) / 2, 0));
   const stripeMat = mat(BRB.blue, { roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   g.add(box(sb - sa + 0.01, D.eaves - bb - L.topStripe, W + 0.012, stripeMat, sideMid, (bb + L.topStripe + D.eaves) / 2, 0));
-  const roof = new THREE.CylinderGeometry(W / 2, W / 2, bodyL, 48, 1, false, 0, Math.PI)
-    .rotateZ(Math.PI / 2)
-    .scale(1, D.roofRise / (W / 2), 1);
-  if (c.cabFront) curveRoofEnd(roof, bodyL / 2, -1, W / 2, D.roofRise);
-  if (c.cabRear) curveRoofEnd(roof, -bodyL / 2, 1, W / 2, D.roofRise);
-  g.add(mesh(roof, blue, mid, D.eaves, 0));
+  const ends = { front: c.cabFront, rear: c.cabRear };
+  g.add(mesh(archedRoof(bodyL, W / 2, D.roofRise, ends), blue, mid, D.eaves, 0));
   // A grey stripe along the middle of the roof, as wide as the windscreen (and carried
   // over the nose to it): a narrower arc of the same roof, a touch above it
-  {
-    const c = LINT_FRONT.screenU;
-    const r0 = W / 2 + 0.006;
-    const stripe = new THREE.CylinderGeometry(r0, r0, bodyL, 32, 1, true, Math.acos(c), Math.acos(-c) - Math.acos(c))
-      .rotateZ(Math.PI / 2)
-      .scale(1, D.roofRise / (W / 2), 1);
-    if (c0.cabFront) curveRoofEnd(stripe, bodyL / 2, -1, W / 2, D.roofRise);
-    if (c0.cabRear) curveRoofEnd(stripe, -bodyL / 2, 1, W / 2, D.roofRise);
-    const sm = mesh(stripe, mat(LINT_ROOF_GREY, { roughness: 0.55 }), mid, D.eaves, 0);
-    sm.castShadow = false;
-    g.add(sm);
-  }
+  const stripe = mesh(archedRoof(bodyL, W / 2, D.roofRise, { ...ends, segments: 32, stripe: { u: LINT_FRONT.screenU, out: 0.006 } }), mat(LINT_ROOF_GREY, { roughness: 0.55 }), mid, D.eaves, 0);
+  stripe.castShadow = false;
+  g.add(stripe);
   // Diesel equipment in a box on the roof, mid-car, its top level with the roof's crown:
   // it shows only where the arched roof falls away to the sides
   const boxH = D.roofRise;

@@ -5,7 +5,7 @@ import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CoachCar, CoachLivery, CoachType } from '../types';
 import { consist } from '../consist';
-import { addSnowplough, archRound, BODY_BOTTOM, BUFFER_REACH, CARRIAGE_HOOK_REACH, COUPLING_Y, curveRoofEnd, lampMaterial, REAR_BUFFER_REACH, roundedRect, SKIRT, TRAIN_WIDTH } from '../kit/parts';
+import { addSnowplough, archedRoof, archRound, BODY_BOTTOM, BUFFER_REACH, CARRIAGE_HOOK_REACH, COUPLING_Y, curveRoofEnd, lampMaterial, REAR_BUFFER_REACH, roundedRect, SKIRT, TRAIN_WIDTH } from '../kit/parts';
 import { addSideLetters } from '../kit/lettering';
 import { addRoundBuffers, type SideBuffer } from '../kit/buffers';
 import { addWheels } from '../kit/wheels';
@@ -212,18 +212,10 @@ function carriageBody({ g, livery, L, sidesFrom, m }: CarriageBuild): THREE.Mesh
   g.add(box(L + 0.021, livery.line.h, BODY_W + 0.021, m.line, 0, livery.line.y, 0));
 
   // A flattened half-cylinder exactly as wide and long as the body
-  const roofGeo = new THREE.CylinderGeometry(BODY_W / 2, BODY_W / 2, L, 24, 1, false, 0, Math.PI)
-    .rotateZ(Math.PI / 2)
-    .scale(1, ROOF_RISE / (BODY_W / 2), 1);
-  const roof = mesh(roofGeo, mat(livery.roof, { roughness: 0.6 }), 0, CARRIAGE_EAVES, 0);
+  const roof = mesh(archedRoof(L, BODY_W / 2, ROOF_RISE, { segments: 24 }), mat(livery.roof, { roughness: 0.6 }), 0, CARRIAGE_EAVES, 0);
   g.add(roof);
   if (!bands) return [roof];
-  const u = (BODY_W / 2 - 0.28) / (BODY_W / 2);
-  const th0 = Math.acos(u);
-  const r = BODY_W / 2 + 0.004;
-  const geo = new THREE.CylinderGeometry(r, r, L, 24, 1, true, th0, Math.PI - 2 * th0)
-    .rotateZ(Math.PI / 2)
-    .scale(1, (ROOF_RISE + 0.004) / r, 1);
+  const geo = archedRoof(L, BODY_W / 2, ROOF_RISE, { segments: 24, stripe: { u: (BODY_W / 2 - 0.28) / (BODY_W / 2), out: 0.004 } });
   const roofStripe = mesh(geo, new THREE.MeshStandardMaterial({ color: bands.roofStripe, roughness: 0.7, side: THREE.DoubleSide }), 0, CARRIAGE_EAVES, 0);
   roofStripe.castShadow = false;
   g.add(roofStripe);

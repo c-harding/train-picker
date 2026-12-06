@@ -6,7 +6,7 @@ import { stock } from '../../stock';
 import type { Car, DoorCar, Panto, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BRB } from '../liveries';
-import { curveRoofEnd, doorSpans, fillWindows, roundedRect, SKIRT } from '../kit/parts';
+import { archedRoof, doorSpans, fillWindows, roundedRect, SKIRT } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { addUnitPantograph, FOLDED_PANTO_REACH } from '../kit/pantograph';
 import { EMU_SPECS, endWheelbase, flirtUnits, UNIT_WHEEL_R, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon } from '../kit/units';
@@ -113,11 +113,7 @@ function makeFlirtCar(c: UnitCar, index: number): Car {
   for (const [a, b] of curved) {
     const [a1, b1] = [a === xa ? sa : a, b === xb ? sb : b];
     g.add(box(b1 - a1, D.eaves - bb, W, grey, (a1 + b1) / 2, (bb + D.eaves) / 2, 0));
-    const roof = new THREE.CylinderGeometry(W / 2, W / 2, b - a, 48, 1, false, 0, Math.PI)
-      .rotateZ(Math.PI / 2)
-      .scale(1, D.roofRise / (W / 2), 1);
-    if (c.cabFront && b === xb) curveRoofEnd(roof, (b - a) / 2, -1, W / 2, D.roofRise);
-    if (c.cabRear && a === xa) curveRoofEnd(roof, -(b - a) / 2, 1, W / 2, D.roofRise);
+    const roof = archedRoof(b - a, W / 2, D.roofRise, { front: c.cabFront && b === xb, rear: c.cabRear && a === xa });
     g.add(mesh(roof, blue, (a + b) / 2, D.eaves, 0));
   }
   for (const [a, b] of flat) {

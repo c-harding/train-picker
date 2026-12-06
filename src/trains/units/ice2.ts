@@ -6,7 +6,7 @@ import { stock } from '../../stock';
 import type { Car, CarEnds, CarSpec, Drawbar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, ICE_LETTERS } from '../liveries';
-import { cornerArcs, curveRoofEnd, dualLampMaterial, fillWindows, iceSkirtSection, roundedRect } from '../kit/parts';
+import { archedRoof, cornerArcs, dualLampMaterial, fillWindows, iceSkirtSection, roundedRect } from '../kit/parts';
 import { addSideLetters } from '../kit/lettering';
 import { addUnitPantograph } from '../kit/pantograph';
 import { bogieInset, EMU_SPECS, endWheelbase, UNIT_WHEEL_R, unitBody, unitRunningGear } from '../kit/units';
@@ -191,9 +191,6 @@ function addIceBody(k: IceCarCtx, xa: number, xb: number): void {
   g.add(box(sideL, E.eaves - bb, W, white, sideMid, (bb + E.eaves) / 2, 0));
   const [s0, s1] = [railY(ICE.stripe[0]), railY(ICE.stripe[1])];
   g.add(box(sideL + 0.01, s1 - s0, W + 0.012, mat(ICE.red, { roughness: 0.45 }), sideMid, (s0 + s1) / 2, 0));
-  const roof = new THREE.CylinderGeometry(W / 2, W / 2, bodyL, 48, 1, false, 0, Math.PI)
-    .rotateZ(Math.PI / 2)
-    .scale(1, E.rise / (W / 2), 1);
   // The ends where cars meet: the body's section over the roof's arch.
   const sh = new THREE.Shape();
   sh.moveTo(-W / 2, bb);
@@ -207,9 +204,7 @@ function addIceBody(k: IceCarCtx, xa: number, xb: number): void {
     if (cab) continue;
     g.add(mesh(new THREE.ShapeGeometry(sh).rotateY(Math.PI / 2), endM, x, 0, 0));
   }
-  if (c.cabFront) curveRoofEnd(roof, bodyL / 2, -1, W / 2, noseRound(), false, iceRound);
-  if (c.cabRear) curveRoofEnd(roof, -bodyL / 2, 1, W / 2, noseRound(), false, iceRound);
-  g.add(mesh(roof, white, (xa + xb) / 2, E.eaves, 0));
+  g.add(mesh(archedRoof(bodyL, W / 2, E.rise, { front: c.cabFront, rear: c.cabRear, setback: noseRound(), round: iceRound }), white, (xa + xb) / 2, E.eaves, 0));
 }
 
 /**

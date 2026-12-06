@@ -5,7 +5,7 @@ import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CoachCar, CoachType } from '../types';
 import { consist } from '../consist';
-import { addSnowplough, fillWindows, lampMaterial, lampOn, roundedRect } from '../kit/parts';
+import { addSnowplough, archedRoof, fillWindows, lampMaterial, lampOn, roundedRect } from '../kit/parts';
 import { addEmblemAt, addSideLetters } from '../kit/lettering';
 import { addWheels } from '../kit/wheels';
 
@@ -154,7 +154,7 @@ function rhbBody({ g, L, cab, bb, eaves, knee, rake, x0, red, dark }: RhbBuild, 
     const prof = new THREE.Shape([new THREE.Vector2(-L / 2, bb), new THREE.Vector2(x0 + 0.001, bb), new THREE.Vector2(x0 + 0.001, eaves), new THREE.Vector2(x0, eaves), new THREE.Vector2(-L / 2, knee)]);
     g.add(mesh(new THREE.ExtrudeGeometry(prof, { depth: W, bevelEnabled: false }).translate(0, 0, -W / 2), red));
   }
-  g.add(mesh(new THREE.CylinderGeometry(W / 2, W / 2, L / 2 - x0, 40, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).scale(1, RHB.roofRise / (W / 2), 1), mat(RHB.roof, { roughness: 0.4, metalness: 0.3 }), (x0 + L / 2) / 2, eaves, 0));
+  g.add(mesh(archedRoof(L / 2 - x0, W / 2, RHB.roofRise, { segments: 40 }), mat(RHB.roof, { roughness: 0.4, metalness: 0.3 }), (x0 + L / 2) / 2, eaves, 0));
   // No skirt: under the body only a small equipment box in the middle
   g.add(box(1.8, 0.3, 1.4, dark, 0, bb - 0.15, 0));
   const bandMat = mat(RHB.band, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });

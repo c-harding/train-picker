@@ -3,7 +3,7 @@ import { box, cylX, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import type { Car, LocoType } from '../types';
 import { consist } from '../consist';
-import { addHangingCoupling, addSnowplough, COUPLING_Y, curveRoofEnd, ELECTRIC_BUFFER_SHORTEN, HOOK_REACH, lampMaterial, SKIRT } from '../kit/parts';
+import { addHangingCoupling, addSnowplough, archedRoof, COUPLING_Y, ELECTRIC_BUFFER_SHORTEN, HOOK_REACH, lampMaterial, SKIRT } from '../kit/parts';
 import { addLocoEmblem } from '../kit/lettering';
 import { addRoundBuffers, ROUND_HEAD, type SideBuffer } from '../kit/buffers';
 import { addWheels, WHEEL_RADIUS } from '../kit/wheels';
@@ -74,14 +74,9 @@ function makeTaurus(cabWindowLen = RJ_CAB_WINDOW_LEN): Car {
   for (const n of noses) n.patch(0, 1, -1, 1, 0, red);
 
   // Roof: shallow arches, with hatches along the middle
-  const roofArch = (len: number, material: THREE.Material, x: number, noseEnd = 0) => {
-    const geo = new THREE.CylinderGeometry(W / 2, W / 2, len, 24, 1, false, 0, Math.PI)
-      .rotateZ(Math.PI / 2)
-      .scale(1, T.roofRise / (W / 2), 1);
-    // The end meeting the nose follows its rounded top edge
-    if (noseEnd) curveRoofEnd(geo, (noseEnd * len) / 2, -noseEnd, W / 2, T.roofRise);
-    g.add(mesh(geo, material, x, T.roofEdge, 0));
-  };
+  // (the end meeting a nose follows its rounded top edge)
+  const roofArch = (len: number, material: THREE.Material, x: number, noseEnd = 0) =>
+    g.add(mesh(archedRoof(len, W / 2, T.roofRise, { segments: 24, front: noseEnd > 0, rear: noseEnd < 0 }), material, x, T.roofEdge, 0));
   const midLen = 2 * (noseTop - T.cabRoofLen);
   // On the Railjet the roof is dark red like the sides, with a grey stripe down the
   // middle as wide as the windscreen's black band; on the Taurus it's grey all over
@@ -91,13 +86,7 @@ function makeTaurus(cabWindowLen = RJ_CAB_WINDOW_LEN): Car {
   /** Half-width (as a fraction across) of the windscreen's black band. */
   const uBandRoof = (W / 2 - 0.28) / (W / 2);
   if (bands) {
-    const th0 = Math.acos(uBandRoof);
-    const len = 2 * noseTop;
-    const r = W / 2 + 0.004;
-    const stripe = new THREE.CylinderGeometry(r, r, len, 24, 1, true, th0, Math.PI - 2 * th0)
-      .rotateZ(Math.PI / 2)
-      .scale(1, (T.roofRise + 0.004) / r, 1);
-    for (const end of [1, -1]) curveRoofEnd(stripe, (end * len) / 2, -end, W / 2, T.roofRise);
+    const stripe = archedRoof(2 * noseTop, W / 2, T.roofRise, { segments: 24, stripe: { u: uBandRoof, out: 0.004 }, front: true, rear: true });
     const sm = mesh(stripe, new THREE.MeshStandardMaterial({ color: bands.roofStripe, roughness: 0.7, side: THREE.DoubleSide }), 0, T.roofEdge, 0);
     sm.castShadow = false;
     g.add(sm);
