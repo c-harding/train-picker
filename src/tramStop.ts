@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bias, mat, mesh } from './util';
+import { bias, bisect, mat, mesh } from './util';
 import { FLANGEWAY, RAIL_H, RAIL_TOP, RAIL_W, RAIL_Y } from './railway';
 import { consist } from './trains/consist';
 import { grassTrack, GROUND_Y, RAMP_LEN } from './layout';
@@ -94,12 +94,7 @@ export function addTramStop(parent: THREE.Object3D, f: StopFrame): void {
     const t = P(e + s * 0.01, 0, 0).sub(P(e - s * 0.01, 0, 0)).setY(0).normalize();
     return (d, o, y) => {
       const p0 = P(e, o, 0);
-      let [lo, hi] = [e, e + s * (d + 2)];
-      for (let i = 0; i < 30; i++) {
-        const mid = (lo + hi) / 2;
-        if (P(mid, o, 0).sub(p0).dot(t) < d) lo = mid;
-        else hi = mid;
-      }
+      const [lo, hi] = bisect(e, e + s * (d + 2), (u) => P(u, o, 0).sub(p0).dot(t) < d);
       return P((lo + hi) / 2, o, y);
     };
   };

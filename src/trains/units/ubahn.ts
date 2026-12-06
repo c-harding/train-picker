@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { letterFont } from '../../wallLetters';
-import { bias, box, flatOn, mat, mesh, meshFrom } from '../../util';
+import { bias, bisect, box, flatOn, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
@@ -462,13 +462,7 @@ function c2CabDoor(k: C2Car, e: 1 | -1, seamMat: THREE.Material): void {
   const curve = ubahnNoseCurve(e * (c.len / 2), end, k.bb, D.eaves);
   /** The flank's top edge at x: the side profile, set back by the corners' rounding. */
   const flankTop = (x: number) => {
-    let lo = 0;
-    let hi = 1;
-    for (let i = 0; i < 30; i++) {
-      const m = (lo + hi) / 2;
-      if ((curve.getPoint(m).x - e * noseRound() - x) * e > 0) lo = m;
-      else hi = m;
-    }
+    const [lo, hi] = bisect(0, 1, (t) => (curve.getPoint(t).x - e * noseRound() - x) * e > 0);
     return curve.getPoint((lo + hi) / 2).y;
   };
   // (the flank's curve starts the corners' rounding behind the nose's end)

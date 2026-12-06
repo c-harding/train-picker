@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { letterFont, letterGeometry } from '../../wallLetters';
-import { bias, box, mat, mesh } from '../../util';
+import { bias, bisect, box, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CoachCar, CoachLivery, CoachType } from '../types';
@@ -106,13 +106,7 @@ function carriageUnderframe({ g, livery, L, sidesFrom, m }: CarriageBuild): void
 /** Where on the cab nose's side profile (t) it reaches height y. */
 function cabNoseT(xEnd: number, cabStart: number, y: number): number {
   const c = noseCurve(xEnd, cabStart, BODY_BOTTOM, CARRIAGE_EAVES);
-  let lo = 0;
-  let hi = 1;
-  for (let k = 0; k < 30; k++) {
-    const mid = (lo + hi) / 2;
-    if (c.getPoint(mid).y < y) lo = mid;
-    else hi = mid;
-  }
+  const [lo, hi] = bisect(0, 1, (t) => c.getPoint(t).y < y);
   return (lo + hi) / 2;
 }
 

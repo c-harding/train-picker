@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mod } from './util';
+import { bisect, mod } from './util';
 import { consist } from './trains/consist';
 import { TRAIN_WIDTH } from './trains/kit/parts';
 import { state, type Station } from './state';
@@ -64,15 +64,9 @@ export function stationView(st: Station): { pos: THREE.Vector3; target: THREE.Ve
         return inSafeArea(p, MARGIN);
       });
     };
-    let lo = 4.1;
     let hi = 8.2;
     while (!fits(hi) && hi < 1025) hi *= 2;
-    for (let i = 0; i < 25; i++) {
-      const mid = (lo + hi) / 2;
-      if (fits(mid)) hi = mid;
-      else lo = mid;
-    }
-    return hi;
+    return bisect(4.1, hi, (d) => !fits(d), 25)[1];
   };
 
   // The camera sits on the line across the track at the station's middle, so whether the name on

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { box, mat, mesh } from './util';
+import { bisect, box, mat, mesh } from './util';
 import { FLANGEWAY, RAIL_H, RAIL_W, RAIL_Y } from './railway';
 import { consist } from './trains/consist';
 import { state } from './state';
@@ -90,10 +90,8 @@ function leastThrow(path: V[], outline: V[], open: V, stock: JunctionRail, spare
       return o >= FLANGEWAY - 1e-4 || o <= -RAIL_W + 1e-4;
     });
   };
-  let [lo, hi] = [0, most];
-  if (!clear(hi)) return most;
-  for (let i = 0; i < 30; i++) [lo, hi] = clear((lo + hi) / 2) ? [lo, (lo + hi) / 2] : [(lo + hi) / 2, hi];
-  return Math.min(most, hi + spare);
+  if (!clear(most)) return most;
+  return Math.min(most, bisect(0, most, (yaw) => !clear(yaw))[1] + spare);
 }
 
 /**

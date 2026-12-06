@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { letterFont } from '../../wallLetters';
-import { bias, box, flatOn, mat, mesh } from '../../util';
+import { bias, bisect, box, flatOn, mat, mesh } from '../../util';
 import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
@@ -212,14 +212,10 @@ function lintLine(c: NoseCtx) {
   const lineY = (x: number) => winY0 + ((lineLowY - winY0) * (x - winBackX)) / (lineLowX - winBackX);
   /** Where the dividing line crosses the nose surface at u. */
   const tLine = (u: number) => {
-    let lo = 0;
-    let hi = 1;
-    for (let k = 0; k < 30; k++) {
-      const m = (lo + hi) / 2;
-      const p = surf(m, u);
-      if (p.y < lineY(p.x)) lo = m;
-      else hi = m;
-    }
+    const [lo, hi] = bisect(0, 1, (t) => {
+      const p = surf(t, u);
+      return p.y < lineY(p.x);
+    });
     return (lo + hi) / 2;
   };
   /** The white panel's middle at u, between the line and the windscreen. */
@@ -229,35 +225,31 @@ function lintLine(c: NoseCtx) {
 function lintFront(c: NoseCtx): void {
   const { bb, dir, glass, curve, surf, tAtY, patch, edgeX } = c;
   const { winY1, tLine } = lintLine(c);
-    // Blue above the dividing line, with the windscreen; below it white at the outer corners
-    // and black in the middle, under the windscreen
-    const F = LINT_FRONT;
-    // Its top edge: a plane through the cab side windows' front top corners, square to
-    // the nose's slope there (seen from the side, a line at right angles to the front)
-    const t0 = tAtY(1, winY1);
-    const tan = curve.getTangent(t0);
-    const P0 = new THREE.Vector2(edgeX(winY1) - dir * 0.12, winY1);
-    const screenTop = (u: number) => {
-      let lo = 0;
-      let hi = 1;
-      for (let k = 0; k < 30; k++) {
-        const m = (lo + hi) / 2;
-        const p = surf(m, u);
-        if ((p.x - P0.x) * tan.x + (p.y - P0.y) * tan.y < 0) lo = m;
-        else hi = m;
-      }
-      return (lo + hi) / 2;
-    };
-    patch((u) => tAtY(u, bb + LINT_FRONT.screenBottom), screenTop, -F.screenU, F.screenU, 0.012, glass);
-    patch(screenTop, () => 1, -F.screenU, F.screenU, 0.008, mat(LINT_ROOF_GREY, { roughness: 0.55 })); // the roof's grey stripe, down to the windscreen
-    const below = tLine;
-    const whiteMat = mat(LINT_LIVERY.white, { roughness: 0.5 });
-    patch(() => 0, below, -1, -F.blackU, 0.006, whiteMat);
-    patch(() => 0, below, F.blackU, 1, 0.006, whiteMat);
-    patch(() => 0, below, -F.blackU, F.blackU, 0.006, mat(0x141517, { roughness: 0.6 }));
-    // Above the line, up to the windscreen: white in the centre (the lights and logo
-    // go on it), blue at the edges
-    patch(below, (u) => tAtY(u, bb + LINT_FRONT.screenBottom), -F.whiteU, F.whiteU, 0.006, whiteMat);
+  // Blue above the dividing line, with the windscreen; below it white at the outer corners
+  // and black in the middle, under the windscreen
+  const F = LINT_FRONT;
+  // Its top edge: a plane through the cab side windows' front top corners, square to
+  // the nose's slope there (seen from the side, a line at right angles to the front)
+  const t0 = tAtY(1, winY1);
+  const tan = curve.getTangent(t0);
+  const P0 = new THREE.Vector2(edgeX(winY1) - dir * 0.12, winY1);
+  const screenTop = (u: number) => {
+    const [lo, hi] = bisect(0, 1, (t) => {
+      const p = surf(t, u);
+      return (p.x - P0.x) * tan.x + (p.y - P0.y) * tan.y < 0;
+    });
+    return (lo + hi) / 2;
+  };
+  patch((u) => tAtY(u, bb + LINT_FRONT.screenBottom), screenTop, -F.screenU, F.screenU, 0.012, glass);
+  patch(screenTop, () => 1, -F.screenU, F.screenU, 0.008, mat(LINT_ROOF_GREY, { roughness: 0.55 })); // the roof's grey stripe, down to the windscreen
+  const below = tLine;
+  const whiteMat = mat(LINT_LIVERY.white, { roughness: 0.5 });
+  patch(() => 0, below, -1, -F.blackU, 0.006, whiteMat);
+  patch(() => 0, below, F.blackU, 1, 0.006, whiteMat);
+  patch(() => 0, below, -F.blackU, F.blackU, 0.006, mat(0x141517, { roughness: 0.6 }));
+  // Above the line, up to the windscreen: white in the centre (the lights and logo
+  // go on it), blue at the edges
+  patch(below, (u) => tAtY(u, bb + LINT_FRONT.screenBottom), -F.whiteU, F.whiteU, 0.006, whiteMat);
 }
 function lintSideWindows(c: NoseCtx): void {
   const { g, W, dir, edgeX } = c;

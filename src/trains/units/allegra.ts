@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bias, flatOn, mat, mesh } from '../../util';
+import { bias, bisect, flatOn, mat, mesh } from '../../util';
 import { addEmblemAt, EMBLEM_H } from '../kit/lettering';
 import { RAIL_TOP } from '../../railway';
 import type { CarSpec, UnitType } from '../types';
@@ -87,42 +87,37 @@ function allegraProfile(f: NoseFrame): THREE.Curve<THREE.Vector2> {
  */
 function allegraWindscreenFrame(c: NoseCtx) {
   const { W, D, surf, tAtY } = c;
-    const L = consist.desiro!;
-    const yB = RAIL_TOP + L.win[0] - 0.05;
-    const yT = RAIL_TOP + L.win[1] + 0.05;
-    const yg = RAIL_TOP + ALLEGRA_GREY_FROM;
-    const zA = 0.25 * W;
-    const zg = (W / 2) * Math.sqrt(Math.max(0, 1 - ((yg - D.eaves) / D.roofRise) ** 2));
-    const f = (y: number) => zA + ((zg - zA) * (y - yB)) / (yg - yB);
-    const uAt = (y: number) => Math.min(0.999, f(y) / (W / 2));
-    const onN = (u: number, y: number) => surf(tAtY(u, y), u);
-    const X0 = (y: number) => onN(uAt(y), y).x;
-    // Above the grey line the edge has left the nose, so X carries on as a parabola
-    // fitted through three points just below it
-    const [q1, q2, q3] = [yg - 0.25, yg - 0.15, yg - 0.05].map((yy) => X0(yy));
-    const s2 = (q3 - 2 * q2 + q1) / 0.01;
-    const s1 = (q3 - q1) / 0.2 + s2 * 0.1; // the slope at yg − 0.05
-    const X = (y: number) => (y <= yg - 0.05 ? X0(y) : q3 + s1 * (y - yg + 0.05) + 0.5 * s2 * (y - yg + 0.05) ** 2);
-    // G: halfway down from the border's bottom to the light line's top; the flat face reaches
-    // down to G-G', where the lip slopes down from it at 45° to meet the nose
-    const yG = (yB + RAIL_TOP + L.orangeTop) / 2;
-    /** Where the lip meets the nose at u: t there (as far below G-G' as the nose is ahead of the flat face; beyond the face, level with G-G'). */
-    const lipT = (u: number) => {
-      const tG = tAtY(u, yG);
-      if (Math.abs(u) >= uAt(yG)) return tG;
-      const ahead = (t: number) => {
-        const p = surf(t, u);
-        return c.dir * (p.x - X(yG)) - (yG - p.y);
-      };
-      let [lo, hi] = [0, tG];
-      for (let k = 0; k < 40; k++) {
-        const mid = (lo + hi) / 2;
-        if (ahead(mid) < 0) lo = mid;
-        else hi = mid;
-      }
-      return (lo + hi) / 2;
+  const L = consist.desiro!;
+  const yB = RAIL_TOP + L.win[0] - 0.05;
+  const yT = RAIL_TOP + L.win[1] + 0.05;
+  const yg = RAIL_TOP + ALLEGRA_GREY_FROM;
+  const zA = 0.25 * W;
+  const zg = (W / 2) * Math.sqrt(Math.max(0, 1 - ((yg - D.eaves) / D.roofRise) ** 2));
+  const f = (y: number) => zA + ((zg - zA) * (y - yB)) / (yg - yB);
+  const uAt = (y: number) => Math.min(0.999, f(y) / (W / 2));
+  const onN = (u: number, y: number) => surf(tAtY(u, y), u);
+  const X0 = (y: number) => onN(uAt(y), y).x;
+  // Above the grey line the edge has left the nose, so X carries on as a parabola
+  // fitted through three points just below it
+  const [q1, q2, q3] = [yg - 0.25, yg - 0.15, yg - 0.05].map((yy) => X0(yy));
+  const s2 = (q3 - 2 * q2 + q1) / 0.01;
+  const s1 = (q3 - q1) / 0.2 + s2 * 0.1; // the slope at yg − 0.05
+  const X = (y: number) => (y <= yg - 0.05 ? X0(y) : q3 + s1 * (y - yg + 0.05) + 0.5 * s2 * (y - yg + 0.05) ** 2);
+  // G: halfway down from the border's bottom to the light line's top; the flat face reaches
+  // down to G-G', where the lip slopes down from it at 45° to meet the nose
+  const yG = (yB + RAIL_TOP + L.orangeTop) / 2;
+  /** Where the lip meets the nose at u: t there (as far below G-G' as the nose is ahead of the flat face; beyond the face, level with G-G'). */
+  const lipT = (u: number) => {
+    const tG = tAtY(u, yG);
+    if (Math.abs(u) >= uAt(yG)) return tG;
+    const ahead = (t: number) => {
+      const p = surf(t, u);
+      return c.dir * (p.x - X(yG)) - (yG - p.y);
     };
-    return { yB, yT, yg, yG, f, uAt, onN, X, lipT };
+    const [lo, hi] = bisect(0, tG, (t) => ahead(t) < 0, 40);
+    return (lo + hi) / 2;
+  };
+  return { yB, yT, yg, yG, f, uAt, onN, X, lipT };
 }
 type AllegraFrame = ReturnType<typeof allegraWindscreenFrame>;
 /** Each nose's windscreen frame, for the hooks after setIn. */
@@ -440,12 +435,7 @@ function allegraLamps(c: NoseCtx): void {
   const ahead = new THREE.Vector3(dir, 0, 0);
   /** How far forward the nose is (dir x) at height y, |z| across. */
   const surfaceX = (y: number, z: number) => {
-    let [lo, hi] = [0, 1];
-    for (let k = 0; k < 40; k++) {
-      const mid = (lo + hi) / 2;
-      if (Math.abs(AWf.onN(mid, y).z) < z) lo = mid;
-      else hi = mid;
-    }
+    const [lo, hi] = bisect(0, 1, (u) => Math.abs(AWf.onN(u, y).z) < z, 40);
     return dir * AWf.onN((lo + hi) / 2, y).x;
   };
   const K = 32;

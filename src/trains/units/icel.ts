@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { letterFont, letterGeometry } from '../../wallLetters';
 import type { Font } from 'opentype.js';
-import { bias, box, flatOn, mat, mesh, meshFrom, shared } from '../../util';
+import { bias, bisect, box, flatOn, mat, mesh, meshFrom, shared } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarSpec, DoorCar, Drawbar, UnitCar, UnitType } from '../types';
@@ -749,13 +749,7 @@ function addFramedDoor(k: IclCarCtx, e0: number, e1: number, side: number): void
   // How far out the body is at x at height h: the side, or the roof's shoulder above it.
   const outAt = (x: number, h: number) => {
     if (h <= roofH(x, hw)) return hw;
-    let lo = 0;
-    let hi = hw;
-    for (let s = 0; s < 24; s++) {
-      const m = (lo + hi) / 2;
-      if (roofH(x, m) > h) lo = m;
-      else hi = m;
-    }
+    const [lo, hi] = bisect(0, hw, (w) => roofH(x, w) > h, 24);
     return (lo + hi) / 2;
   };
   const g0 = dT - 0.01;
@@ -1009,13 +1003,7 @@ function makeIceLLoco(c: UnitCar, index: number): Car {
     // On the roof's shoulder, leaning in with it.
     const across = (h: number) => {
       // How far out the roof's section is at height h above the rails.
-      let lo = 0;
-      let hi = 1;
-      for (let k = 0; k < 30; k++) {
-        const m = (lo + hi) / 2;
-        if (D.eaves + D.roofRise * iclRoofHigh(m) > y(h)) lo = m;
-        else hi = m;
-      }
+      const [lo, hi] = bisect(0, 1, (u) => D.eaves + D.roofRise * iclRoofHigh(u) > y(h));
       return ((lo + hi) / 2) * (W / 2);
     };
     const [zb, zt] = [across(3.08), across(3.43)];

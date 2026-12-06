@@ -16,6 +16,16 @@ export function mulberry32(seed: number): () => number {
 
 export const mod = (a: number, n: number) => ((a % n) + n) % n;
 
+/** Halves [lo, hi] `steps` times, keeping the half where `below` turns from true (towards lo) to false (towards hi); the final [lo, hi]. */
+export function bisect(lo: number, hi: number, below: (x: number) => boolean, steps = 30): [number, number] {
+  for (let i = 0; i < steps; i++) {
+    const mid = (lo + hi) / 2;
+    if (below(mid)) lo = mid;
+    else hi = mid;
+  }
+  return [lo, hi];
+}
+
 export function mat(color: number, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra });
 }

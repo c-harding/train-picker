@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Terrain } from './terrain';
-import { mat, mulberry32, TAU } from './util';
+import { bisect, mat, mulberry32, TAU } from './util';
 import { OUTER_PLATFORM_EDGE, HOME_PLATFORM_INNER, PLATFORM_INNER, PLATFORM_OUTER, TRACK_SPACING, TRACKS } from './layout';
 import { snowWhite } from './scene';
 import { overviewDistance } from './camera';
@@ -49,15 +49,8 @@ export function makeForest(R: number, terrain: Terrain): THREE.Group {
     // Expected trees out to edge e: full density over 0.49 of the disc, the linear falloff
     // from 0.7e to e worth another 0.24
     const count = (e: number) => TREE_DENSITY * Math.PI * e * e * 0.73;
-    let lo = 0;
-    let hi = reach;
     if (count(reach) <= TREE_MAX) return reach;
-    for (let i = 0; i < 40; i++) {
-      const m = (lo + hi) / 2;
-      if (count(m) > TREE_MAX) hi = m;
-      else lo = m;
-    }
-    return lo;
+    return bisect(0, reach, (e) => count(e) <= TREE_MAX, 40)[0];
   })();
   const maxR = capEdge;
   const thinFrom = reach === capEdge ? Infinity : 0.7 * maxR;

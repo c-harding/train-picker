@@ -14,6 +14,7 @@ import { consist } from './trains/consist';
 import { brakeRate } from './trains/brakes';
 import { canReverse, placeTrain, setTrainReversed, train, trainReversed } from './trains/train';
 import { pantographsSettled } from './trains/kit/pantograph';
+import { bisect } from './util';
 
 /**
  * Driving by hand. One lever, from full braking through coast (no power) to full power, set
@@ -133,12 +134,7 @@ lever.addEventListener('input', () => {
 function notchSpeeds(): number[] {
   const { pull, power, drag } = model();
   return [4, 3, 2, 1, 0].map((notch) => {
-    let [lo, hi] = [0, consist.type.topSpeed / 3.6];
-    for (let i = 0; i < 40; i++) {
-      const v = (lo + hi) / 2;
-      if ((notch / 4) * Math.min(pull, power / v) > ROLLING + drag * v * v) lo = v;
-      else hi = v;
-    }
+    const [lo] = bisect(0, consist.type.topSpeed / 3.6, (v) => (notch / 4) * Math.min(pull, power / v) > ROLLING + drag * v * v, 40);
     return Math.round(lo * 3.6);
   });
 }

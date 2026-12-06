@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
-import { bias, box, flatOn, mat, mesh, meshFrom } from '../../util';
+import { bias, bisect, box, flatOn, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car } from '../types';
@@ -310,14 +310,7 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
   /** (a cut nose) Where the cut plane crosses the nose at height h: |u| there (0 if it doesn't). */
   const cutEdgeU = (h: number) => {
     if ((surfCutRaw(tAtYRaw(0, h), 0).x - cutX) * dir <= 0) return 0;
-    let lo = 0;
-    let hi = 1;
-    for (let k = 0; k < 30; k++) {
-      const m = (lo + hi) / 2;
-      if ((surfCutRaw(tAtYRaw(m, h), m).x - cutX) * dir > 0) lo = m;
-      else hi = m;
-    }
-    return lo;
+    return bisect(0, 1, (u) => (surfCutRaw(tAtYRaw(u, h), u).x - cutX) * dir > 0)[0];
   };
   const surf = (t: number, u: number) => {
     if (!cutSpec || Number.isNaN(cutX)) return surfRaw(t, u);
@@ -327,13 +320,7 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
     return q;
   };
   const tAtYRaw = (u: number, y: number) => {
-    let lo = 0;
-    let hi = 1;
-    for (let k = 0; k < 30; k++) {
-      const m = (lo + hi) / 2;
-      if (surfRaw(m, u).y < y) lo = m;
-      else hi = m;
-    }
+    const [lo, hi] = bisect(0, 1, (t) => surfRaw(t, u).y < y);
     return (lo + hi) / 2;
   };
   const roof = nose.roof ?? ((u: number) => Math.sqrt(Math.max(0, 1 - u * u)));
@@ -356,13 +343,7 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
     return nrm;
   };
   const tAtY = (u: number, y: number) => {
-    let lo = 0;
-    let hi = 1;
-    for (let k = 0; k < 30; k++) {
-      const m = (lo + hi) / 2;
-      if (surf(m, u).y < y) lo = m;
-      else hi = m;
-    }
+    const [lo, hi] = bisect(0, 1, (t) => surf(t, u).y < y);
     return (lo + hi) / 2;
   };
   const cutY = cutSpec ? RAIL_TOP + cutSpec.y : NaN;

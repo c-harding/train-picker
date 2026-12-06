@@ -5,6 +5,7 @@ import { homeStation, BUILDING, stations } from './stations';
 import { train } from './trains/train';
 import { scenery, TREE_CELL, view, walking } from './cameraState';
 import { resetCamera } from './camera';
+import { bisect } from './util';
 
 // ---------------------------------------------------------------------------
 // The orbiting view (overview and close-ups): kept within reach of the layout and out of solid
@@ -198,16 +199,9 @@ renderer.domElement.addEventListener('wheel', (e) => {
   // (a wheel's lines or pages count as about 40 or 800 pixels)
   const pixels = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1);
   // As far as asked, else as far as the limits allow
-  let [lo, hi] = [1, Math.exp(pixels * 0.002)];
-  if (!zoomed(hi)) {
-    for (let i = 0; i < 20; i++) {
-      const mid = (lo + hi) / 2;
-      if (zoomed(mid)) lo = mid;
-      else hi = mid;
-    }
-    hi = lo;
-  }
-  const next = zoomed(hi);
+  let scale = Math.exp(pixels * 0.002);
+  if (!zoomed(scale)) scale = bisect(1, scale, (k) => zoomed(k) !== null, 20)[0];
+  const next = zoomed(scale);
   if (!next) return;
   p.copy(next.cam);
   t.copy(next.focus);

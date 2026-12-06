@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { letterFont, letterGeometry } from '../../wallLetters';
-import { bias, box, flatOn, indexedGeo, mat, mesh, meshFrom } from '../../util';
+import { bias, bisect, box, flatOn, indexedGeo, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarEnds, CarSpec, Drawbar, UnitCar, UnitType } from '../types';
@@ -418,66 +418,62 @@ function ice2FlankStripes(c: NoseCtx): void {
 }
 function ice2Front(c: NoseCtx): void {
   const { g, W, bb, xF, dir, pr, glass, cut, surf, tAtY, tAtYRaw, patch, gridMesh, frontOnly, flankTopAt } = c;
-    const yy = (h: number) => RAIL_TOP + h;
-    const tStripe = (u: number, top: boolean) => {
-      let lo = 0;
-      let hi = 1;
-      for (let k = 0; k < 30; k++) {
-        const m = (lo + hi) / 2;
-        const p = surf(m, u);
-        const [s0, s1] = iceStripe(c, p.x);
-        if (p.y < (top ? s1 : s0)) lo = m;
-        else hi = m;
-      }
-      return (lo + hi) / 2;
-    };
-    patch((u) => tStripe(u, false), (u) => tStripe(u, true), -1, 1, 0.008, mat(ICE.red, { roughness: 0.45 }));
-    const [w0, w1, wu] = ICE.screen;
-    patch((u) => tAtY(u, yy(w0)), (u) => tAtY(u, yy(w1)), -wu, wu, 0.012, glass);
-    // The driver's side window on each flank: an upright back edge, its top and front
-    // following the nose's slope forward to a point.
-    {
-      const backX = xF - dir * ICE.sideWin.back;
-      const bot = yy(ICE.sideWin.bottom);
-      // Forward along the flank's outline, 8 cm inside it, until that meets the bottom.
-      let frontX = backX;
-      for (let i = 1; i <= 800; i++) {
-        const x = backX + ((xF - dir * pr - backX) * i) / 800;
-        if (flankTopAt(x) - 0.08 <= bot + 0.002) break;
-        frontX = x;
-      }
-      for (const side of [-1, 1]) {
-        const pts: THREE.Vector2[] = [new THREE.Vector2(backX, bot)];
-        const N = 96;
-        for (let i = 0; i <= N; i++) {
-          const x = backX + ((frontX - backX) * i) / N;
-          pts.push(new THREE.Vector2(x, Math.min(yy(ICE.sideWin.top), flankTopAt(x) - 0.08)));
-        }
-        pts.push(new THREE.Vector2(frontX, bot));
-        const valid = pts.filter((q) => q.y > bot + 0.05);
-        if (valid.length < 2) continue;
-        const shape = [new THREE.Vector2(backX, bot), ...pts.slice(1, -1).filter((q) => q.y > bot), new THREE.Vector2(frontX, bot)];
-        const geo = new THREE.ShapeGeometry(new THREE.Shape(shape.map((q) => new THREE.Vector2(q.x, q.y))));
-        const ps = geo.attributes.position;
-        for (let k = 0; k < ps.count; k++) ps.setZ(k, side * (W / 2 + 0.014));
-        ps.needsUpdate = true;
-        geo.computeVertexNormals();
-        const m = mesh(geo, mat(ICE.glass, { roughness: 0.12, metalness: 0.4, side: THREE.DoubleSide, ...bias(4) }));
-        m.castShadow = false;
-        g.add(m);
-      }
+  const yy = (h: number) => RAIL_TOP + h;
+  const tStripe = (u: number, top: boolean) => {
+    const [lo, hi] = bisect(0, 1, (t) => {
+      const p = surf(t, u);
+      const [s0, s1] = iceStripe(c, p.x);
+      return p.y < (top ? s1 : s0);
+    });
+    return (lo + hi) / 2;
+  };
+  patch((u) => tStripe(u, false), (u) => tStripe(u, true), -1, 1, 0.008, mat(ICE.red, { roughness: 0.45 }));
+  const [w0, w1, wu] = ICE.screen;
+  patch((u) => tAtY(u, yy(w0)), (u) => tAtY(u, yy(w1)), -wu, wu, 0.012, glass);
+  // The driver's side window on each flank: an upright back edge, its top and front
+  // following the nose's slope forward to a point.
+  {
+    const backX = xF - dir * ICE.sideWin.back;
+    const bot = yy(ICE.sideWin.bottom);
+    // Forward along the flank's outline, 8 cm inside it, until that meets the bottom.
+    let frontX = backX;
+    for (let i = 1; i <= 800; i++) {
+      const x = backX + ((xF - dir * pr - backX) * i) / 800;
+      if (flankTopAt(x) - 0.08 <= bot + 0.002) break;
+      frontX = x;
     }
+    for (const side of [-1, 1]) {
+      const pts: THREE.Vector2[] = [new THREE.Vector2(backX, bot)];
+      const N = 96;
+      for (let i = 0; i <= N; i++) {
+        const x = backX + ((frontX - backX) * i) / N;
+        pts.push(new THREE.Vector2(x, Math.min(yy(ICE.sideWin.top), flankTopAt(x) - 0.08)));
+      }
+      pts.push(new THREE.Vector2(frontX, bot));
+      const valid = pts.filter((q) => q.y > bot + 0.05);
+      if (valid.length < 2) continue;
+      const shape = [new THREE.Vector2(backX, bot), ...pts.slice(1, -1).filter((q) => q.y > bot), new THREE.Vector2(frontX, bot)];
+      const geo = new THREE.ShapeGeometry(new THREE.Shape(shape.map((q) => new THREE.Vector2(q.x, q.y))));
+      const ps = geo.attributes.position;
+      for (let k = 0; k < ps.count; k++) ps.setZ(k, side * (W / 2 + 0.014));
+      ps.needsUpdate = true;
+      geo.computeVertexNormals();
+      const m = mesh(geo, mat(ICE.glass, { roughness: 0.12, metalness: 0.4, side: THREE.DoubleSide, ...bias(4) }));
+      m.castShadow = false;
+      g.add(m);
+    }
+  }
   if (cut) {
-      // The cut face: black, on the plane, out to where the uncut nose curves back behind it.
-      const uEdge = cut.edgeU; // the same edge the nose is trimmed to
-      const faceTop = gridMesh(16, 24, (a, b) => {
-        const h = bb + (cut.y - bb) * a;
-        const ue = uEdge(h);
-        const u = -ue + 2 * ue * b;
-        const pz = cut.raw(tAtYRaw(u, h), u).z;
-        return new THREE.Vector3(cut.x, h, pz); // flush on the plane, drawn over the white and paint lying on it
-      }, cut.face);
-      frontOnly(faceTop);
+    // The cut face: black, on the plane, out to where the uncut nose curves back behind it.
+    const uEdge = cut.edgeU; // the same edge the nose is trimmed to
+    const faceTop = gridMesh(16, 24, (a, b) => {
+      const h = bb + (cut.y - bb) * a;
+      const ue = uEdge(h);
+      const u = -ue + 2 * ue * b;
+      const pz = cut.raw(tAtYRaw(u, h), u).z;
+      return new THREE.Vector3(cut.x, h, pz); // flush on the plane, drawn over the white and paint lying on it
+    }, cut.face);
+    frontOnly(faceTop);
   }
 }
 function ice2Logo(c: NoseCtx): void {
@@ -574,13 +570,7 @@ function ice2Skirt(c: NoseCtx): void {
   // By bisection on u across; -1 where the row doesn't reach the plane.
   const rowEdgeZ = (th: number) => {
     if (!rowCut(th)) return -1;
-    let lo = 0;
-    let hi = 1;
-    for (let it = 0; it < 30; it++) {
-      const m = (lo + hi) / 2;
-      if ((rawSkirt(m, th).x - cutX) * dir > 0) lo = m;
-      else hi = m;
-    }
+    const [lo] = bisect(0, 1, (u) => (rawSkirt(u, th).x - cutX) * dir > 0);
     return Math.abs(rawSkirt(lo, th).z);
   };
   const inward = top.map((t, i) => {

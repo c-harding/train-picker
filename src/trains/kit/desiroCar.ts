@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { letterFont, letterGeometry } from '../../wallLetters';
-import { bias, box, flatOn, mat, mesh, meshFrom } from '../../util';
+import { bias, bisect, box, flatOn, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarEnds, Panto, UnitCar } from '../types';
@@ -635,12 +635,7 @@ function roundSide(h0: number, h1: number): number {
 
 /** The bottom of something `tall` high between heights h0 and h1 with as much of the section's distance round above it as below. */
 function centredRoundSide(h0: number, h1: number, tall: number): number {
-  let [lo, hi] = [h0, h1 - tall];
-  for (let i = 0; i < 40; i++) {
-    const mid = (lo + hi) / 2;
-    if (roundSide(h0, mid) < roundSide(mid + tall, h1)) lo = mid;
-    else hi = mid;
-  }
+  const [lo, hi] = bisect(h0, h1 - tall, (b) => roundSide(h0, b) < roundSide(b + tall, h1), 40);
   return (lo + hi) / 2;
 }
 

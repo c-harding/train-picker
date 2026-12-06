@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bias, box, flatOn, mat, mesh } from '../../util';
+import { bias, bisect, box, flatOn, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarSpec, DoorCar, UnitCar, UnitType } from '../types';
@@ -601,9 +601,8 @@ function rFront(c: NoseCtx): void {
   // u there found by halving)
   const ym = y((s0 + s1) / 2);
   const back = (u: number) => c.dir * (c.xF - surf(tAtY(u, ym), u).x);
-  let [lo, hi] = [0, 1];
   // (its border out to R22.cab.screenRear round the sides: a gap of blue behind it, then the driver's window's border)
-  for (let i = 0; i < 30; i++) [lo, hi] = back((lo + hi) / 2) < R22.cab.screenRear ? [(lo + hi) / 2, hi] : [lo, (lo + hi) / 2];
+  const [lo, hi] = bisect(0, 1, (u) => back(u) < R22.cab.screenRear);
   const uEdge = (lo + hi) / 2;
   // (the destination display behind the windscreen's top: across it to its edges, up to its top and
   // as far again below; its lettering as before, half the display's height of old, in its middle)
@@ -720,8 +719,7 @@ function rPlanHalfWidth(nose: boolean, s: number): number {
   const hw = D.width / 2;
   /** The u (0–1) at which f(u), rising from 0, reaches v (by halving). */
   const solve = (f: (u: number) => number, v: number) => {
-    let [lo, hi] = [0, 1];
-    for (let i = 0; i < 40; i++) [lo, hi] = f((lo + hi) / 2) < v ? [(lo + hi) / 2, hi] : [lo, (lo + hi) / 2];
+    const [lo, hi] = bisect(0, 1, (u) => f(u) < v, 40);
     return (lo + hi) / 2;
   };
   if (!nose) return s < D.jointGap / 2 ? hw * jointTaper(0) : hw * jointTaper(s - D.jointGap / 2);

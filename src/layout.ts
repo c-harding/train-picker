@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { REVERSED } from './scene';
-import { mod, TAU } from './util';
+import { bisect, mod, TAU } from './util';
 import { consist } from './trains/consist';
 import { CARRIAGE_GAP, TRAIN_WIDTH } from './trains/kit/parts';
 import { carriageAxles } from './trains/kit/carriage';
@@ -907,14 +907,9 @@ function innerSlip(R: number, s: number, outer: Slip | null): Slip | null {
   };
   let lo = MIN_RING_RADIUS();
   if (gap(lo) < 0) {
-    let hi = half - 1e-6;
+    const hi = half - 1e-6;
     if (gap(hi) < 0) return null;
-    for (let i = 0; i < 40; i++) {
-      const mid = (lo + hi) / 2;
-      if (gap(mid) < 0) lo = mid;
-      else hi = mid;
-    }
-    lo = hi;
+    lo = bisect(lo, hi, (rho) => gap(rho) < 0, 40)[1];
   }
   for (let rho = lo; rho < half; rho = Math.floor(rho) + 1) {
     const sl = slipOf(rho);

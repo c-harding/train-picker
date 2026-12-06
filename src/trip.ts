@@ -1,6 +1,6 @@
 import { t } from './i18n';
 import { parseLabel } from './sign';
-import { mod } from './util';
+import { bisect, mod } from './util';
 import { neverPicked, randInt } from './names';
 import { consist, driverLeanX } from './trains/consist';
 import { type Run, state, type Station } from './state';
@@ -264,14 +264,8 @@ function spawnS(): number {
     }
     return true;
   };
-  let [lo, hi] = [deepest, homeStartS];
-  if (hidden(hi)) return hi;
-  for (let i = 0; i < 30; i++) {
-    const mid = (lo + hi) / 2;
-    if (hidden(mid)) lo = mid;
-    else hi = mid;
-  }
-  return lo;
+  if (hidden(homeStartS)) return homeStartS;
+  return bisect(deepest, homeStartS, hidden)[0];
 }
 
 /** How long the opening run takes, whatever the train and however far it comes. */

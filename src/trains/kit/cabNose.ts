@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mat, mesh, meshFrom } from '../../util';
+import { bisect, mat, mesh, meshFrom } from '../../util';
 import type { CoachLivery } from '../types';
 import { RJ_STRIPE_H, RJ_STRIPE_Y } from '../liveries';
 import { archRound, lampMaterial, lampOn } from './parts';
@@ -63,13 +63,7 @@ export function cabNose(g: THREE.Group, curve: THREE.CubicBezierCurve, o: { dir:
     return n;
   };
   const tAtY = (u: number, y: number) => {
-    let lo = 0;
-    let hi = 1;
-    for (let k = 0; k < 30; k++) {
-      const mid = (lo + hi) / 2;
-      if (surf(mid, u).y < y) lo = mid;
-      else hi = mid;
-    }
+    const [lo, hi] = bisect(0, 1, (t) => surf(t, u).y < y);
     return (lo + hi) / 2;
   };
   const sidePoint = (t: number) => {

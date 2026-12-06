@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mod, TAU } from './util';
+import { bisect, mod, TAU } from './util';
 import { state } from './state';
 import { camera, CAMERA_NEAR, controls, moduleListeners, renderer, REVERSED, scene, setCameraNear, viewWidth } from './scene';
 import { BASE_FOV, type CameraView, centreOnSafeArea, easeInOut, inSafeArea, scenery, useFov, view, walking } from './cameraState';
@@ -53,14 +53,9 @@ export function overviewDistance(): number {
       return inSafeArea(p, MARGIN);
     });
   };
-  let lo = 2.05;
   let hi = 2.05;
   while (!fits(hi) && hi < 10250) hi *= 2;
-  for (let i = 0; i < 30; i++) {
-    const mid = (lo + hi) / 2;
-    if (fits(mid)) hi = mid;
-    else lo = mid;
-  }
+  hi = bisect(2.05, hi, (d) => !fits(d))[1];
   // fits() moved the camera while searching; put it back
   camera.far = savedFar;
   camera.updateProjectionMatrix();

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CLEARANCE_MARGIN, outlinePieces, pieceSide } from './layout';
+import { bisect } from './util';
 
 /**
  * The bed beside switches: where vehicles running any way through them stand out beyond the
@@ -62,12 +63,7 @@ export function junctionBedGeometry(paths: [number, number][][], onBed: (x: numb
     const bedEdge = (i: number, s: 1 | -1, w: number) => {
       let [lo, hi] = [0, Math.max(w, 0) + 1];
       while (hi < 12 && onBed(...edge(i, hi, s))) [lo, hi] = [hi, hi * 2];
-      for (let k = 0; k < 12; k++) {
-        const mid = (lo + hi) / 2;
-        if (onBed(...edge(i, mid, s))) lo = mid;
-        else hi = mid;
-      }
-      return lo;
+      return bisect(lo, hi, (x) => onBed(...edge(i, x, s)), 12)[0];
     };
     const keep = new Array<boolean>(n).fill(false);
     for (const [reach, s] of [[left, 1], [right, -1]] as const) {

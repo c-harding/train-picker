@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TUNNEL_BEND, WALL_DEPTH } from './railway';
 import { GROUND_Y } from './layout';
+import { bisect } from './util';
 
 // Ground: flat around the ring, rising in an S-curve into a hill off to the
 // left. The lead-in runs through a cutting in the slope and into a tunnel.
@@ -134,13 +135,7 @@ export function makeTerrain(
   const hill = (x: number) => (x >= slopeStart ? 0 : HILL_HEIGHT * smoother((slopeStart - x) / HILL_RUN));
 
   // Portal where the hillside reaches PORTAL_GROUND
-  let lo = slopeStart - HILL_RUN;
-  let hi = slopeStart;
-  for (let i = 0; i < 40; i++) {
-    const mid = (lo + hi) / 2;
-    if (hill(mid) > PORTAL_GROUND) lo = mid;
-    else hi = mid;
-  }
+  const [lo, hi] = bisect(slopeStart - HILL_RUN, slopeStart, (x) => hill(x) > PORTAL_GROUND, 40);
   const portalX = (lo + hi) / 2;
   tunnelMouth.value.set(portalX, GROUND_Y + ARCH_SPRING / 2, trackZ);
 
