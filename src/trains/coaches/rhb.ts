@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { letterFont, letterGeometry } from '../../wallLetters';
-import { box, mat, mesh } from '../../util';
+import { bias, box, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CoachCar, CoachType } from '../types';
 import { consist } from '../consist';
-import { addSnowplough, archedRoof, fillWindows, lampMaterial, lampOn, roundedRect } from '../kit/parts';
+import { addSnowplough, archedRoof, fillWindows, lampMaterial, lampOn, roundedRectGeo } from '../kit/parts';
 import { addEmblemAt, addSideLetters } from '../kit/lettering';
 import { addWheels } from '../kit/wheels';
 
@@ -100,8 +100,8 @@ function makeRhbCoach(c: CoachCar, index: number): Car {
     x0: -L / 2 + rake,
     red: mat(RHB.red, { roughness: 0.45 }),
     dark: mat(RHB.under, { roughness: 0.7 }),
-    glass: mat(0x1f262d, { roughness: 0.15, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
-    silver: mat(RHB.door, { roughness: 0.35, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    glass: mat(0x1f262d, { roughness: 0.15, metalness: 0.3, ...bias(4) }),
+    silver: mat(RHB.door, { roughness: 0.35, metalness: 0.3, ...bias(2) }),
   };
   const doors = rhbDoors(c);
   const spans = doors.map((x) => [x - RHB.doorW / 2, x + RHB.doorW / 2]).sort((p, q) => p[0] - q[0]);
@@ -157,7 +157,7 @@ function rhbBody({ g, L, cab, bb, eaves, knee, rake, x0, red, dark }: RhbBuild, 
   g.add(mesh(archedRoof(L / 2 - x0, W / 2, RHB.roofRise, { segments: 40 }), mat(RHB.roof, { roughness: 0.4, metalness: 0.3 }), (x0 + L / 2) / 2, eaves, 0));
   // No skirt: under the body only a small equipment box in the middle
   g.add(box(1.8, 0.3, 1.4, dark, 0, bb - 0.15, 0));
-  const bandMat = mat(RHB.band, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const bandMat = mat(RHB.band, { roughness: 0.5, ...bias(1) });
   // The band stops either side of each door's niche, and at the cab short of the sloping front
   let bf = cab ? -L / 2 + (Math.max(0, rhbY(RHB.band1) - knee) * rake) / (eaves - knee) + 0.15 : -L / 2;
   const bandRun = (a: number, b: number) => {
@@ -175,7 +175,7 @@ function rhbBody({ g, L, cab, bb, eaves, knee, rake, x0, red, dark }: RhbBuild, 
 /** The side doors, at the back of their niches: silver, with two narrow windows. */
 function rhbSideDoors({ g, bb, glass, silver }: RhbBuild, doors: number[]): void {
   const W = RHB.width;
-  const doorFrame = mat(0x2b2e31, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const doorFrame = mat(0x2b2e31, { roughness: 0.5, ...bias(3) });
   for (const x of doors) {
     for (const s of [-1, 1]) {
       const door = onSide(box(RHB.doorW, rhbY(RHB.doorTop) - bb + 0.05, 0.012, silver, x, (bb - 0.05 + rhbY(RHB.doorTop)) / 2, 0), s);
@@ -183,10 +183,10 @@ function rhbSideDoors({ g, bb, glass, silver }: RhbBuild, doors: number[]): void
       g.add(door);
       for (const e of [-1, 1]) {
         // In a dark border, like the passenger windows
-        const fr = onSide(mesh(new THREE.ShapeGeometry(roundedRect(0.22, 0.96, 0.08) as THREE.Shape, 4), doorFrame, x + e * 0.22, rhbY(RHB.win[0]) + 0.45, 0), s);
+        const fr = onSide(mesh(roundedRectGeo(0.22, 0.96, 0.08, 4), doorFrame, x + e * 0.22, rhbY(RHB.win[0]) + 0.45, 0), s);
         fr.position.z = s * (W / 2 - RHB.doorIndent + 0.024);
         g.add(fr);
-        const geo = new THREE.ShapeGeometry(roundedRect(0.16, 0.9, 0.06) as THREE.Shape, 4);
+        const geo = roundedRectGeo(0.16, 0.9, 0.06, 4);
         const m = onSide(mesh(geo, glass, x + e * 0.22, rhbY(RHB.win[0]) + 0.45, 0), s);
         m.position.z = s * (W / 2 - RHB.doorIndent + 0.03);
         g.add(m);
@@ -200,11 +200,11 @@ function rhbWindows({ g, L, cab, glass }: RhbBuild, doors: number[]): [number, n
   const a = cab ? doors[0] + RHB.doorW / 2 + 0.5 : doors[0] + RHB.doorW / 2 + 0.55;
   const b = cab ? L / 2 - 0.9 : doors[1] - RHB.doorW / 2 - 0.55;
   const [w0, w1] = RHB.win.map(rhbY);
-  const frame = mat(0x2b2e31, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const frame = mat(0x2b2e31, { roughness: 0.5, ...bias(3) });
   for (const { x: cx, w: ww } of fillWindows(a, b, RHB.winW, RHB.pillar, -Infinity)) {
     for (const s of [-1, 1]) {
-      g.add(onSide(mesh(new THREE.ShapeGeometry(roundedRect(ww + 0.08, w1 - w0 + 0.08, 0.12) as THREE.Shape, 6), frame, cx, (w0 + w1) / 2, 0), s));
-      const m = onSide(mesh(new THREE.ShapeGeometry(roundedRect(ww, w1 - w0, 0.1) as THREE.Shape, 6), glass, cx, (w0 + w1) / 2, 0), s);
+      g.add(onSide(mesh(roundedRectGeo(ww + 0.08, w1 - w0 + 0.08, 0.12), frame, cx, (w0 + w1) / 2, 0), s));
+      const m = onSide(mesh(roundedRectGeo(ww, w1 - w0, 0.1), glass, cx, (w0 + w1) / 2, 0), s);
       m.position.z += Math.sign(m.position.z) * 0.004;
       g.add(m);
     }
@@ -237,8 +237,8 @@ function rhbEndGangway({ g, glass, silver }: RhbBuild, endX: number): void {
 function rhbCab(r: RhbBuild, rear: boolean): void {
   const { g, L, bb, eaves, knee, rake, dark } = r;
   const endX = -L / 2;
-  const black = mat(0x15171a, { roughness: 0.35, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const frameD = mat(0x2b2e31, { roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const black = mat(0x15171a, { roughness: 0.35, side: THREE.DoubleSide, ...bias(4) });
+  const frameD = mat(0x2b2e31, { roughness: 0.5, side: THREE.DoubleSide, ...bias(2) });
   const { nx, ny } = rhbCabSlope(r);
   rhbWindscreen(r, black, frameD);
   rhbCabSideWindows(r, frameD);
@@ -278,10 +278,10 @@ function rhbWindscreen(r: RhbBuild, black: THREE.Material, frameD: THREE.Materia
     // As tall as the passenger windows and level with them, measured upright
     const [wy0, wy1] = RHB.win.map(rhbY);
     const ph = ((wy1 - wy0) * slopeLen) / run;
-    const pane = new THREE.ShapeGeometry(roundedRect(pw - 0.08, ph - 0.08, 0.08) as THREE.Shape, 6).rotateY(-Math.PI / 2).rotateZ(-theta);
+    const pane = roundedRectGeo(pw - 0.08, ph - 0.08, 0.08).rotateY(-Math.PI / 2).rotateZ(-theta);
     const wyc = (wy0 + wy1) / 2;
     const m = mesh(pane, black, -L / 2 + (rake * (wyc - knee)) / run + nx * 0.012, wyc + ny * 0.012, e * (0.05 + pw / 2));
-    const rim = new THREE.ShapeGeometry(roundedRect(pw, ph, 0.1) as THREE.Shape, 6).rotateY(-Math.PI / 2).rotateZ(-theta);
+    const rim = roundedRectGeo(pw, ph, 0.1).rotateY(-Math.PI / 2).rotateZ(-theta);
     const fm = mesh(rim, frameD, -L / 2 + (rake * (wyc - knee)) / run + nx * 0.006, wyc + ny * 0.006, e * (0.05 + pw / 2));
     fm.castShadow = false;
     g.add(fm);
@@ -307,13 +307,13 @@ function rhbCabSideWindows({ g, L, eaves, knee, rake, glass }: RhbBuild, frameD:
     const r1 = mesh(new THREE.ShapeGeometry(triRim), frameD, 0, 0, s * (W / 2 + 0.008));
     r1.castShadow = false;
     g.add(r1);
-    const r2 = onSide(mesh(new THREE.ShapeGeometry(roundedRect(sq, sq, 0.1) as THREE.Shape, 4), frameD, back + 0.1 + sq / 2, (wy0 + wy1) / 2, 0), s);
+    const r2 = onSide(mesh(roundedRectGeo(sq, sq, 0.1, 4), frameD, back + 0.1 + sq / 2, (wy0 + wy1) / 2, 0), s);
     r2.position.z -= s * 0.004;
     g.add(r2);
-    const m1 = mesh(new THREE.ShapeGeometry(tri), mat(0x1f262d, { roughness: 0.15, metalness: 0.3, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 0, 0, s * (W / 2 + 0.012));
+    const m1 = mesh(new THREE.ShapeGeometry(tri), mat(0x1f262d, { roughness: 0.15, metalness: 0.3, side: THREE.DoubleSide, ...bias(4) }), 0, 0, s * (W / 2 + 0.012));
     m1.castShadow = false;
     g.add(m1);
-    const sqm = onSide(mesh(new THREE.ShapeGeometry(roundedRect(sq - 0.08, sq - 0.08, 0.08) as THREE.Shape, 4), glass, back + 0.1 + sq / 2, (wy0 + wy1) / 2, 0), s);
+    const sqm = onSide(mesh(roundedRectGeo(sq - 0.08, sq - 0.08, 0.08, 4), glass, back + 0.1 + sq / 2, (wy0 + wy1) / 2, 0), s);
     sqm.position.z += s * 0.004;
     g.add(sqm);
   }

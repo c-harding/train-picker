@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { letterFont } from '../../wallLetters';
-import { box, flatOn, indexedGeo, mat, mesh, meshFrom } from '../../util';
+import { bias, box, flatOn, indexedGeo, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS } from '../liveries';
-import { curveRoofEnd, roundedRect } from '../kit/parts';
+import { curveRoofEnd, roundedRectGeo } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { EMU_SPECS, rankedUnits, unitBody, unitRun, unitRunningGear, windowLayout } from '../kit/units';
 import { bufferBlocks, buildNose, headTailLamp, type NoseCtx, noseDbLogo, type NoseFrame, noseRound, type NoseType, roundedNosePanel } from '../kit/nose';
@@ -66,8 +66,8 @@ function make481Car(c: UnitCar, index: number): Car {
   const bb = D.bodyBottom;
   const y = (h: number) => RAIL_TOP + h;
   const dark = mat(S81.under, { roughness: 0.8 });
-  const glass = mat(BAND_GLASS, { roughness: 0.15, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const seamMat = mat(0x2a2c2e, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const glass = mat(BAND_GLASS, { roughness: 0.15, metalness: 0.2, ...bias(4) });
+  const seamMat = mat(0x2a2c2e, { roughness: 0.7, ...bias(3) });
   const [xa, xb] = unitBody(c);
   const sa = c.cabRear ? xa + noseRound() - 0.01 : xa;
   const sb = c.cabFront ? xb - noseRound() + 0.01 : xb;
@@ -173,7 +173,7 @@ function make481Car(c: UnitCar, index: number): Car {
     for (const yy of [d0, d1]) g.add(box(x1 - x0 + 0.025, 0.025, 0.008, seamMat, (x0 + x1) / 2, yy, z));
   };
   const pane = (x: number, w: number, side: number) => {
-    onSide(new THREE.ShapeGeometry(roundedRect(w, S81.win[1] - S81.win[0], S81.winR) as THREE.Shape, 6), glass, x, y((S81.win[0] + S81.win[1]) / 2), side, 0.014);
+    onSide(roundedRectGeo(w, S81.win[1] - S81.win[0], S81.winR), glass, x, y((S81.win[0] + S81.win[1]) / 2), side, 0.014);
   };
   const layout = s481Layout(c);
   for (const side of [-1, 1]) {

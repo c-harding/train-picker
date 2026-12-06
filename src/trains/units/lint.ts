@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { letterFont } from '../../wallLetters';
-import { box, flatOn, mat, mesh } from '../../util';
+import { bias, box, flatOn, mat, mesh } from '../../util';
 import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BRB, DARK_GREY } from '../liveries';
-import { archedRoof, doorSpans, fillWindows, roundedRect, SKIRT } from '../kit/parts';
+import { archedRoof, doorSpans, fillWindows, roundedRectGeo, SKIRT } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { bogieInset, EMU_SPECS, UNIT_WHEEL_R, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon } from '../kit/units';
 import { buildNose, type NoseCtx, noseEmblem, type NoseType, plainSkirt, roundLamps, skirtStrip } from '../kit/nose';
@@ -76,7 +76,7 @@ function makeLintCar(c: UnitCar, index: number): Car {
   const white = mat(L.white, { roughness: 0.5 });
   const blue = mat(BRB.blue, { roughness: 0.45 });
   const dark = mat(0x34383c, { roughness: 0.7 });
-  const glass = mat(0x1a2128, { roughness: 0.15, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const glass = mat(0x1a2128, { roughness: 0.15, metalness: 0.3, ...bias(4) });
   const [xa, xb] = unitBody(c);
   const bodyL = xb - xa;
   const mid = (xa + xb) / 2;
@@ -88,7 +88,7 @@ function makeLintCar(c: UnitCar, index: number): Car {
 
   // Body: white, with the blue top stripe laid over it, and an arched blue roof
   g.add(box(sb - sa, D.eaves - bb, W, white, sideMid, (bb + D.eaves) / 2, 0));
-  const stripeMat = mat(BRB.blue, { roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const stripeMat = mat(BRB.blue, { roughness: 0.45, ...bias(1) });
   g.add(box(sb - sa + 0.01, D.eaves - bb - L.topStripe, W + 0.012, stripeMat, sideMid, (bb + L.topStripe + D.eaves) / 2, 0));
   const ends = { front: c.cabFront, rear: c.cabRear };
   g.add(mesh(archedRoof(bodyL, W / 2, D.roofRise, ends), blue, mid, D.eaves, 0));
@@ -149,7 +149,7 @@ function makeLintCar(c: UnitCar, index: number): Car {
   const doorW = LINT_DOOR_W;
   const doorTop = bb + L.topStripe - 0.07; // just under the top stripe
   const doorBottom = bb - 0.25; // halfway down the skirt
-  const red = mat(L.red, { roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const red = mat(L.red, { roughness: 0.45, ...bias(2) });
   for (const x of doors) {
     for (const side of [-1, 1]) {
       g.add(box(doorW, doorTop - doorBottom, 0.012, red, x, (doorBottom + doorTop) / 2, side * (W / 2 + 0.012)));
@@ -158,7 +158,7 @@ function makeLintCar(c: UnitCar, index: number): Car {
       const paneTop = doorTop - 0.17;
       const paneBottom = doorBottom + 0.17;
       for (const dx of [-0.41, 0.41]) {
-        const geo = new THREE.ShapeGeometry(roundedRect(0.5, paneTop - paneBottom, 0) as THREE.Shape, 6);
+        const geo = roundedRectGeo(0.5, paneTop - paneBottom, 0);
         if (side < 0) geo.rotateY(Math.PI);
         g.add(mesh(geo, glass, x + dx, (paneTop + paneBottom) / 2, side * (W / 2 + 0.024)));
       }
@@ -177,7 +177,7 @@ function makeLintCar(c: UnitCar, index: number): Car {
   doorSpans(c.cabRear ? xa + WIN.cabEnd : pa + WIN.jointEnd, doors, doorW, WIN.doorGap, c.cabFront ? xb - WIN.cabEnd : pb - WIN.jointEnd).forEach(([a, b], i) => {
     const bottom = doors.length > 1 && i === 1 ? winBottomLow : winBottom; // the middle span: between the doors
     for (const { x, w } of fillWindows(a, b, WIN.target, WIN.pillar)) {
-      for (const side of [-1, 1]) onSide(new THREE.ShapeGeometry(roundedRect(w, winTop - bottom, 0) as THREE.Shape, 6), glass, x, (winTop + bottom) / 2, side, 0.012);
+      for (const side of [-1, 1]) onSide(roundedRectGeo(w, winTop - bottom, 0), glass, x, (winTop + bottom) / 2, side, 0.012);
     }
   });
 
@@ -262,42 +262,42 @@ function lintFront(c: NoseCtx): void {
 function lintSideWindows(c: NoseCtx): void {
   const { g, W, dir, edgeX } = c;
   const { winY1, winBackX, lineLowY, lineY } = lintLine(c);
-    // Cab side window on each flank, in a black surround: a square back edge where the
-    // nose's slope reaches the top, its front edge following the slope a little in from
-    // it, and the dividing line as its bottom edge
-    const y1 = winY1;
-    const backX = winBackX;
-    const yLow = lineLowY;
-    const outline = (inset: number) => {
-      const bx = backX + dir * inset;
-      const pts = [new THREE.Vector2(bx, lineY(bx) + inset), new THREE.Vector2(bx, y1 - inset)];
-      const N = 40;
-      let prev: THREE.Vector2 | null = null;
-      for (let i = 0; i <= N; i++) {
-        const y = y1 - inset - ((y1 - inset - yLow) * i) / N;
-        const p = new THREE.Vector2(edgeX(y) - dir * (0.12 + inset), y);
-        if (p.y < lineY(p.x) + inset) {
-          if (prev) {
-            // Where the front edge crosses the (inset) dividing line
-            const f = (prev.y - lineY(prev.x) - inset) / (prev.y - lineY(prev.x) - (p.y - lineY(p.x)));
-            pts.push(prev.clone().lerp(p, f));
-          }
-          break;
+  // Cab side window on each flank, in a black surround: a square back edge where the
+  // nose's slope reaches the top, its front edge following the slope a little in from
+  // it, and the dividing line as its bottom edge
+  const y1 = winY1;
+  const backX = winBackX;
+  const yLow = lineLowY;
+  const outline = (inset: number) => {
+    const bx = backX + dir * inset;
+    const pts = [new THREE.Vector2(bx, lineY(bx) + inset), new THREE.Vector2(bx, y1 - inset)];
+    const N = 40;
+    let prev: THREE.Vector2 | null = null;
+    for (let i = 0; i <= N; i++) {
+      const y = y1 - inset - ((y1 - inset - yLow) * i) / N;
+      const p = new THREE.Vector2(edgeX(y) - dir * (0.12 + inset), y);
+      if (p.y < lineY(p.x) + inset) {
+        if (prev) {
+          // Where the front edge crosses the (inset) dividing line
+          const f = (prev.y - lineY(prev.x) - inset) / (prev.y - lineY(prev.x) - (p.y - lineY(p.x)));
+          pts.push(prev.clone().lerp(p, f));
         }
-        pts.push(p);
-        prev = p;
+        break;
       }
-      return new THREE.Shape(pts);
-    };
-    const surround = mat(0x111214, { roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    const pane = mat(0x2a333c, { roughness: 0.12, metalness: 0.4, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-    for (const side of [-1, 1]) {
-      for (const [inset, m0, out] of [[0, surround, 0.008], [0.06, pane, 0.012]] as const) {
-        const m = mesh(new THREE.ShapeGeometry(outline(inset)), m0, 0, 0, side * (W / 2 + out));
-        m.castShadow = false;
-        g.add(m);
-      }
+      pts.push(p);
+      prev = p;
     }
+    return new THREE.Shape(pts);
+  };
+  const surround = mat(0x111214, { roughness: 0.5, side: THREE.DoubleSide, ...bias(2) });
+  const pane = mat(0x2a333c, { roughness: 0.12, metalness: 0.4, side: THREE.DoubleSide, ...bias(4) });
+  for (const side of [-1, 1]) {
+    for (const [inset, m0, out] of [[0, surround, 0.008], [0.06, pane, 0.012]] as const) {
+      const m = mesh(new THREE.ShapeGeometry(outline(inset)), m0, 0, 0, side * (W / 2 + out));
+      m.castShadow = false;
+      g.add(m);
+    }
+  }
 }
 function lintSkirt(c: NoseCtx): void {
   const { bb } = c;

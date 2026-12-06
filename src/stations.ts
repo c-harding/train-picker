@@ -3,7 +3,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { drawSignCanvas, type SignMode } from './sign';
 import { letterGeometry, loadLetterFont } from './wallLetters';
 import { brick, brickWorld, tiles } from './materials';
-import { arcSlab, box, mat, mesh } from './util';
+import { arcSlab, bias, box, mat, mesh } from './util';
 import { myName } from './names';
 import { consist, driverLeanX } from './trains/consist';
 import { unitDoors } from './trains/kit/units';
@@ -89,7 +89,7 @@ function fillBoard(b: THREE.Group, canvas: HTMLCanvasElement, tex: THREE.Texture
   const w = (h * canvas.width) / canvas.height;
   const y = consist.platformHeight + BOARD.bottom + h / 2;
   // (drawn over the board's edges at any distance: they're only 1 mm behind)
-  const face = mat(0xffffff, { map: tex, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const face = mat(0xffffff, { map: tex, roughness: 0.5, ...bias(4) });
   for (const side of [1, -1]) {
     const m = mesh(new THREE.PlaneGeometry(w, h), face, 0, y, side * 0.016);
     if (side < 0) m.rotation.y = Math.PI;
@@ -299,7 +299,7 @@ export const FIGURE_FROM_BACK = 0.718;
 
 const platformMat = () => mat(0xd8d2c4);
 // Biased towards the camera: 3 mm proud of the platform is too little depth to resolve from far off
-const edgeMat = () => mat(0xf2c94c, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+const edgeMat = () => mat(0xf2c94c, { ...bias(4) });
 
 /** Curved platform on the inside of the ring, centred on ring angle a, one train long at the track. */
 export function addRingPlatform(parent: THREE.Object3D, R: number, a: number): void {

@@ -43,6 +43,11 @@ export function doorSpans(start: number, doors: number[], doorW: number, gap: nu
   return Array.from({ length: edges.length / 2 }, (_, i) => [edges[2 * i], edges[2 * i + 1]]);
 }
 
+/** A flat rounded rectangle centred on the origin, facing +z: each corner `segments` steps round. */
+export function roundedRectGeo(w: number, h: number, r: number, segments = 6): THREE.ShapeGeometry {
+  return new THREE.ShapeGeometry(roundedRect(w, h, r) as THREE.Shape, segments);
+}
+
 /** Rounded rectangle centred on the origin. */
 export function roundedRect(w: number, h: number, r: number, path: THREE.Path = new THREE.Shape()): THREE.Path {
   const x = -w / 2;

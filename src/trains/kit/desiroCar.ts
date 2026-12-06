@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { letterFont, letterGeometry } from '../../wallLetters';
-import { box, flatOn, mat, mesh, meshFrom } from '../../util';
+import { bias, box, flatOn, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarEnds, Panto, UnitCar } from '../types';
 import { consist, lastOfTrain } from '../consist';
-import { archRound, curveRoofEnd, fillWindows, roundedRect, SKIRT } from './parts';
+import { archRound, curveRoofEnd, fillWindows, roundedRectGeo, SKIRT } from './parts';
 import { addSideLetters } from './lettering';
 import { addUnitPantograph, FOLDED_PANTO_REACH } from './pantograph';
 import { bogieInset, UNIT_WHEEL_R, unitBody, unitDoors, unitRunningGear } from './units';
@@ -233,8 +233,8 @@ export function makeDesiroCar(c: UnitCar, index: number): Car {
   const L = consist.desiro!;
   const g = new THREE.Group();
   const dark = mat(0x34383c, { roughness: 0.7 });
-  const glass = mat(L.glass, { roughness: 0.15, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const frameMat = mat(L.black, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const glass = mat(L.glass, { roughness: 0.15, metalness: 0.3, ...bias(4) });
+  const frameMat = mat(L.black, { roughness: 0.5, ...bias(3) });
   const [xa, xb] = unitBody(c);
   const k: DesiroCar = {
     c, g, L, onSide: flatOn(g, D.width / 2), xa, xb,
@@ -337,7 +337,7 @@ function addBands(k: DesiroCar): void {
   const band = (y0: number, y1: number, color: number) => {
     if (y1 - y0 < 0.005) return; // an empty band: none, rather than a hairline
     if (color === L.white) return; // (in the body's own colour: none, rather than a step where it ends)
-    const m0 = mat(color, { roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    const m0 = mat(color, { roughness: 0.45, ...bias(1) });
     for (const side of [-1, 1]) g.add(box(sb - sa, y1 - y0, 0.01, m0, (sa + sb) / 2, (y0 + y1) / 2, side * (D.width / 2 + 0.004)));
   };
   band(aboveRail(L.orangeTop), aboveRail(L.redTop), L.red);
@@ -416,7 +416,7 @@ function addSkirts(k: DesiroCar): void {
   const SB = L.skirtBand;
   const lowest = L.orangeBottom > L.blackTop ? L.red : L.orange;
   const skirtMat = mat(SB ? lowest : L.black, { roughness: 0.5 });
-  const bandMat = SB ? mat(SB.color, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }) : null;
+  const bandMat = SB ? mat(SB.color, { roughness: 0.5, ...bias(1) }) : null;
   const panel = (a: number, b: number, diagA: boolean, diagB: boolean) => {
     if (b - a < (diagA ? slant : 0) + (diagB ? slant : 0) + 0.3) return; // no room
     // its outline from height y0 up to y1, the diagonal ends following the full panel's
@@ -441,8 +441,8 @@ function addDoors(k: DesiroCar): void {
   const { g, L, onSide, frameMat, glass } = k;
   const W = consist.dim.width;
   const DR = L.door;
-  const doorMat = mat(L.doorColor ?? L.black, { roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const stripMat = mat(0xf2f2f0, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+  const doorMat = mat(L.doorColor ?? L.black, { roughness: 0.45, ...bias(2) });
+  const stripMat = mat(0xf2f2f0, { roughness: 0.5, ...bias(5) });
   const d0 = aboveRail(L.skirt) + (L.skirtBand?.h ?? 0);
   const top = aboveRail(DR.top);
   for (const x of k.doors) {
@@ -457,9 +457,9 @@ function addDoors(k: DesiroCar): void {
         const h = aboveRail(L.win[1]) - d0 - 0.05;
         const cy = d0 + 0.05 + h / 2;
         // both clear of the bands' faces at W/2 + 0.009; the door ahead of its border, behind its glass
-        const doorFace = mat(L.doorColor ?? L.black, { roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -3.5, polygonOffsetUnits: -3.5 });
+        const doorFace = mat(L.doorColor ?? L.black, { roughness: 0.45, ...bias(3.5) });
         for (const [ww, hh, m0, dz] of [[DR.w + 0.1, h + 0.1, frameMat, 0.014], [DR.w, h, doorFace, 0.018]] as const) {
-          onSide(new THREE.ShapeGeometry(roundedRect(ww, hh, 0.1) as THREE.Shape, 6), m0, x, cy, side, dz);
+          onSide(roundedRectGeo(ww, hh, 0.1), m0, x, cy, side, dz);
         }
       } else g.add(box(DR.w, top - d0, 0.012, doorMat, x, (d0 + top) / 2, side * (W / 2 + 0.008)));
       // a pair of leaves: white strips down their meeting edges, a window in each
@@ -468,11 +468,11 @@ function addDoors(k: DesiroCar): void {
       for (const e of L.singleLeaf ? [0] : [-1, 1]) {
         // outlined doors: the window in a black surround, like the side windows
         if (L.outlinedDoors) {
-          const fg = new THREE.ShapeGeometry(roundedRect(DR.paneW + 0.1, p1 - p0 + 0.1, 0.1) as THREE.Shape, 6);
+          const fg = roundedRectGeo(DR.paneW + 0.1, p1 - p0 + 0.1, 0.1);
           if (side < 0) fg.rotateY(Math.PI);
           g.add(mesh(fg, frameMat, x + e * DR.paneX, (p0 + p1) / 2, side * (W / 2 + 0.016)));
         }
-        const geo = new THREE.ShapeGeometry(roundedRect(DR.paneW, p1 - p0, 0.08) as THREE.Shape, 6);
+        const geo = roundedRectGeo(DR.paneW, p1 - p0, 0.08);
         if (side < 0) geo.rotateY(Math.PI);
         g.add(mesh(geo, glass, x + e * DR.paneX, (p0 + p1) / 2, side * (W / 2 + 0.022)));
       }
@@ -490,7 +490,7 @@ function addWindowRow(k: DesiroCar, a: number, b: number, h0: number, h1: number
   const [y0, y1] = [aboveRail(h0), aboveRail(h1)];
   const pane = (x0: number, x1: number, pad: number, m0: THREE.Material, dz: number) => {
     for (const side of [-1, 1]) {
-      k.onSide(new THREE.ShapeGeometry(roundedRect(x1 - x0 + 2 * pad, y1 - y0 + 2 * pad, 0.1) as THREE.Shape, 6), m0, (x0 + x1) / 2, (y0 + y1) / 2, side, dz);
+      k.onSide(roundedRectGeo(x1 - x0 + 2 * pad, y1 - y0 + 2 * pad, 0.1), m0, (x0 + x1) / 2, (y0 + y1) / 2, side, dz);
     }
   };
   // One black surround round the whole row (the pillars black too), the panes in it; both well
@@ -529,7 +529,7 @@ function addWindows(k: DesiroCar): [[number, number][], [number, number][]] {
     const s1 = lastDoor - dHalf - L.stripGap;
     const [y0, y1] = L.strip.map(aboveRail);
     for (const side of [-1, 1]) {
-      k.onSide(new THREE.ShapeGeometry(roundedRect(s1 - s0, y1 - y0, 0.1) as THREE.Shape, 6), k.frameMat, (s0 + s1) / 2, (y0 + y1) / 2, side, WIN_OUT);
+      k.onSide(roundedRectGeo(s1 - s0, y1 - y0, 0.1), k.frameMat, (s0 + s1) / 2, (y0 + y1) / 2, side, WIN_OUT);
     }
     addWindowRow(k, s0 + 0.08, s1 - 0.08, L.strip[0] + 0.08, L.strip[1] - 0.08, L.winW, 0.2);
   }
@@ -740,4 +740,4 @@ export function desiroLogo(c: NoseCtx): void {
 export function desiroCouplerY(): number {
   return RAIL_TOP + consist.desiro!.coupler;
 }
-export const desiroPane = () => mat(0x1f262d, { roughness: 0.15, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+export const desiroPane = () => mat(0x1f262d, { roughness: 0.15, metalness: 0.3, ...bias(4) });

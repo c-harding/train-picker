@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { letterFont } from '../../wallLetters';
-import { box, flatOn, mat, mesh, meshFrom } from '../../util';
+import { bias, box, flatOn, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
-import { archedRoof, cornerArcs, curveRoofEnd, lampMaterial, lampOn, roundedRect } from '../kit/parts';
+import { archedRoof, cornerArcs, curveRoofEnd, lampMaterial, lampOn, roundedRectGeo } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { bogieInset, EMU_SPECS, rankedUnits, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, windowLayout } from '../kit/units';
 import { blindLettering, blindMaterial, metroBogies, metroDrawbars, underfloorBoxes } from '../kit/metro';
@@ -152,8 +152,8 @@ function aCar(c: UnitCar): ACar {
     blue: mat(UBA.blue, { roughness: 0.45 }),
     cream: mat(UBA.cream, { roughness: 0.45 }),
     dark: mat(UBA.under, { roughness: 0.8 }),
-    glass: mat(UBA.glass, { roughness: 0.12, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
-    seam: mat(0x24282c, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+    glass: mat(UBA.glass, { roughness: 0.12, metalness: 0.4, ...bias(4) }),
+    seam: mat(0x24282c, { roughness: 0.7, ...bias(3) }),
   };
   const [xa, xb] = unitBody(c);
   const ER = UBA.winR;
@@ -225,7 +225,7 @@ function aCoupledEnd(k: ACar, e: 1 | -1, x0: number): void {
   g.add(mesh(fg, new THREE.MeshStandardMaterial({ color: UBA.blue, roughness: 0.45, side: THREE.DoubleSide }), x0 + e * ER, 0, 0));
   const w1 = y(UBA.win[1]);
   const ewH = ((UBA.win[1] - UBA.win[0]) * 2) / 3;
-  const ew = new THREE.ShapeGeometry(roundedRect(UBA.endWinRatio * ewH, ewH, UBA.winR) as THREE.Shape, 6).rotateY(e > 0 ? Math.PI / 2 : -Math.PI / 2);
+  const ew = roundedRectGeo(UBA.endWinRatio * ewH, ewH, UBA.winR).rotateY(e > 0 ? Math.PI / 2 : -Math.PI / 2);
   const em = mesh(ew, m.glass, x0 + e * (ER + 0.006), w1 - ewH / 2, 0);
   em.castShadow = false;
   g.add(em);
@@ -272,7 +272,7 @@ function aPane(k: ACar, barMat: THREE.Material, x: number, w: number, side: numb
   const bar = 0.03;
   const [y0, y1] = UBA.win.map(y);
   const parts: [THREE.BufferGeometry, number][] = [];
-  if (split === 'none') parts.push([new THREE.ShapeGeometry(roundedRect(w, y1 - y0, r) as THREE.Shape, 6), (y0 + y1) / 2]);
+  if (split === 'none') parts.push([roundedRectGeo(w, y1 - y0, r), (y0 + y1) / 2]);
   else {
     const topH = split === 'top' ? 2 * r : (y1 - y0 - bar) / 2;
     const yb = y1 - topH - bar / 2; // the bar's middle
@@ -287,7 +287,7 @@ function aSides(k: ACar): void {
   const { c, g, W } = k;
   const D = consist.dim;
   const DR = UBA.door;
-  const barMat = mat(0xc4c8cc, { metalness: 0.5, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const barMat = mat(0xc4c8cc, { metalness: 0.5, roughness: 0.35, ...bias(4) });
   const layout = aLayout(c);
   for (const side of [-1, 1]) {
     for (const x of layout.doors) {
@@ -339,7 +339,7 @@ function c2Car(c: UnitCar): C2Car {
   const m = {
     blue: mat(UB.blue, { roughness: 0.45 }),
     dark: mat(0x4b5057, { roughness: 0.8 }),
-    glass: mat(UB.glass, { roughness: 0.12, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    glass: mat(UB.glass, { roughness: 0.12, metalness: 0.4, ...bias(4) }),
   };
   const [xa, xb] = unitBody(c);
   return { c, g, W: D.width, bb: D.bodyBottom, xa, xb, onSide: flatOn(g, D.width / 2), m };
@@ -398,7 +398,7 @@ function c2Doors(k: C2Car, doors: number[], seamMat: THREE.Material, stepMat: TH
       g.add(box(0.025, y(DR.top) - y(DR.bottom), 0.016, k.m.dark, x, (y(DR.bottom) + y(DR.top)) / 2, side * (W / 2 + 0.014)));
       g.add(box(UB.stepW, 0.03, 0.06, stepMat, x, y(DR.bottom) - 0.015, side * (W / 2 + 0.03)));
       for (const e of [-1, 1]) {
-        k.onSide(new THREE.ShapeGeometry(roundedRect(DR.paneW, DR.pane[1] - DR.pane[0], 0.02) as THREE.Shape, 2), k.m.glass, x + (e * DR.w) / 4, y((DR.pane[0] + DR.pane[1]) / 2), side, 0.02);
+        k.onSide(roundedRectGeo(DR.paneW, DR.pane[1] - DR.pane[0], 0.02, 2), k.m.glass, x + (e * DR.w) / 4, y((DR.pane[0] + DR.pane[1]) / 2), side, 0.02);
       }
     }
   }
@@ -510,7 +510,7 @@ function c2WindowsAndLettering(k: C2Car, doors: number[]): void {
   const clear = UB.door.w / 2 + UB.doorGap;
   const [w0, w1] = UB.win.map(y);
   for (const win of ubahnLayout(c).windows) {
-    for (const side of [-1, 1]) k.onSide(new THREE.ShapeGeometry(roundedRect(win.w, w1 - w0, 0.02) as THREE.Shape, 2), k.m.glass, win.x, (w0 + w1) / 2, side, 0.012);
+    for (const side of [-1, 1]) k.onSide(roundedRectGeo(win.w, w1 - w0, 0.02, 2), k.m.glass, win.x, (w0 + w1) / 2, side, 0.012);
   }
   const gaps = doors.length > 1 ? doors.slice(1).map((x, i) => [doors[i] + clear, x - clear]) : [[doors[0] + clear, pb - 0.3]];
   const m = mat(0x3d6fc0, { roughness: 0.5 });
@@ -525,7 +525,7 @@ function makeC2Car(c: UnitCar, index: number): Car {
   c2Body(k);
   underfloorBoxes(UB, c, g, mat(0x3a3e43, { roughness: 0.75 }), UB.boxHeights);
   const doors = unitDoors(c);
-  const seamMat = mat(0x2a2e33, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const seamMat = mat(0x2a2e33, { roughness: 0.7, ...bias(3) });
   c2Doors(k, doors, seamMat, mat(0xa9afb6, { metalness: 0.4, roughness: 0.45 }));
   if (c.cabFront) c2CabDoor(k, 1, seamMat);
   if (c.cabRear) c2CabDoor(k, -1, seamMat);

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { letterFont, letterGeometry } from '../../wallLetters';
 import type { Font } from 'opentype.js';
-import { mat, mesh } from '../../util';
+import { bias, mat, mesh } from '../../util';
 import { stock } from '../../stock';
 import { DB_RED } from '../liveries';
-import { roundedRect } from './parts';
+import { roundedRect, roundedRectGeo } from './parts';
 import { DOT_CAP, DOT_DESCENT, dotGlyph } from './dotFont';
 
 /** Lettering (geo) on both sides of a vehicle at (x, y), side * z out, each reading correctly from its side. */
@@ -53,7 +53,7 @@ export function dotMatrix(text: string, o: { cap: number; maxW: number; color: n
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  const m = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 });
+  const m = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.4, ...bias(8) });
   // (the capitals' middle DOT_CAP / 2 + ½ down from its top, its middle (rows + 1) / 2)
   const piece = mesh(new THREE.PlaneGeometry((cols + 1) * pitch, (rows + 1) * pitch).translate(0, ((DOT_CAP + 1) / 2 - (rows + 1) / 2) * pitch, 0), m);
   piece.castShadow = false;
@@ -143,7 +143,7 @@ export function addDbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h:
     e.add(mesh(text, white, 0, -(tb.min.y + tb.max.y) / 2, 0.006));
     return;
   }
-  e.add(mesh(new THREE.ShapeGeometry(roundedRect(w, h, h * 0.18) as THREE.Shape, 8), red));
-  e.add(mesh(new THREE.ShapeGeometry(roundedRect(w - h * 0.14, h * 0.86, h * 0.12) as THREE.Shape, 8), white, 0, 0, 0.006));
+  e.add(mesh(roundedRectGeo(w, h, h * 0.18, 8), red));
+  e.add(mesh(roundedRectGeo(w - h * 0.14, h * 0.86, h * 0.12, 8), white, 0, 0, 0.006));
   e.add(mesh(text, red, 0, -(tb.min.y + tb.max.y) / 2, 0.012));
 }

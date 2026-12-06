@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { letterFont, letterGeometry } from '../../wallLetters';
-import { box, flatOn, indexedGeo, mat, mesh, meshFrom } from '../../util';
+import { bias, box, flatOn, indexedGeo, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarEnds, CarSpec, Drawbar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, ICE_LETTERS } from '../liveries';
-import { archedRoof, cornerArcs, dualLampMaterial, fillWindows, iceSkirtSection, roundedRect } from '../kit/parts';
+import { archedRoof, cornerArcs, dualLampMaterial, fillWindows, iceSkirtSection, roundedRectGeo } from '../kit/parts';
 import { addSideLetters } from '../kit/lettering';
 import { addUnitPantograph } from '../kit/pantograph';
 import { bogieInset, EMU_SPECS, endWheelbase, UNIT_WHEEL_R, unitBody, unitRunningGear } from '../kit/units';
@@ -156,8 +156,8 @@ function makeIceCar(c: UnitCar, index: number): Car {
   const D = consist.dim;
   const g = new THREE.Group();
   const dark = mat(ICE.under, { roughness: 0.8 });
-  const glass = mat(BAND_GLASS, { roughness: 0.15, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const seamMat = mat(0x9aa0a6, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const glass = mat(BAND_GLASS, { roughness: 0.15, metalness: 0.2, ...bias(4) });
+  const seamMat = mat(0x9aa0a6, { roughness: 0.7, ...bias(3) });
   const [xa, xb] = unitBody(c);
   const k: IceCarCtx = {
     g, c, W: D.width, bb: D.bodyBottom, glass, seamMat,
@@ -294,16 +294,16 @@ function addIceDoorsAndWindows(k: IceCarCtx, layout: ReturnType<typeof iceLayout
   for (const side of [-1, 1]) {
     for (const x of layout.doors) {
       addIceDoorSeams(k, x - DR.w / 2, x + DR.w / 2, side);
-      flat(new THREE.ShapeGeometry(roundedRect(ow, o1 - o0, ow / 2) as THREE.Shape, 10), glass, x, railY((o0 + o1) / 2), side, 0.014);
+      flat(roundedRectGeo(ow, o1 - o0, ow / 2, 10), glass, x, railY((o0 + o1) / 2), side, 0.014);
     }
     if (layout.windows.length) {
       const f = layout.windows[0];
       const l = layout.windows[layout.windows.length - 1];
       const x0 = f.x - f.w / 2;
       const x1 = l.x + l.w / 2;
-      flat(new THREE.ShapeGeometry(roundedRect(x1 - x0, winH, ICE.winR) as THREE.Shape, 6), mat(ICE.band, { roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), (x0 + x1) / 2, winY, side, 0.011);
+      flat(roundedRectGeo(x1 - x0, winH, ICE.winR), mat(ICE.band, { roughness: 0.4, ...bias(3) }), (x0 + x1) / 2, winY, side, 0.011);
     }
-    for (const win of layout.windows) flat(new THREE.ShapeGeometry(roundedRect(win.w, winH, ICE.winR) as THREE.Shape, 6), glass, win.x, winY, side, 0.014);
+    for (const win of layout.windows) flat(roundedRectGeo(win.w, winH, ICE.winR), glass, win.x, winY, side, 0.014);
   }
 }
 
@@ -336,8 +336,8 @@ function addIcePowerCarSides(k: IceCarCtx): IceLetters[] {
     if (hasDoor) addIceDoorSeams(k, Math.min(at(dF), at(dF + DW)), Math.max(at(dF), at(dF + DW)), side, ICE.stripe[0]); // down only to the stripe's bottom
     for (const gd of grilles) {
       const gx = at(gd);
-      flat(new THREE.PlaneGeometry(2.0, 0.42), mat(0xd3d7da, { roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), gx, railY(2.98), side, 0.01);
-      for (let s = 0; s < 6; s++) flat(new THREE.PlaneGeometry(1.9, 0.02), mat(0x9ea3a8, { roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), gx, railY(2.8 + s * 0.07), side, 0.012);
+      flat(new THREE.PlaneGeometry(2.0, 0.42), mat(0xd3d7da, { roughness: 0.6, ...bias(2) }), gx, railY(2.98), side, 0.01);
+      for (let s = 0; s < 6; s++) flat(new THREE.PlaneGeometry(1.9, 0.02), mat(0x9ea3a8, { roughness: 0.6, ...bias(3) }), gx, railY(2.8 + s * 0.07), side, 0.012);
     }
   }
   const lEnd = grilles.length ? Math.min(...grilles) - 1.0 : flatTo;
@@ -396,25 +396,25 @@ function iceStripe(f: NoseFrame, x: number): [number, number] {
 }
 function ice2FlankStripes(c: NoseCtx): void {
   const { g, W, xF, xR, dir, pr, flankTopAt } = c;
-    const redM = mat(ICE.red, { roughness: 0.45, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-    for (const side of [-1, 1]) {
-      const pos: number[] = [];
-      const idx: number[] = [];
-      let n = 0;
-      const x0 = xR - dir * pr;
-      const x1 = xF - dir * pr; // the flat flank ends where the nose's plan rounding begins
-      for (let i = 0; i <= 600; i++) {
-        const x = x0 + ((x1 - x0) * i) / 600;
-        const [lo, hi0] = iceStripe(c, x);
-        const hi = Math.min(hi0, flankTopAt(x));
-        if (hi <= lo) break;
-        pos.push(x, lo, side * (W / 2 + 0.004), x, hi, side * (W / 2 + 0.004));
-        if (n) idx.push(2 * n - 2, 2 * n, 2 * n - 1, 2 * n - 1, 2 * n, 2 * n + 1);
-        n++;
-      }
-      if (n < 2) continue;
-      g.add(meshFrom(pos, idx, redM));
+  const redM = mat(ICE.red, { roughness: 0.45, side: THREE.DoubleSide, ...bias(1) });
+  for (const side of [-1, 1]) {
+    const pos: number[] = [];
+    const idx: number[] = [];
+    let n = 0;
+    const x0 = xR - dir * pr;
+    const x1 = xF - dir * pr; // the flat flank ends where the nose's plan rounding begins
+    for (let i = 0; i <= 600; i++) {
+      const x = x0 + ((x1 - x0) * i) / 600;
+      const [lo, hi0] = iceStripe(c, x);
+      const hi = Math.min(hi0, flankTopAt(x));
+      if (hi <= lo) break;
+      pos.push(x, lo, side * (W / 2 + 0.004), x, hi, side * (W / 2 + 0.004));
+      if (n) idx.push(2 * n - 2, 2 * n, 2 * n - 1, 2 * n - 1, 2 * n, 2 * n + 1);
+      n++;
     }
+    if (n < 2) continue;
+    g.add(meshFrom(pos, idx, redM));
+  }
 }
 function ice2Front(c: NoseCtx): void {
   const { g, W, bb, xF, dir, pr, glass, cut, surf, tAtY, tAtYRaw, patch, gridMesh, frontOnly, flankTopAt } = c;
@@ -462,7 +462,7 @@ function ice2Front(c: NoseCtx): void {
         for (let k = 0; k < ps.count; k++) ps.setZ(k, side * (W / 2 + 0.014));
         ps.needsUpdate = true;
         geo.computeVertexNormals();
-        const m = mesh(geo, mat(ICE.glass, { roughness: 0.12, metalness: 0.4, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+        const m = mesh(geo, mat(ICE.glass, { roughness: 0.12, metalness: 0.4, side: THREE.DoubleSide, ...bias(4) }));
         m.castShadow = false;
         g.add(m);
       }

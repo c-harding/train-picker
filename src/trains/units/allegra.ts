@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { flatOn, mat, mesh } from '../../util';
+import { bias, flatOn, mat, mesh } from '../../util';
 import { addEmblemAt, EMBLEM_H } from '../kit/lettering';
 import { RAIL_TOP } from '../../railway';
 import type { CarSpec, UnitType } from '../types';
 import { consist } from '../consist';
-import { lampMaterial, lampOn, roundedRect } from '../kit/parts';
+import { lampMaterial, lampOn, roundedRectGeo } from '../kit/parts';
 import { EMU_SPECS, rankedUnits, unitCars, unitSaloon } from '../kit/units';
 import { grabHandles, type NoseCtx, type NoseFrame, type NoseType, seamedDoor } from '../kit/nose';
 import { ALLEGRA_GREY_FROM, DESIRO_ML, desiroBlackBand, desiroCouplerY, desiroPane, makeDesiroCar, WIN_SURROUND } from '../kit/desiroCar';
@@ -484,8 +484,8 @@ function allegraExtras(c: NoseCtx): void {
   // its bottom level with the passenger windows'
   const top = c.D.eaves - WIN_SURROUND;
   const bot = RAIL_TOP + L.win[0];
-  const border = mat(L.black, { roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  const paneD = mat(L.glass, { roughness: 0.15, metalness: 0.3, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+  const border = mat(L.black, { roughness: 0.5, side: THREE.DoubleSide, ...bias(3) });
+  const paneD = mat(L.glass, { roughness: 0.15, metalness: 0.3, side: THREE.DoubleSide, ...bias(5) });
   // On the curved side of the nose, from the pillar beside the windscreen back to the flat side
   {
     // Its border's front edge runs along EF; the glass is 5 cm inside the border all round
@@ -569,6 +569,6 @@ function allegraExtras(c: NoseCtx): void {
   const handle = mat(0xd9dcdf, { metalness: 0.6, roughness: 0.35 });
   const [dw0, dw1] = CD.win.map((h) => RAIL_TOP + h);
   const add = flatOn(g, W / 2);
-  for (const side of [-1, 1]) add(new THREE.ShapeGeometry(roundedRect(CD.w - 0.2, dw1 - dw0, 0.06) as THREE.Shape, 6), pane, dx, (dw0 + dw1) / 2, side, 0.02);
+  for (const side of [-1, 1]) add(roundedRectGeo(CD.w - 0.2, dw1 - dw0, 0.06), pane, dx, (dw0 + dw1) / 2, side, 0.02);
   grabHandles(c, dx, CD.w, y0 + 1.0, 1.1, handle);
 }

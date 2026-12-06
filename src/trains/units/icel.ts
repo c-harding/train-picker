@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { letterFont, letterGeometry } from '../../wallLetters';
 import type { Font } from 'opentype.js';
-import { box, flatOn, mat, mesh, meshFrom, shared } from '../../util';
+import { bias, box, flatOn, mat, mesh, meshFrom, shared } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarSpec, DoorCar, Drawbar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, ICE_LETTERS } from '../liveries';
-import { addHangingCoupling, cornerArcs, COUPLING_Y, curveRoofEnd, iceSkirtSection, lampMaterial, roundedRect } from '../kit/parts';
+import { addHangingCoupling, cornerArcs, COUPLING_Y, curveRoofEnd, iceSkirtSection, lampMaterial, roundedRect, roundedRectGeo } from '../kit/parts';
 import { addDbLogo, addSideLetters } from '../kit/lettering';
 import { addPlateBuffers, type SideBuffer } from '../kit/buffers';
 import { addUnitPantograph } from '../kit/pantograph';
@@ -23,7 +23,7 @@ function addStepPocket(g: THREE.Group, x0: number, x1: number, side: number, hw:
   const top = tread + (top0 - tread0);
   const w = Math.abs(x1 - x0);
   const xm = (x0 + x1) / 2;
-  onSide(new THREE.PlaneGeometry(w, top - tread), mat(0x2a2d30, { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), xm, RAIL_TOP + (tread + top) / 2, side, 0.002);
+  onSide(new THREE.PlaneGeometry(w, top - tread), mat(0x2a2d30, { roughness: 0.8, ...bias(3) }), xm, RAIL_TOP + (tread + top) / 2, side, 0.002);
   g.add(box(w, 0.025, 0.08, mat(0x8a9096, { roughness: 0.6 }), xm, RAIL_TOP + tread + 0.0125, side * (hw - 0.035)));
 }
 
@@ -294,11 +294,11 @@ function iclDoors(car: DoorCar): number[] {
 const ICL_MATS = Object.freeze({
   dark: shared(mat(ICL.dark, { roughness: 0.7 })),
   white: shared(mat(ICL.white, { roughness: 0.4 })),
-  seam: shared(mat(0x9aa0a6, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })),
+  seam: shared(mat(0x9aa0a6, { roughness: 0.7, ...bias(3) })),
   rail: shared(mat(0xc9ccd0, { metalness: 0.5, roughness: 0.4 })),
   ladder: shared(mat(0x5b6166, { roughness: 0.6 })),
   border: shared(mat(0x15181b, { roughness: 0.6 })),
-  sideGlass: shared(mat(BAND_GLASS, { roughness: 0.15, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })),
+  sideGlass: shared(mat(BAND_GLASS, { roughness: 0.15, metalness: 0.2, ...bias(4) })),
 });
 
 /**
@@ -523,10 +523,10 @@ function makeIceLCar(c: UnitCar, index: number): Car {
   const hw = D.width / 2;
   const M = {
     whiteD: new THREE.MeshStandardMaterial({ color: ICL.white, roughness: 0.4, side: THREE.DoubleSide }),
-    glass: mat(BAND_GLASS, { roughness: 0.15, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
-    redM: mat(ICL.red, { roughness: 0.45, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
-    bandM: mat(0x15171a, { roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
-    frameM: mat(0x15171a, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+    glass: mat(BAND_GLASS, { roughness: 0.15, metalness: 0.2, ...bias(4) }),
+    redM: mat(ICL.red, { roughness: 0.45, side: THREE.DoubleSide, ...bias(1) }),
+    bandM: mat(0x15171a, { roughness: 0.4, ...bias(3) }),
+    frameM: mat(0x15171a, { roughness: 0.5, ...bias(3) }),
   };
   const at = (d: number) => -c.len / 2 + d;
   const inner = c.len / 2 - D.jointGap / 2;
@@ -720,8 +720,8 @@ function addPaneBand(k: IclCarCtx, parent: THREE.Object3D, xs: number[][], gy0: 
   const [xa, xb] = [Math.min(...all) - inset, Math.max(...all) + inset];
   const [y0, y1] = [railY(gy0) - inset, railY(gy1) + inset];
   const f = flatOn(parent, k.hw);
-  f(new THREE.ShapeGeometry(roundedRect(xb - xa, y1 - y0, 0.12) as THREE.Shape, 6), k.M.bandM, (xa + xb) / 2, (y0 + y1) / 2, side, 0.011);
-  for (const [p0, p1] of xs) f(new THREE.ShapeGeometry(roundedRect(Math.abs(p1 - p0), gy1 - gy0, 0.08) as THREE.Shape, 6), k.M.glass, (p0 + p1) / 2, railY((gy0 + gy1) / 2), side, 0.015);
+  f(roundedRectGeo(xb - xa, y1 - y0, 0.12), k.M.bandM, (xa + xb) / 2, (y0 + y1) / 2, side, 0.011);
+  for (const [p0, p1] of xs) f(roundedRectGeo(Math.abs(p1 - p0), gy1 - gy0, 0.08), k.M.glass, (p0 + p1) / 2, railY((gy0 + gy1) / 2), side, 0.015);
 }
 
 /**
@@ -1021,8 +1021,8 @@ function makeIceLLoco(c: UnitCar, index: number): Car {
     const [zb, zt] = [across(3.08), across(3.43)];
     const span = Math.hypot(zb - zt, 0.35);
     const lean = Math.atan2(zb - zt, 0.35);
-    const panelM = mat(0xd5d8db, { roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    const slatM = mat(0xa4a9ae, { roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    const panelM = mat(0xd5d8db, { roughness: 0.6, ...bias(2) });
+    const slatM = mat(0xa4a9ae, { roughness: 0.6, ...bias(3) });
     for (const e of [-1, 1]) addRoofGrilles(g, e * 3.6, y(3.255), (zb + zt) / 2 + 0.012, 5.6, span, -lean, 0, { n: 7, h: 0.018, out: 0.002 }, panelM, slatM);
   }
   const roofTop = D.eaves + D.roofRise;
@@ -1092,14 +1092,14 @@ function iclLamps(c: NoseCtx): void {
     const xAxis = new THREE.Vector3(0, 1, 0).cross(n).normalize();
     const yAxis = n.clone().cross(xAxis).normalize();
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, n));
-    const housing = mesh(new THREE.ShapeGeometry(roundedRect(0.34, 0.2, 0.06) as THREE.Shape, 6), mat(0x2a2d30, { roughness: 0.4 }));
+    const housing = mesh(roundedRectGeo(0.34, 0.2, 0.06), mat(0x2a2d30, { roughness: 0.4 }));
     housing.position.copy(p).addScaledVector(n, 0.012);
     housing.quaternion.copy(q);
     g.add(housing);
     // A white lamp outboard, a red one inboard: lit at the front / rear of the train.
     const out = xAxis.clone().multiplyScalar(Math.sign(xAxis.z) === Math.sign(e) ? 1 : -1);
     for (const [off, kind, lit] of [[0.075, 'white', o.frontOfTrain], [-0.075, 'red', o.rearOfTrain]] as const) {
-      const glow = mesh(new THREE.ShapeGeometry(roundedRect(0.12, 0.13, 0.04) as THREE.Shape, 6), lampMaterial(kind, lit));
+      const glow = mesh(roundedRectGeo(0.12, 0.13, 0.04), lampMaterial(kind, lit));
       glow.position.copy(p).addScaledVector(n, 0.016).addScaledVector(out, off);
       glow.quaternion.copy(q);
       g.add(glow);

@@ -20,6 +20,9 @@ export function mat(color: number, extra: THREE.MeshStandardMaterialParameters =
   return new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra });
 }
 
+/** Material options that draw a surface n steps nearer than it lies (polygon offset), so it wins against the surface it's laid on. */
+export const bias = (n: number) => ({ polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
+
 export function mesh(geo: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
   const m = new THREE.Mesh(geo, material);
   m.position.set(x, y, z);

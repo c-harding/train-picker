@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { box, flatOn, mat, mesh } from '../../util';
+import { bias, box, flatOn, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarSpec, DoorCar, UnitCar, UnitType } from '../types';
@@ -266,8 +266,8 @@ function makeTramCar(c: UnitCar, index: number): Car {
   const g = new THREE.Group();
   const onSide = flatOn(g, D.width / 2);
   const red = mat(FX.red, { roughness: 0.4 });
-  const black = mat(FX.black, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  const glass = mat(FX.glass, { roughness: 0.15, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const black = mat(FX.black, { roughness: 0.5, ...bias(3) });
+  const glass = mat(FX.glass, { roughness: 0.15, metalness: 0.3, ...bias(4) });
   const stepMat = mat(0x9ea3a8, { roughness: 0.45, metalness: 0.4 });
   const narrowAt = (x: number) => Math.min(c.cabFront ? taper(c.len / 2 - x) : 1, c.cabRear ? taper(c.len / 2 + x) : 1);
   const behindTip = (x: number) => Math.min(c.cabFront ? c.len / 2 - x : Infinity, c.cabRear ? c.len / 2 + x : Infinity);
@@ -671,7 +671,7 @@ function tramLamps(c: NoseCtx): void {
 /** The front: a large windscreen in a black border, the destination display over it. */
 function tramFront(c: NoseCtx): void {
   const { g, tAtY, patch } = c;
-  const glass = mat(FX.glass, { roughness: 0.15, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const glass = mat(FX.glass, { roughness: 0.15, metalness: 0.2, ...bias(4) });
   const y = (h: number) => RAIL_TOP + h;
   const blackM = mat(FX.black, { roughness: 0.45 });
   // (all the way round to the sides, where it carries on along them: see makeTramCar)

@@ -4,7 +4,7 @@ import { RAIL_TOP } from '../../railway';
 import type { CarEnds, DoorCar, Panto, UnitType } from '../types';
 import { consist } from '../consist';
 import { BAND_GLASS, RJ } from '../liveries';
-import { archRound, roundedRect } from '../kit/parts';
+import { archRound, roundedRectGeo } from '../kit/parts';
 import { bufferBlocks, type NoseCtx, type NoseType, plainSkirt, roundLamps } from '../kit/nose';
 import { DESIRO_ML, desiroBlackBand, desiroCouplerY, desiroLayout, desiroLogo, desiroPane, makeDesiroCar } from '../kit/desiroCar';
 import { EMU_SPECS, flirtUnits, unitRun, unitsOfFour } from '../kit/units';
@@ -116,7 +116,7 @@ function desiroExtras(c: NoseCtx): void {
   const [w0, w1] = DW.y.map((h) => RAIL_TOP + h);
   const pane = desiroPane();
   const add = flatOn(g, W / 2);
-  for (const side of [-1, 1]) add(new THREE.ShapeGeometry(roundedRect(DW.x[1] - DW.x[0], w1 - w0, 0.08) as THREE.Shape, 6), pane, xF - dir * (DW.x[0] + DW.x[1]) / 2, (w0 + w1) / 2, side, 0.012);
+  for (const side of [-1, 1]) add(roundedRectGeo(DW.x[1] - DW.x[0], w1 - w0, 0.08), pane, xF - dir * (DW.x[0] + DW.x[1]) / 2, (w0 + w1) / 2, side, 0.012);
   // Not on the KISS, whose nose reaches the full roof height
   if (L.hump <= 0) return;
   // The cab's raised, arched roof carried back behind the nose, then dropping

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
-import { box, flatOn, mat, mesh, meshFrom } from '../../util';
+import { bias, box, flatOn, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car } from '../types';
 import { consist } from '../consist';
-import { addSnowplough, archRound, dualLampMaterial, lampMaterial, lampOn, roundedRect, S423_DOOR, SKIRT } from './parts';
+import { addSnowplough, archRound, dualLampMaterial, lampMaterial, lampOn, roundedRectGeo, S423_DOOR, SKIRT } from './parts';
 import { addDbLogo, addEmblemAt } from './lettering';
 import type { SideBuffer } from './buffers';
 import { endWheelbase, UNIT_WHEEL_R } from './units';
@@ -286,7 +286,7 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
       });
       return out;
     };
-    const m0 = mat(color, { roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    const m0 = mat(color, { roughness: 0.5, side: THREE.DoubleSide, ...bias(1) });
     poly = clip(poly, (p) => p.y >= y0, y0);
     poly = clip(poly, (p) => p.y <= y1, y1);
     if (poly.length < 3) return;
@@ -659,10 +659,10 @@ export function skirtStrip(c: NoseCtx, u0: number, y: number, m: THREE.Material,
 export function driverDoorWindow(c: NoseCtx, dx: number, winBottom: number, winTop: number): void {
   const { g, W } = c;
   const winH = winTop - winBottom;
-  const doorGlass = mat(0x2a333c, { roughness: 0.12, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const doorGlass = mat(0x2a333c, { roughness: 0.12, metalness: 0.4, ...bias(4) });
   // depth-biased and clear of the FLIRT's blue band, so it doesn't flicker against it
   const add = flatOn(g, W / 2);
-  for (const side of [-1, 1]) add(new THREE.ShapeGeometry(roundedRect(S423_DOOR.paneW, winH, 0.08) as THREE.Shape, 6), doorGlass, dx, winTop - winH / 2, side, 0.02);
+  for (const side of [-1, 1]) add(roundedRectGeo(S423_DOOR.paneW, winH, 0.08), doorGlass, dx, winTop - winH / 2, side, 0.02);
 }
 
 /** A hinged door outlined by its seams on both flanks: width w, centred at dx, from y0 to y1. */

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mat, mesh } from './util';
+import { bias, mat, mesh } from './util';
 import { FLANGEWAY, RAIL_H, RAIL_TOP, RAIL_W, RAIL_Y } from './railway';
 import { consist } from './trains/consist';
 import { grassTrack, GROUND_Y, RAMP_LEN } from './layout';
@@ -244,7 +244,7 @@ export function addTramStop(parent: THREE.Object3D, f: StopFrame): void {
   const lineGeo = new THREE.BufferGeometry();
   lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
   lineGeo.computeVertexNormals();
-  const lineMesh = mesh(lineGeo, mat(0xf2c94c, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+  const lineMesh = mesh(lineGeo, mat(0xf2c94c, { ...bias(4) }));
   lineMesh.castShadow = false;
   parent.add(lineMesh);
 }

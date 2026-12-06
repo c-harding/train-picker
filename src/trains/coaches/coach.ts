@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { letterFont, letterGeometry } from '../../wallLetters';
-import { box, mat, mesh } from '../../util';
+import { bias, box, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CoachCar, CoachLivery, CoachType } from '../types';
 import { consist } from '../consist';
-import { addSnowplough, archedRoof, archRound, BODY_BOTTOM, BUFFER_REACH, CARRIAGE_HOOK_REACH, COUPLING_Y, curveRoofEnd, lampMaterial, REAR_BUFFER_REACH, roundedRect, SKIRT, TRAIN_WIDTH } from '../kit/parts';
+import { addSnowplough, archedRoof, archRound, BODY_BOTTOM, BUFFER_REACH, CARRIAGE_HOOK_REACH, COUPLING_Y, curveRoofEnd, lampMaterial, REAR_BUFFER_REACH, roundedRectGeo, SKIRT, TRAIN_WIDTH } from '../kit/parts';
 import { addSideLetters } from '../kit/lettering';
 import { addRoundBuffers, type SideBuffer } from '../kit/buffers';
 import { addWheels } from '../kit/wheels';
@@ -41,7 +41,7 @@ function carriageMaterials(livery: CoachLivery) {
     band: mat(livery.band, { roughness: 0.5 }),
     line: mat(livery.red, { roughness: 0.5 }),
     // Depth-biased a step further than the Railjet's black window surround, so it draws over it
-    glass: mat(livery.glass, { roughness: 0.15, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    glass: mat(livery.glass, { roughness: 0.15, metalness: 0.2, ...bias(4) }),
     seam: mat(0x15243d),
     steelStep: mat(0x6d7378, { metalness: 0.6, roughness: 0.45 }),
     under: mat(livery.under),
@@ -247,7 +247,7 @@ function carriageDoorLayout({ livery, L, cab, cabStart }: CarriageBuild): { rear
 
 /** A window pane with rounded corners on one side of the body, `out` proud of it. */
 function sidePane(glass: THREE.Material, w: number, h: number, x: number, y: number, side: number, out: number): THREE.Mesh {
-  const geo = new THREE.ShapeGeometry(roundedRect(w, h, Math.min(0.14, w / 4, h / 4)) as THREE.Shape, 6);
+  const geo = roundedRectGeo(w, h, Math.min(0.14, w / 4, h / 4));
   if (side < 0) geo.rotateY(Math.PI); // face outwards on the far side
   const m = mesh(geo, glass, x, y, side * (BODY_W / 2 + out));
   m.castShadow = false;
@@ -389,9 +389,9 @@ function carriageWindows({ g, livery, m }: CarriageBuild, from: number): { span:
     const sh = h + 2 * margin;
     // Depth-biased towards the camera, so it never fights the livery underneath (which
     // a small gap alone can't prevent far away, where depth precision is coarse)
-    const black = mat(0x111214, { roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const black = mat(0x111214, { roughness: 0.4, ...bias(2) });
     for (const side of [-1, 1]) {
-      const geo = new THREE.ShapeGeometry(roundedRect(w, sh, paneR + margin) as THREE.Shape, 8);
+      const geo = roundedRectGeo(w, sh, paneR + margin, 8);
       if (side < 0) geo.rotateY(Math.PI);
       g.add(mesh(geo, black, mid, y, side * (BODY_W / 2 + 0.02))); // clear of the livery layers (≤ 5 mm)
     }

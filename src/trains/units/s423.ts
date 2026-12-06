@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { letterFont } from '../../wallLetters';
-import { box, flatOn, mat, mesh } from '../../util';
+import { bias, box, flatOn, mat, mesh } from '../../util';
 import { stock } from '../../stock';
 import type { Car, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, DARK_GREY, DB_RED } from '../liveries';
-import { archedRoof, doorSpans, fillWindows, lampMaterial, lampOn, roundedRect, S423_DOOR } from '../kit/parts';
+import { archedRoof, doorSpans, fillWindows, lampMaterial, lampOn, roundedRect, roundedRectGeo, S423_DOOR } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { addUnitPantograph } from '../kit/pantograph';
 import { EMU_SPECS, MIDDLE_PANTOS, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, unitsOfFour } from '../kit/units';
@@ -58,7 +58,7 @@ function make423Car(c: UnitCar, index: number): Car {
   const grey = mat(0xc9cdd0, { roughness: 0.5 });
   const dark = mat(0x34383c, { roughness: 0.7 });
   const [glassColor, glassMetal] = consist.unit?.glass ?? [BAND_GLASS, 0.2];
-  const glass = mat(glassColor, { roughness: 0.15, metalness: glassMetal, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const glass = mat(glassColor, { roughness: 0.15, metalness: glassMetal, ...bias(4) });
   const [xa, xb] = unitBody(c);
   const bodyL = xb - xa;
   const mid = (xa + xb) / 2;
@@ -94,7 +94,7 @@ function make423Car(c: UnitCar, index: number): Car {
   // A thin grey stripe along both sides above the windows, its top edge level with the
   // doors' tops, running the length of the body and on along the nose's flanks
   for (const side of [-1, 1]) {
-    g.add(box(sideL, S423_TOP_STRIPE.h, 0.01, mat(0xc9cdd0, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), sideMid, bb + S423_TOP_STRIPE.top - S423_TOP_STRIPE.h / 2, side * (W / 2 + 0.005)));
+    g.add(box(sideL, S423_TOP_STRIPE.h, 0.01, mat(0xc9cdd0, { roughness: 0.5, ...bias(1) }), sideMid, bb + S423_TOP_STRIPE.top - S423_TOP_STRIPE.h / 2, side * (W / 2 + 0.005)));
   }
   for (const x of doors) {
     for (const side of [-1, 1]) {
@@ -104,16 +104,16 @@ function make423Car(c: UnitCar, index: number): Car {
       const bw = 0.0125;
       const h = doorTop - doorBottom;
       const rr = (w: number, hh: number, r: number) => {
-        const geo = new THREE.ShapeGeometry(roundedRect(w, hh, r) as THREE.Shape, 6);
+        const geo = roundedRectGeo(w, hh, r);
         if (side < 0) geo.rotateY(Math.PI);
         return geo;
       };
-      g.add(mesh(rr(doorW, h, S423_DOOR.r), mat(0x34383c, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), x, (doorBottom + doorTop) / 2, side * (W / 2 + 0.012)));
-      g.add(mesh(rr(doorW - 2 * bw, h - 2 * bw, S423_DOOR.r - bw), mat(0xbfc4c8, { roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), x, (doorBottom + doorTop) / 2, side * (W / 2 + 0.014)));
+      g.add(mesh(rr(doorW, h, S423_DOOR.r), mat(0x34383c, { roughness: 0.7, ...bias(1) }), x, (doorBottom + doorTop) / 2, side * (W / 2 + 0.012)));
+      g.add(mesh(rr(doorW - 2 * bw, h - 2 * bw, S423_DOOR.r - bw), mat(0xbfc4c8, { roughness: 0.4, ...bias(2) }), x, (doorBottom + doorTop) / 2, side * (W / 2 + 0.014)));
       g.add(box(0.025, h, 0.012, dark, x, (doorBottom + doorTop) / 2, side * (W / 2 + 0.016))); // the gap between the leaves
       // One window in the middle of each leaf, the same height as the passenger windows
       for (const dx of [-doorW / 4, doorW / 4]) {
-        const geo = new THREE.ShapeGeometry(roundedRect(S423_DOOR.paneW, S423_WIN.h, 0.1) as THREE.Shape, 6);
+        const geo = roundedRectGeo(S423_DOOR.paneW, S423_WIN.h, 0.1);
         if (side < 0) geo.rotateY(Math.PI);
         g.add(mesh(geo, glass, x + dx, bb + S423_WIN.centre, side * (W / 2 + 0.02)));
       }
@@ -127,7 +127,7 @@ function make423Car(c: UnitCar, index: number): Car {
   // Windows about 1.25 m wide with wide pillars between them
   for (const [a, b] of doorSpans(pa + (c.cabRear ? 0.2 : 0.45), doors, doorW, 0.3, pb - (c.cabFront ? 0.2 : 0.45))) {
     for (const { x, w } of fillWindows(a, b, 1.25, S423_LAYOUT.pillar)) {
-      for (const side of [-1, 1]) onSide(new THREE.ShapeGeometry(roundedRect(w, winH, 0.12) as THREE.Shape, 6), glass, x, winY, side, 0.012);
+      for (const side of [-1, 1]) onSide(roundedRectGeo(w, winH, 0.12), glass, x, winY, side, 0.012);
     }
   }
 
@@ -204,12 +204,12 @@ function s423Cab(c: NoseCtx): void {
   const bw = 0.0125;
   const ring = roundedRect(dw, y1 - y0, S423_DOOR.r) as THREE.Shape;
   ring.holes.push(roundedRect(dw - 2 * bw, y1 - y0 - 2 * bw, S423_DOOR.r - bw, new THREE.Path()) as THREE.Path);
-  const ringMat = mat(0x34383c, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const ringMat = mat(0x34383c, { roughness: 0.7, ...bias(2) });
   // Below it a step let into the side: a dark recess in the lower half of the silver
   // band, with a metal tread along its bottom
   const s0 = bb + S423_STRIPES.dark;
   const s1 = (bb + S423_STRIPES.dark + bb + S423_STRIPES.silver) / 2;
-  const recess = mat(0x16181a, { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const recess = mat(0x16181a, { roughness: 0.8, ...bias(3) });
   const tread = mat(0xa9afb6, { metalness: 0.4, roughness: 0.45 });
   for (const side of [-1, 1]) {
     const rg = new THREE.ShapeGeometry(ring, 6);

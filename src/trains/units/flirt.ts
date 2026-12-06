@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { letterFont } from '../../wallLetters';
-import { box, flatOn, mat, mesh } from '../../util';
+import { bias, box, flatOn, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, DoorCar, Panto, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BRB } from '../liveries';
-import { archedRoof, doorSpans, fillWindows, roundedRect, SKIRT } from '../kit/parts';
+import { archedRoof, doorSpans, fillWindows, roundedRectGeo, SKIRT } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { addUnitPantograph, FOLDED_PANTO_REACH } from '../kit/pantograph';
 import { EMU_SPECS, endWheelbase, flirtUnits, UNIT_WHEEL_R, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon } from '../kit/units';
@@ -79,12 +79,12 @@ function makeFlirtCar(c: UnitCar, index: number): Car {
   const blue = mat(BRB.blue, { roughness: 0.45 });
   const roofBlack = mat(0x1d1f21, { roughness: 0.7 });
   const dark = mat(0x34383c, { roughness: 0.7 });
-  const glass = mat(0x1a2128, { roughness: 0.15, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const glass = mat(0x1a2128, { roughness: 0.15, metalness: 0.3, ...bias(4) });
   const [xa, xb] = unitBody(c);
   const mid = (xa + xb) / 2;
   const bb = D.bodyBottom;
   const top = D.eaves; // the flat roof: level with the bottom of the curved part
-  const bandMat = mat(BRB.blue, { roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const bandMat = mat(BRB.blue, { roughness: 0.45, ...bias(1) });
 
   // Roof: curved (blue) over the half of the body towards each cab, flat elsewhere; a
   // railcar has the curve only over each cab's stretch, short of its pantographs
@@ -164,7 +164,7 @@ function makeFlirtCar(c: UnitCar, index: number): Car {
       g.add(mesh(skirt, grey));
       // A blue line along its bottom edge
       const line = new THREE.ShapeGeometry(outline(FLIRT_SKIRT, RAIL_TOP + FLIRT_SKIRT_LINE));
-      const lineMat = mat(BRB.blue, { roughness: 0.45, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+      const lineMat = mat(BRB.blue, { roughness: 0.45, side: THREE.DoubleSide, ...bias(1) });
       for (const side of [-1, 1]) {
         const m = mesh(line, lineMat, 0, 0, side * (W / 2 + 0.004));
         m.castShadow = false; // thin double-sided panel
@@ -178,8 +178,8 @@ function makeFlirtCar(c: UnitCar, index: number): Car {
   const doorW = FLIRT_DOOR.w;
   const doorTop = RAIL_TOP + 3.25;
   const doorBottom = RAIL_TOP + FLIRT_DOOR_BOTTOM;
-  const yellow = mat(BRB.yellow, { roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const doorGapMat = mat(0x34383c, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+  const yellow = mat(BRB.yellow, { roughness: 0.45, ...bias(2) });
+  const doorGapMat = mat(0x34383c, { roughness: 0.7, ...bias(6) });
   for (const x of doors) {
     for (const side of [-1, 1]) {
       g.add(box(doorW, doorTop - doorBottom, 0.012, yellow, x, (doorBottom + doorTop) / 2, side * (W / 2 + 0.01)));
@@ -187,7 +187,7 @@ function makeFlirtCar(c: UnitCar, index: number): Car {
       g.add(box(0.025, doorTop - doorBottom, 0.016, doorGapMat, x, (doorBottom + doorTop) / 2, side * (W / 2 + 0.014)));
       const [p0, p1] = FLIRT_DOOR.pane.map((y) => RAIL_TOP + y);
       for (const dx of [-FLIRT_DOOR.paneX, FLIRT_DOOR.paneX]) {
-        const geo = new THREE.ShapeGeometry(roundedRect(FLIRT_DOOR.paneW, p1 - p0, 0.1) as THREE.Shape, 6);
+        const geo = roundedRectGeo(FLIRT_DOOR.paneW, p1 - p0, 0.1);
         if (side < 0) geo.rotateY(Math.PI);
         g.add(mesh(geo, glass, x + dx, (p0 + p1) / 2, side * (W / 2 + 0.022)));
       }
@@ -204,7 +204,7 @@ function makeFlirtCar(c: UnitCar, index: number): Car {
     const cabSide = (i === 0 && c.cabRear) || (i === spans.length - 1 && c.cabFront);
     const [y0, y1] = (cabSide ? FLIRT_WIN.high : FLIRT_WIN.low).map((y) => RAIL_TOP + y);
     for (const { x, w } of fillWindows(a, b, FLIRT_WIN.w, FLIRT_WIN.pillar)) {
-      for (const side of [-1, 1]) onSide(new THREE.ShapeGeometry(roundedRect(w, y1 - y0, 0.08) as THREE.Shape, 6), glass, x, (y0 + y1) / 2, side, 0.012);
+      for (const side of [-1, 1]) onSide(roundedRectGeo(w, y1 - y0, 0.08), glass, x, (y0 + y1) / 2, side, 0.012);
     }
   });
 

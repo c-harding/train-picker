@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { box, flatOn, mat, mesh } from '../../util';
+import { bias, box, flatOn, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarSpec, DoorCar, UnitCar, UnitType } from '../types';
@@ -250,10 +250,10 @@ function makeRCar(c: UnitCar, index: number): Car {
   const g = new THREE.Group();
   const onSide = flatOn(g, D.width / 2);
   const blue = mat(R22.blue, { roughness: 0.4 });
-  const black = mat(R22.black, { roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  const silver = mat(R22.silver, { roughness: 0.35, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const glass = mat(R22.glass, { roughness: 0.15, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const skirt = mat(R22.skirt, { roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const black = mat(R22.black, { roughness: 0.5, ...bias(3) });
+  const silver = mat(R22.silver, { roughness: 0.35, metalness: 0.4, ...bias(2) });
+  const glass = mat(R22.glass, { roughness: 0.15, metalness: 0.2, ...bias(4) });
+  const skirt = mat(R22.skirt, { roughness: 0.6, ...bias(2) });
   const [xa, xb] = unitBody(c);
   const ends = [...(c.cabFront ? [{ e: 1, ...R22.cab }] : []), ...(c.cabRear ? [{ e: -1, from: R22.rear.from, screenRear: R22.rear.screenRear }] : [])];
   /** Its ends at gangways (no nose there): +1 its front, −1 its rear; the body's end there. */
@@ -596,7 +596,7 @@ function rFront(c: NoseCtx): void {
   const y = (h: number) => RAIL_TOP + h;
   const [s0, s1] = R22.front.screen;
   const black = mat(R22.black, { roughness: 0.45 });
-  const glass = mat(R22.glass, { roughness: 0.15, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const glass = mat(R22.glass, { roughness: 0.15, metalness: 0.2, ...bias(4) });
   // (round the corners onto them, as far back as R22.cab.screenRear at the windscreen's middle:
   // u there found by halving)
   const ym = y((s0 + s1) / 2);
@@ -667,7 +667,7 @@ function rFront(c: NoseCtx): void {
   // (the glass and the display behind it flush with the border's face, not standing proud of it: a
   // millimetre out, drawn in front of it by depth offsets)
   patch(rounded(y(s0), rBottom - BORDER, BORDER, 1), rounded(y(s1), rBorder - BORDER, BORDER), -uIn, uIn, 0.007, glass);
-  patch((u) => tAtY(u, e0), rounded(e1, rBorder - BORDER, BORDER), -uIn, uIn, 0.008, mat(0x0d0e0f, { roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
+  patch((u) => tAtY(u, e0), rounded(e1, rBorder - BORDER, BORDER), -uIn, uIn, 0.008, mat(0x0d0e0f, { roughness: 0.3, ...bias(6) }));
   const t = tAtY(0, (e0 + e1) / 2);
   const n = normal(t, 0);
   frontDestination(g, R22.destLook, 0.6 * consist.dim.width - 0.1, surf(t, 0).addScaledVector(n, 0.015), n);
