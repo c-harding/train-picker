@@ -109,21 +109,25 @@ function addBeds(g: THREE.Group, R: number, leadStart: number, tunnelReach: { in
   const ballast = new THREE.Mesh(loopBandGeometry((d) => -loopReach(d).inner, (d) => TRACK_SPACING + loopReach(d).outer, BED_TOP), ballastMat);
   ballast.receiveShadow = true;
   g.add(ballast);
-  // (?debug=reach) Each track's own reach, as a coloured band just over the bed: the train's red, the outer blue
-  if (DEBUG.has('reach'))
-    for (const [o, color, y] of [[0, 0xff3030, 0.004], ...(TRACKS === 2 ? [[TRACK_SPACING, 0x3060ff, 0.008]] : [])] as [number, number, number][]) {
-      const band = new THREE.Mesh(
-        loopBandGeometry((d) => o - trackReach(d, o).inner, (d) => o + trackReach(d, o).outer, Math.max(BED_TOP, GROUND_Y) + y),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false }),
-      );
-      band.renderOrder = 3;
-      g.add(band);
-    }
   const leadBallast = new THREE.Mesh(leadBallastGeometry(R, leadStart, homeEnds, homeNear), ballastMat);
   leadBallast.position.y = LEAD_BED_TOP;
   leadBallast.receiveShadow = true;
   g.add(leadBallast);
   return ballastMat;
+}
+
+/** (?debug=reach) Each track's own reach round the loop, as a band just over the bed: the train's red, the outer one blue. */
+function addReachBands(g: THREE.Group): void {
+  const band = (o: number, color: number, lift: number) => {
+    const mesh = new THREE.Mesh(
+      loopBandGeometry((d) => o - trackReach(d, o).inner, (d) => o + trackReach(d, o).outer, Math.max(BED_TOP, GROUND_Y) + lift),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false }),
+    );
+    mesh.renderOrder = 3;
+    g.add(mesh);
+  };
+  band(0, 0xff3030, 0.004);
+  if (TRACKS === 2) band(TRACK_SPACING, 0x3060ff, 0.008);
 }
 
 /**
@@ -402,6 +406,7 @@ export function buildWorld(): void {
   const homeNear = TRACKS === 2 ? platformEdge(Math.max(...homeEnds.map((x) => leadReach(x, leadStart).inner))) : null;
 
   const ballastMat = addBeds(world, R, leadStart, tunnelReach, slopeStart, homeX, homeEnds, homeNear);
+  if (DEBUG.has('reach')) addReachBands(world);
 
   const two = TRACKS === 2;
   // (the junction built about its corner's centre, its curves there of the corner's radius: see junctionShift)
