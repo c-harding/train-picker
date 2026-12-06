@@ -14,7 +14,7 @@ import { endWheelbase, UNIT_WHEEL_R } from './units';
  * How far a nose's corners are rounded back in plan: as much as the roof's rise, except
  * where the roof is far more arched than the front is rounded (the KISS: planRound).
  */
-export const noseRound = () => (consist.dim as { planRound?: number }).planRound ?? consist.dim.roofRise;
+export const noseRound = () => consist.dim.planRound ?? consist.dim.roofRise;
 /** A cab nose: its shape, livery and fittings (buildNose builds it; heights above the ground). */
 export interface NoseType {
   /** The body's colour and roughness (default 0.45); the flat flanks' colour if different. */

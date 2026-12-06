@@ -5,7 +5,7 @@ import type { CoachCar, CoachSpec, CoachType, Lead, TrainEntry, TrainType, UnitC
 import { consist, type Consist, setConsist } from './consist';
 import { CARRIAGE_GAP } from './kit/parts';
 import { pantoSwap } from './kit/pantograph';
-import { EMU_SPECS, UNIT_GAP, unitDoors, unitLead } from './kit/units';
+import { S423_SPEC, UNIT_GAP, unitDoors, unitLead } from './kit/units';
 import { COACH_ROOF, doorCentre } from './kit/carriage';
 import { DB_LOCO, EC_COACHES, RJ_COACHES, RJ_LOCO } from './liveries';
 
@@ -115,7 +115,7 @@ export function deriveStock(): void {
   consist.halfGauge = consist.gauge / 2;
   consist.wheelZ = consist.halfGauge + 0.062;
   consist.sleeperLen = consist.type.sleeper ?? 2.6;
-  const spec = u?.spec ?? EMU_SPECS.s423;
+  const spec = u?.spec ?? S423_SPEC;
   consist.dim = spec.dim;
   consist.roof = u ? { eaves: spec.dim.eaves, rise: spec.dim.roofRise, width: spec.dim.width } : COACH_ROOF;
   consist.cabExtra = spec.cabExtra;

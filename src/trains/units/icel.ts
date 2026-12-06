@@ -11,8 +11,14 @@ import { addHangingCoupling, cornerArcs, COUPLING_Y, curveRoofEnd, iceSkirtSecti
 import { addDbLogo, addSideLetters } from '../kit/lettering';
 import { addPlateBuffers, type SideBuffer } from '../kit/buffers';
 import { addUnitPantograph } from '../kit/pantograph';
-import { EMU_SPECS, endWheelbase, UNIT_WHEEL_R, unitBody, unitRunningGear } from '../kit/units';
+import { endWheelbase, UNIT_WHEEL_R, unitBody, unitRunningGear, type UnitSpec } from '../kit/units';
 import { buildNose, gentleSqueeze, type NoseCtx, noseDbLogo, type NoseFrame, noseRound, type NoseType, plainSkirt, skirtFlankX, skirtStrip, SqueezeAbove } from '../kit/nose';
+
+/**
+ * The ICE L's body, cab and cab bogie: a flat roof rounded at its edges; a short, nearly upright
+ * front.
+ */
+const ICEL_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 1.06 /* the locomotive's sides reach lower: ICL.locoBottom */, eaves: RAIL_TOP + 3.02 /* the sides' tops */, roofRise: 0.93, planRound: 0.4, nose: 1.6 /* far enough back for the lean to round over into the roof without steepening first */, jointGap: 0.6, width: 3.0 }, cabExtra: 0, endBogie: 4.9 };
 
 /** The step recessed into the body under a cab door (ICL.stepPocket), on one side, at x0..x1 along the car: a dark hollow and a grey tread. */
 function addStepPocket(g: THREE.Group, x0: number, x1: number, side: number, hw: number): void {
@@ -181,25 +187,37 @@ const ICEL_NOSE: NoseType = {
   skirt: iclSkirt,
 };
 
+/** An ICE L car, with how its layout varies. */
+interface IclCar extends UnitCar {
+  /** (an intermediate car) Turned round, its door towards the driving trailer (cars 13-16), not the locomotive. */
+  turned?: boolean;
+  /** (an intermediate car) No door, laid out as car 11. */
+  doorless?: boolean;
+  /** (the driving trailer) With a passenger door near its gangway end, as in a short train. */
+  door?: boolean;
+  /** (one carriage) The end car and the driving trailer in one: the end car's end at the front, the trailer's cab at the back. */
+  solo?: boolean;
+}
+
 /**
  * The locomotive, then n carriages: the end car; intermediate cars (doors towards the locomotive),
  * from 6 with a doorless one before the last; one car turned round per 4 carriages; the driving
  * trailer, with a door when none is turned. One carriage: end car and driving trailer in one.
  */
 function icelFormation(n: number, L: number): CarSpec[] {
-  const cars: CarSpec[] = [{ len: ICL.len, cabFront: true, cabRear: true, pantoFront: 'folded', pantoRear: 'raised', role: 'power' }];
+  const cars: Omit<IclCar, 'offset'>[] = [{ len: ICL.len, cabFront: true, cabRear: true, pantoFront: 'folded', pantoRear: 'raised', role: 'power' }];
   const k = Math.max(1, n);
   const turned = Math.floor(k / 4);
   const doorless = k >= 6 ? 1 : 0;
   const forward = k - 2 - turned - doorless;
-  const coach = (o: Partial<UnitCar>): CarSpec => ({ len: L, cabFront: false, cabRear: false, pantoFront: null, pantoRear: null, role: 'coach' as const, ...o });
-  if (k === 1) cars.push({ len: L + ICL.cab.endExtra + ICL.cab.trailerExtra, cabFront: false, cabRear: true, pantoFront: null, pantoRear: null, role: 'endCar', iclSolo: true });
+  const coach = (o: Partial<IclCar>): Omit<IclCar, 'offset'> => ({ len: L, cabFront: false, cabRear: false, pantoFront: null, pantoRear: null, role: 'coach' as const, ...o });
+  if (k === 1) cars.push({ len: L + ICL.cab.endExtra + ICL.cab.trailerExtra, cabFront: false, cabRear: true, pantoFront: null, pantoRear: null, role: 'endCar', solo: true });
   else cars.push({ len: L + ICL.cab.endExtra, cabFront: false, cabRear: false, pantoFront: null, pantoRear: null, role: 'endCar' });
   const before = doorless ? forward - 1 : Math.max(0, forward);
-  for (let i = 0; i < before; i++) cars.push(coach({ iclTurned: false }));
-  if (doorless) cars.push(coach({ iclTurned: false, iclDoorless: true }), coach({ iclTurned: false }));
-  for (let i = 0; i < turned; i++) cars.push(coach({ iclTurned: true }));
-  if (k > 1) cars.push({ len: L + ICL.cab.trailerExtra, cabFront: false, cabRear: true, pantoFront: null, pantoRear: null, role: 'drivingTrailer', iclDoor: turned === 0 });
+  for (let i = 0; i < before; i++) cars.push(coach({ turned: false }));
+  if (doorless) cars.push(coach({ turned: false, doorless: true }), coach({ turned: false }));
+  for (let i = 0; i < turned; i++) cars.push(coach({ turned: true }));
+  if (k > 1) cars.push({ len: L + ICL.cab.trailerExtra, cabFront: false, cabRear: true, pantoFront: null, pantoRear: null, role: 'drivingTrailer', door: turned === 0 });
   return cars;
 }
 
@@ -254,6 +272,7 @@ function iclRun(from: number, to: number): number[][] {
   });
 }
 function iclSpec(c: UnitCar): IclSpec {
+  const { turned, doorless, door: withDoor, solo } = c as IclCar; // only ever an ICE L car, as icelFormation made it
   const C = ICL.cab;
   // A run ends gangwayGap short of the doorless gangway end B; a run behind a door starts
   // doorGap past its far edge.
@@ -266,17 +285,17 @@ function iclSpec(c: UnitCar): IclSpec {
   const dw = C.endDoor[1] - C.endDoor[0];
   // A train of one carriage: the end car's end at the front, the driving trailer's at the back,
   // the end car's door.
-  if (c.iclSolo) return { ends: [hoodEnd, cabEnd], from: 'rear', turned: true, lowWin: iclRun(behind(C.endDoor), c.len - C.lowFrom), doors: [C.endDoor] };
+  if (solo) return { ends: [hoodEnd, cabEnd], from: 'rear', turned: true, lowWin: iclRun(behind(C.endDoor), c.len - C.lowFrom), doors: [C.endDoor] };
   if (c.role === 'endCar') return { ends: [hoodEnd, gangway], from: 'rear', turned: true, lowWin: iclRun(behind(C.endDoor), toB), doors: [C.endDoor] };
   if (c.role === 'drivingTrailer') {
     // With a door: near its gangway end, as the turned intermediate cars', its window run laid
     // out from it back towards the cab.
     const door = [c.len - C.midDoor - dw / 2, c.len - C.midDoor + dw / 2];
-    return { ends: [cabEnd, gangway], from: 'front', turned: true, ...(c.iclDoor ? { lowWin: iclRun(door[0] - C.doorGap, C.lowFrom), doors: [door] } : { lowWin: iclRun(C.lowFrom, toB), doors: [] }) };
+    return { ends: [cabEnd, gangway], from: 'front', turned: true, ...(withDoor ? { lowWin: iclRun(door[0] - C.doorGap, C.lowFrom), doors: [door] } : { lowWin: iclRun(C.lowFrom, toB), doors: [] }) };
   }
   // An intermediate car: measured from its front as built, its door end.
   const door = [C.midDoor - dw / 2, C.midDoor + dw / 2];
-  return { ends: [gangway, gangway], from: 'front', turned: c.iclTurned ?? true, midRoof: C.midRoof, lowWin: iclRun(c.iclDoorless ? C.gangwayGap : behind(door), toB), doors: c.iclDoorless ? [] : [door] };
+  return { ends: [gangway, gangway], from: 'front', turned: turned ?? true, midRoof: C.midRoof, lowWin: iclRun(doorless ? C.gangwayGap : behind(door), toB), doors: doorless ? [] : [door] };
 }
 /** Whether a car's end A ends up at its front in the train: at its front as built, unless turned round. */
 const iclAFront = (sp: IclSpec) => (sp.from === 'front') !== sp.turned;
@@ -1147,6 +1166,6 @@ function iclDrawbars(): Drawbar[] {
 }
 
 export const ICEL: UnitType = {
-  powerSupply: 'overhead', nose: ICEL_NOSE, spec: EMU_SPECS.icel, form: icelFormation, cabBody: () => 2.0, endWheelbase: 2.6, unitGap: 0.48, bogies: iclBogies, drawbars: iclDrawbars, gangwayAxles: ICL.dark,
+  powerSupply: 'overhead', nose: ICEL_NOSE, spec: ICEL_SPEC, form: icelFormation, cabBody: () => 2.0, endWheelbase: 2.6, unitGap: 0.48, bogies: iclBogies, drawbars: iclDrawbars, gangwayAxles: ICL.dark,
   joint: () => [RAIL_TOP + ICL.cab.greyTop, RAIL_TOP + ICL.cab.lowEaves + 0.1], build: (c, i) => (c.role === 'power' ? makeIceLLoco(c, i) : makeIceLCar(c, i)), doors: iclDoors,
 };

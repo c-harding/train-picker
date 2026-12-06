@@ -9,8 +9,11 @@ import { BAND_GLASS, ICE_LETTERS } from '../liveries';
 import { archedRoof, cornerArcs, dualLampMaterial, fillWindows, iceSkirtSection, roundedRectGeo } from '../kit/parts';
 import { addSideLetters } from '../kit/lettering';
 import { addUnitPantograph } from '../kit/pantograph';
-import { bogieInset, EMU_SPECS, endWheelbase, UNIT_WHEEL_R, unitBody, unitRunningGear } from '../kit/units';
+import { bogieInset, endWheelbase, UNIT_WHEEL_R, unitBody, unitRunningGear, type UnitSpec } from '../kit/units';
 import { buildNose, type NoseCtx, noseDbLogo, type NoseFrame, noseRound, type NoseType, skirtFlankX, skirtOutline, smoothSqueeze, SqueezeAbove, uprightOn } from '../kit/nose';
+
+/** The ICE 2's body, cab and cab bogie: a long nose sloping up from a low tip, rounded in plan. */
+const ICE2_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 0.9 /* the white's bottom; the grey skirt below */, eaves: RAIL_TOP + 3.44, roofRise: 0.4 /* the power car's and trailer's; the intermediate cars': ICE.coachRoof */, planRound: 0.35, nose: 3.0 /* the flat slope 2.0 m, then 1.0 m rounding over into the roof */, jointGap: 0.6, width: 3.07 }, cabExtra: 0, endBogie: 4.4 };
 
 /**
  * DB's ICE 2 (heights above the rails): white down to a grey skirt (white round the nose), a red
@@ -26,7 +29,7 @@ export const ICE = {
   win: [1.95, 2.95], winTarget: 1.45, pillar: 0.3, winR: 0.08,
   /** Doors: width (one leaf), bottom, top; the oval window (bottom, top, width). */
   door: { w: 0.9, bottom: 1.12, top: 3.25, oval: [1.91, 2.99, 0.34] /* half a window corner radius beyond the windows, top and bottom */ },
-  /** Bogie centres in from a car's end at a gangway (a cab end's: EMU_SPECS.ice2.endBogie). */
+  /** Bogie centres in from a car's end at a gangway (a cab end's: ICE2_SPEC.endBogie). */
   bogieIn: 3.7,
   /** The intermediate cars' lower roof: where its curve starts (eaves), and its rise to the same top. */
   coachRoof: { eaves: 3.1, rise: 0.74 },
@@ -649,4 +652,4 @@ function ice2Drawbars(cars: Car[]): Drawbar[] {
   return consist.unitCars.flatMap((c, k) => (k < consist.unitCars.length - 1 && c.cabRear && consist.unitCars[k + 1].cabFront ? [{ mesh: mesh(new THREE.BoxGeometry(0.32, 0.28, 1), mat(0x2a2e31, { roughness: 0.8 })), k, inA: cars[k].coupler!.back, inB: cars[k + 1].coupler!.back, y: cars[k].coupler!.y }] : []));
 }
 
-export const ICE2: UnitType = { powerSupply: 'overhead', nose: ICE2_NOSE, spec: EMU_SPECS.ice2, form: ice2Formation, cabBody: () => 0.3, ownBogies: true, plainAxles: true, drawbars: ice2Drawbars, endWheelbase: 2.5, build: makeIceCar, doors: (c) => iceLayout(c).doors, single: iceSingle, inset: iceBogieInset };
+export const ICE2: UnitType = { powerSupply: 'overhead', nose: ICE2_NOSE, spec: ICE2_SPEC, form: ice2Formation, cabBody: () => 0.3, ownBogies: true, plainAxles: true, drawbars: ice2Drawbars, endWheelbase: 2.5, build: makeIceCar, doors: (c) => iceLayout(c).doors, single: iceSingle, inset: iceBogieInset };

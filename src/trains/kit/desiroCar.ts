@@ -15,9 +15,6 @@ import { buildNose, type NoseCtx, noseEmblem, noseRound } from './nose';
 /** How far a window row's black surround reaches beyond its panes. */
 export const WIN_SURROUND = 0.05;
 
-/** (Allegra) Where the roof's grey starts, above the rails (the arch below it is red). */
-export const ALLEGRA_GREY_FROM = 3.15;
-
 /** The Desiro ML family's livery and layout (by default the ÖBB VMOBIL car's); heights above the rails. */
 export const DESIRO_ML = {
   white: 0xe6e5df, red: 0xe53b36, orange: 0xec5638, black: 0x1b1b1c, roof: 0xc5c7c9, lettering: 0x4b4d50, logo: 0xe2231a,
@@ -54,8 +51,8 @@ export const DESIRO_ML = {
   deck: null as { endTop: number; beyondDoor: number } | null,
   /** An air-conditioning box in the middle of the roof. */
   roofBox: true,
-  /** An arched roof all along, matching the nose's top (rather than a flat one). */
-  archedRoof: false,
+  /** An arched roof all along, matching the nose's top (rather than a flat one): in the body's colour up to greyFrom, the roof's grey above. */
+  archedRoof: null as { greyFrom: number } | null,
   /** Doors of a single leaf (one window, centred) rather than a pair. */
   singleLeaf: false,
   /** The doors in a black border like the side windows' (their tops level with them). */
@@ -317,17 +314,18 @@ function addFlatRoof(k: DesiroCar, a0: number, b0: number): void {
 function archedRoofBuilder(k: DesiroCar): (cuts: RoofCuts) => void {
   const { c, g, L, xa, xb, roofMat } = k;
   const D = consist.dim;
+  const greyFrom = RAIL_TOP + L.archedRoof!.greyFrom;
   const wells: { x0: number; x1: number; h: number }[] = [];
   const well = (x: number, knee: number) => {
     // the cross-bar's: across the grey roof, out to where the red begins
-    const zg = (D.width / 2) * Math.sqrt(Math.max(0, 1 - ((RAIL_TOP + ALLEGRA_GREY_FROM - D.eaves) / D.roofRise) ** 2));
+    const zg = (D.width / 2) * Math.sqrt(Math.max(0, 1 - ((greyFrom - D.eaves) / D.roofRise) ** 2));
     wells.push({ x0: x - 0.35, x1: x + 0.35, h: zg });
     wells.push({ x0: Math.min(x, x + knee * 1.95), x1: Math.max(x, x + knee * 1.95), h: 0.55 });
   };
   if (c.pantoFront) well(xb - 1.0, -1);
   if (c.pantoRear) well(xa + 1.0, 1);
   // the wells' floors in the roof's grey too
-  return (cuts) => addArchedRoof(g, xa, xb, c.cabRear, c.cabFront, wells, roofMat, roofMat, mat(L.white, { roughness: 0.45 }), RAIL_TOP + ALLEGRA_GREY_FROM, cuts);
+  return (cuts) => addArchedRoof(g, xa, xb, c.cabRear, c.cabFront, wells, roofMat, roofMat, mat(L.white, { roughness: 0.45 }), greyFrom, cuts);
 }
 
 /** The livery's bands along both sides. */
@@ -602,7 +600,7 @@ function addLettering(k: DesiroCar, outerA: [number, number][], outerB: [number,
   // (on an arched roof, centred round the curve in the body's colour between the end windows'
   // surround and the grey: as much of it, measured along the body's section, above as below)
   const LOGO_CAP = 0.24;
-  const logoBottom = L.archedRoof ? centredRoundSide(aboveRail(L.win[1]) + WIN_SURROUND, RAIL_TOP + ALLEGRA_GREY_FROM, LOGO_CAP) : aboveRail(L.win[1]) + 0.12;
+  const logoBottom = L.archedRoof ? centredRoundSide(aboveRail(L.win[1]) + WIN_SURROUND, RAIL_TOP + L.archedRoof.greyFrom, LOGO_CAP) : aboveRail(L.win[1]) + 0.12;
   const ends = [outerA[0], outerB[outerB.length - 1]].filter(Boolean);
   for (const [a, b] of ends) placeLetters(k, stock.emblem, L.logo, LOGO_CAP, (a + b) / 2, logoBottom, b - a);
 }
@@ -673,7 +671,7 @@ function addPantographs(k: DesiroCar): void {
   const roofB = xb - (c.cabFront ? L.hump : 0);
   // Arched roof: the plate down in its well, its top flush with the well's floor, in the roof's
   // grey; a double-decker railcar's roof is the deck's arch all along: stand on that
-  const panRoof = L.archedRoof ? RAIL_TOP + ALLEGRA_GREY_FROM + 0.01 - 0.08 : L.deck && c.cabFront && c.cabRear ? undefined : flatTop;
+  const panRoof = L.archedRoof ? RAIL_TOP + L.archedRoof.greyFrom + 0.01 - 0.08 : L.deck && c.cabFront && c.cabRear ? undefined : flatTop;
   const plateColor = L.archedRoof ? L.roof : undefined;
   // arched roof: 20 cm further in, so the folded head (20 cm past its base) lies in the cross-bar's well
   const panIn = 1.0 + (L.archedRoof ? 0.2 : 0);

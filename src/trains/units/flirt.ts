@@ -9,8 +9,14 @@ import { BRB } from '../liveries';
 import { archedRoof, doorSpans, fillWindows, roundedRectGeo, SKIRT } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { addUnitPantograph, FOLDED_PANTO_REACH } from '../kit/pantograph';
-import { EMU_SPECS, endWheelbase, flirtUnits, UNIT_WHEEL_R, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon } from '../kit/units';
+import { endWheelbase, flirtUnits, UNIT_WHEEL_R, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, type UnitSpec } from '../kit/units';
 import { bufferBlocks, buildNose, driverDoorWindow, grabHandles, type NoseCtx, noseEmblem, type NoseType, plainSkirt, roundLamps, seamedDoor, skirtStrip } from '../kit/nose';
+
+/**
+ * The FLIRT's body, cab and cab bogie: its nose the 423's shape and gradient, scaled to its lower
+ * side.
+ */
+const FLIRT_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 1.0, eaves: RAIL_TOP + 3.55, roofRise: 0.6, nose: (1.5 * 2.3) / 2.45, jointGap: 0.6, width: 2.88 }, cabExtra: 4.1, endBogie: 3.6 };
 
 /** The driver's door: its width (one passenger door leaf's) and its centre back from the nose tip. */
 const FLIRT_DRIVER_DOOR = { w: 0.65, centre: 2.56 };
@@ -253,7 +259,7 @@ function flirtSkirt(c: NoseCtx): void {
 }
 
 export const FLIRT: UnitType = {
-  powerSupply: 'overhead', nose: FLIRT_NOSE, spec: EMU_SPECS.flirt, form: unitRun(flirtUnits), endWheelbase: 2.6, joint: () => [consist.dim.bodyBottom + 0.05, consist.dim.eaves - 0.03], build: makeFlirtCar, doors: flirtDoors,
+  powerSupply: 'overhead', nose: FLIRT_NOSE, spec: FLIRT_SPEC, form: unitRun(flirtUnits), endWheelbase: 2.6, joint: () => [consist.dim.bodyBottom + 0.05, consist.dim.eaves - 0.03], build: makeFlirtCar, doors: flirtDoors,
   // Raised at the front of the second car, folded at the rear of the second-last
   pantos: (i, m) => [i === Math.min(1, m - 1) ? 'raised' : null, i === m - 1 - Math.min(1, m - 1) ? 'folded' : null],
 };

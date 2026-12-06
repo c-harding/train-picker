@@ -8,8 +8,9 @@ import { BAND_GLASS, DARK_GREY, DB_RED } from '../liveries';
 import { archedRoof, doorSpans, fillWindows, lampMaterial, lampOn, roundedRect, roundedRectGeo, S423_DOOR } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { addUnitPantograph } from '../kit/pantograph';
-import { EMU_SPECS, MIDDLE_PANTOS, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, unitsOfFour } from '../kit/units';
+import { MIDDLE_PANTOS, S423_SPEC, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, unitsOfFour } from '../kit/units';
 import { buildNose, driverDoorWindow, type NoseCtx, noseDbLogo, type NoseType, roundLamps } from '../kit/nose';
+
 
 // S-Bahn class 423: articulated electric multiple unit, cab at each end
 
@@ -221,4 +222,4 @@ function s423Cab(c: NoseCtx): void {
   driverDoorWindow(c, dx, bb + S423_WIN.centre, y1 - S423_TOP_STRIPE.h);
 }
 
-export const S423: UnitType = { powerSupply: 'overhead', nose: S423_NOSE, spec: EMU_SPECS.s423, form: unitRun(unitsOfFour), pantos: MIDDLE_PANTOS, build: make423Car };
+export const S423: UnitType = { powerSupply: 'overhead', nose: S423_NOSE, spec: S423_SPEC, form: unitRun(unitsOfFour), pantos: MIDDLE_PANTOS, build: make423Car };

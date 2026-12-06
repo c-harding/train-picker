@@ -1,7 +1,7 @@
 import { RAIL_TOP } from '../railway';
 import type { LocoKind } from '../stock';
 import type { CoachCar, LocoType, PowerSupply, TrainType, UnitCar, UnitType } from './types';
-import type { EMU_SPECS } from './kit/units';
+import type { UnitSpec } from './kit/units';
 import type { DESIRO_ML } from './kit/desiroCar';
 
 /**
@@ -45,8 +45,8 @@ export interface Consist {
   wheelZ: number;
   /** Sleeper length: a German B70 concrete sleeper, or a metre-gauge one. */
   sleeperLen: number;
-  /** A multiple unit's body (EMU_SPECS), its cab's extra length and cab bogie. */
-  dim: typeof EMU_SPECS.s423.dim;
+  /** A multiple unit's body (UnitSpec), its cab's extra length and cab bogie (a locomotive-hauled train: the 423's). */
+  dim: UnitSpec['dim'];
   /** The cars' roof arch: where it begins, how far it rises, how wide it is (a multiple unit's body, else the coaches'). */
   roof: { eaves: number; rise: number; width: number };
   cabExtra: number;

@@ -8,8 +8,14 @@ import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS } from '../liveries';
 import { curveRoofEnd, roundedRectGeo } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
-import { EMU_SPECS, rankedUnits, unitBody, unitRun, unitRunningGear, windowLayout } from '../kit/units';
+import { rankedUnits, unitBody, unitRun, unitRunningGear, type UnitSpec, windowLayout } from '../kit/units';
 import { bufferBlocks, buildNose, headTailLamp, type NoseCtx, noseDbLogo, type NoseFrame, noseRound, type NoseType, roundedNosePanel } from '../kit/nose';
+
+/**
+ * The 481's body, cab and cab bogie: each car's end bogie 14.30 m from the shared one; the fronts
+ * nearly upright, rounded at the corners.
+ */
+const S481_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 0.85, eaves: RAIL_TOP + 3.48, roofRise: 0.1 /* a flat roof, only its edges rounded */, planRound: 0.35, nose: 0.45, jointGap: 0.6, width: 3.14 }, cabExtra: 0, endBogie: 18.05 - 14.3 };
 
 /**
  * The Berlin S-Bahn 481 (heights above the rails): ochre above, dark red below, a thin black
@@ -346,7 +352,7 @@ function s481Lamps(c: NoseCtx): void {
 }
 
 export const S481: UnitType = {
-  powerSupply: 'thirdRail', nose: S481_NOSE, spec: EMU_SPECS.s481, shuntingEnds: true, build: make481Car, doors: (c) => s481Layout(c).doors,
+  powerSupply: 'thirdRail', nose: S481_NOSE, spec: S481_SPEC, shuntingEnds: true, build: make481Car, doors: (c) => s481Layout(c).doors,
   form: unitRun((n) => rankedUnits(n, { 2: 0, 3: 1, 1: 2 })), // an odd count puts a three-car unit in front, not a lone car at the back
   cabBody: () => noseRound() + S81.cabDoor.front + S81.cabDoor.w + 0.15,
 };

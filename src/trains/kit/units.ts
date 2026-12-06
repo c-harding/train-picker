@@ -5,16 +5,6 @@ import type { Car, CarEnds, CarSpec, CoachCar, CoachType, DoorCar, Lead, Panto, 
 import { consist } from '../consist';
 import { addWheels } from './wheels';
 
-/**
- * The Flexity's nose's top behind its tip: the windscreen's 0.16 (its FX.noseShape.lip), as much
- * again as the sides come in by up to the eaves (FX.sides: 2.40 to 2.24 m, from 2.73 m up to the
- * eaves at 3.26 m), and the rounding over onto the roof (the roof's rise 0.12, tangent to that
- * curve there: see the Flexity's roofCorner).
- */
-function flexityNoseDepth(): number {
-  const lean = Math.atan((2.4 - 2.24) / (3.26 - 2.73));
-  return 0.16 + (2.4 - 2.24) / 2 + ((0.12 / (1 - Math.sin(lean))) * Math.cos(lean));
-}
 /** Gap between the cab faces of two coupled units (each automatic coupler sticks out 0.35 m). */
 export const UNIT_GAP = 0.7;
 /** The multiple units' wheel radius (850 mm wheels). */
@@ -65,45 +55,17 @@ export function unitsOfFour(n: number): number[] {
   return Array.from({ length: k }, (_, i) => (i < fours ? 4 : 3));
 }
 /**
- * Per type: the body (heights, nose length, gap at the joints, width), how much longer an
- * end car is than a middle car to fit the cab, and the cab-end bogie centre in from the car's front face.
+ * A multiple unit's measurements: the body (heights, how far a nose rounds back in plan if not by
+ * the roof's rise, nose length, gap at the joints, width), how much longer an end car is than a
+ * middle car to fit the cab, and the cab-end bogie centre in from the car's front face.
  */
-export const EMU_SPECS = {
-  s423: { dim: { bodyBottom: RAIL_TOP + 0.76, eaves: RAIL_TOP + 3.45, roofRise: 0.35, nose: 1.5, jointGap: 0.6, width: 3.0 }, cabExtra: 2.78, endBogie: 3.1 },
-  // the FLIRT's nose: the 423's shape and gradient, scaled to its lower side
-  flirt: { dim: { bodyBottom: RAIL_TOP + 1.0, eaves: RAIL_TOP + 3.55, roofRise: 0.6, nose: (1.5 * 2.3) / 2.45, jointGap: 0.6, width: 2.88 }, cabExtra: 4.1, endBogie: 3.6 },
-  // LINT 54: each car has a cab
-  lint: { dim: { bodyBottom: RAIL_TOP + 1.0, eaves: RAIL_TOP + 3.4, roofRise: 0.4, nose: (1.5 * 2.4) / 2.45, jointGap: 0.6, width: 2.93 }, cabExtra: 3.0, endBogie: 3.3 },
-  // Desiro ML: body bottom over the bogies (the low floor between them: DESIRO_ML.skirt)
-  desiro: { dim: { bodyBottom: RAIL_TOP + 1.0, eaves: RAIL_TOP + 3.44, roofRise: 0.35, nose: 2.0, jointGap: 0.7, width: 2.82 }, cabExtra: 1.45, endBogie: 4.1 },
-  // Allegra: the roof's arch from the driver's door top, red up to ALLEGRA_GREY_FROM and grey above
-  allegra: { dim: { bodyBottom: RAIL_TOP + 0.84, eaves: RAIL_TOP + 2.83, roofRise: 0.82, planRound: 0 /* its nose rounds in plan by its own semi-ellipse */, nose: 1.37 /* where the flat side starts */, jointGap: 0.6, width: 2.65 }, cabExtra: 1.6, endBogie: 3.0 },
-  // U-Bahn C2: end cars 19.55 m to the cab's face, bogie centres 12 m apart on every car; the
-  // nose well rounded in plan, running back to the cab door's back edge
-  ubahn: { dim: { bodyBottom: RAIL_TOP + 0.9, eaves: RAIL_TOP + 3.24 /* the roof's curve coming right down to the doors' tops */, roofRise: 0.36, planRound: 0.6, nose: 1.78, jointGap: 0.6, width: 2.9 }, cabExtra: 0.75, endBogie: 19.55 - 3.4 - 12 },
-  // U-Bahn A: the cab's face 0.225 m beyond the 18.0 m car, bogie centres 12 m apart; the front
-  // upright, rounded only at its corners in plan
-  ubahna: { dim: { bodyBottom: RAIL_TOP + 0.55, eaves: RAIL_TOP + 3.2, roofRise: 0.35, planRound: 0.45, nose: 0.02, jointGap: 0.6, width: 2.9 }, cabExtra: 0.225, endBogie: 18.225 - 3.4 - 12 },
-  // 1973 tube stock: 2.629 m wide over the body panels and
-  // 2.888 m tall, the sides 2.19 m up to the shoulders and the roof arching over from there; the
-  // driving motor car's body 17.473 m over its ends, the others' 17.676 m, 232 mm between cars (a
-  // car's length reaching halfway across: its body's and half that at each gangway); its cab end's
-  // bogie centre 3.073 m in from its face; the front upright, its corners a little rounded in plan
-  tube73: { dim: { bodyBottom: RAIL_TOP + 0.67, eaves: RAIL_TOP + 2.19, roofRise: 2.888 - 2.19, planRound: 0.269 /* the cab front's corners' setback (tube73's CAB_PLAN_DEPTH) */, nose: 0.02, jointGap: 0.232, width: 2.629 }, cabExtra: 17.473 - 17.676 - 0.232 / 2, endBogie: 3.073 },
-  // 481: each car's end bogie 14.30 m from the shared one; the fronts nearly upright, rounded at the corners
-  // Innsbruck's Flexity tram: 2.4 m wide, 3.5 m high over its roof
-  // equipment, its floor 320 mm over the rails; its end bogies 4.31 m in from the noses
-  // Munich's R2.2: upright sides, a flat roof (2.30 m wide, 3.39 m high over its roof equipment; the eaves an estimate)
-  munichr: { dim: { bodyBottom: RAIL_TOP + 0.28, eaves: RAIL_TOP + 2.9, roofRise: 0.12, planRound: 0.3 /* how far its noses' flanks reach back behind them, its corners' rounding varying with height (see the R2.2's rPlanDepth) */, nose: 0.32 + 0.12, jointGap: 0.85 /* the gangways (the drawing, about) */, width: 2.3 }, cabExtra: 0, endBogie: 4.7 },
-  flexity: { dim: { bodyBottom: RAIL_TOP + 0.2, eaves: RAIL_TOP + 3.26, roofRise: 0.12 /* a flat roof, only its edges rounded: its top 3.38 m up */, planRound: 0.76 /* the nose's rounding in plan (see FX.noseShape) */, nose: flexityNoseDepth() /* the nose's top behind its tip */, jointGap: 0.36, width: 2.4 }, cabExtra: 0, endBogie: 4.31 },
-  s481: { dim: { bodyBottom: RAIL_TOP + 0.85, eaves: RAIL_TOP + 3.48, roofRise: 0.1 /* a flat roof, only its edges rounded */, planRound: 0.35, nose: 0.45, jointGap: 0.6, width: 3.14 }, cabExtra: 0, endBogie: 18.05 - 14.3 },
-  // ICE 2: a long nose sloping up from a low tip, rounded in plan
-  ice2: { dim: { bodyBottom: RAIL_TOP + 0.9 /* the white's bottom; the grey skirt below */, eaves: RAIL_TOP + 3.44, roofRise: 0.4 /* the power car's and trailer's; the intermediate cars': ICE.coachRoof */, planRound: 0.35, nose: 3.0 /* the flat slope 2.0 m, then 1.0 m rounding over into the roof */, jointGap: 0.6, width: 3.07 }, cabExtra: 0, endBogie: 4.4 },
-  // ICE L: a flat roof rounded at its edges; a short, nearly upright front
-  icel: { dim: { bodyBottom: RAIL_TOP + 1.06 /* the locomotive's sides reach lower: ICL.locoBottom */, eaves: RAIL_TOP + 3.02 /* the sides' tops */, roofRise: 0.93, planRound: 0.4, nose: 1.6 /* far enough back for the lean to round over into the roof without steepening first */, jointGap: 0.6, width: 3.0 }, cabExtra: 0, endBogie: 4.9 },
-  // KISS: the upper deck's roof about a semicircle up from the upper windows' bottom (the eaves)
-  kiss: { dim: { bodyBottom: RAIL_TOP + 0.85, eaves: RAIL_TOP + 3.25, roofRise: 1.35, planRound: 0.45, nose: 2.4, jointGap: 0.7, width: 2.8 }, cabExtra: 1.2, endBogie: 5.0 },
-};
+export interface UnitSpec {
+  dim: { bodyBottom: number; eaves: number; roofRise: number; planRound?: number; nose: number; jointGap: number; width: number };
+  cabExtra: number;
+  endBogie: number;
+}
+/** The 423's body, cab and cab bogie; also what a locomotive-hauled train's consist.dim holds. */
+export const S423_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 0.76, eaves: RAIL_TOP + 3.45, roofRise: 0.35, nose: 1.5, jointGap: 0.6, width: 3.0 }, cabExtra: 2.78, endBogie: 3.1 };
 
 /** A multiple unit's `form`: n cars as coupled units of the sizes `units(n)` gives. */
 export const unitRun = (units: (n: number) => number[]) => (n: number, L: number) => unitCars(units(n), L);

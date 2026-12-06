@@ -8,9 +8,25 @@ import { lampMaterial, lampOn } from '../kit/parts';
 import { BAND_GLASS } from '../liveries';
 import { addUnitPantograph } from '../kit/pantograph';
 import { addDbLogo } from '../kit/lettering';
-import { EMU_SPECS, UNIT_GAP, unitBody, unitRunningGear } from '../kit/units';
+import { UNIT_GAP, unitBody, unitRunningGear, type UnitSpec } from '../kit/units';
 import { doorLeaves, frontDestination, sideDestination, sweptBody } from '../kit/tram';
 import { buildNose, type NoseCtx, noseDbLogo, type NoseFrame, noseRound, type NoseType, uprightOn } from '../kit/nose';
+
+/**
+ * The Flexity's nose's top behind its tip: the windscreen's 0.16 (its FX.noseShape.lip), as much
+ * again as the sides come in by up to the eaves (FX.sides: 2.40 to 2.24 m, from 2.73 m up to the
+ * eaves at 3.26 m), and the rounding over onto the roof (the roof's rise 0.12, tangent to that
+ * curve there: see the Flexity's roofCorner).
+ */
+function flexityNoseDepth(): number {
+  const lean = Math.atan((2.4 - 2.24) / (3.26 - 2.73));
+  return 0.16 + (2.4 - 2.24) / 2 + ((0.12 / (1 - Math.sin(lean))) * Math.cos(lean));
+}
+/**
+ * The Flexity's body, cab and cab bogie: 2.4 m wide, 3.5 m high over its roof equipment, its floor
+ * 320 mm over the rails; its end bogies 4.31 m in from the noses.
+ */
+const FLEXITY_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 0.2, eaves: RAIL_TOP + 3.26, roofRise: 0.12 /* a flat roof, only its edges rounded: its top 3.38 m up */, planRound: 0.76 /* the nose's rounding in plan (see FX.noseShape) */, nose: flexityNoseDepth() /* the nose's top behind its tip */, jointGap: 0.36, width: 2.4 }, cabExtra: 0, endBogie: 4.31 };
 
 /**
  * Innsbruck's Flexity tram: five sections (6.05, 6.0, 3.5, 6.0 and 6.05 m from joint to joint),
@@ -751,7 +767,7 @@ const TRAM_NOSE: NoseType = {
 export const FLEXITY: UnitType = {
   powerSupply: 'overhead',
   nose: TRAM_NOSE,
-  spec: EMU_SPECS.flexity,
+  spec: FLEXITY_SPEC,
   build: makeTramCar,
   // (each carriage a tram of its own, its sections by its length)
   form: (n, L) => Array.from({ length: n }, () => tramSections(L)).flat(),

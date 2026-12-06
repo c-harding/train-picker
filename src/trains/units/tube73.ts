@@ -7,14 +7,23 @@ import { consist, lastOfTrain } from '../consist';
 import { LU_BLUE } from '../liveries';
 import { curveRoofEnd, dualLampMaterial, lampOn } from '../kit/parts';
 import { addDbLogo } from '../kit/lettering';
-import { bogieInset, EMU_SPECS, rankedUnits, unitBody, unitRun, unitRunningGear } from '../kit/units';
+import { bogieInset, rankedUnits, unitBody, unitRun, unitRunningGear, type UnitSpec } from '../kit/units';
 import { blindLettering, blindMaterial, metroBogies, metroDrawbars, underfloorBoxes } from '../kit/metro';
 import { buildNose, type NoseCtx, type NoseFrame, noseRound, type NoseType } from '../kit/nose';
 
 /**
+ * The 1973 stock's body, cab and cab bogie: 2.629 m wide over the body panels and 2.888 m tall,
+ * the sides 2.19 m up to the shoulders and the roof arching over from there; the driving motor
+ * car's body 17.473 m over its ends, the others' 17.676 m, 232 mm between cars (a car's length
+ * reaching halfway across: its body's and half that at each gangway); its cab end's bogie centre
+ * 3.073 m in from its face; the front upright, its corners a little rounded in plan.
+ */
+const TUBE73_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 0.67, eaves: RAIL_TOP + 2.19, roofRise: 2.888 - 2.19, planRound: 0.269 /* the cab front's corners' setback */, nose: 0.02, jointGap: 0.232, width: 2.629 }, cabExtra: 17.473 - 17.676 - 0.232 / 2, endBogie: 3.073 };
+
+/**
  * London Underground's 1973 tube stock (Piccadilly line), in the corporate livery it carries
  * since refurbishment: white, red doors and cab fronts, a blue skirt. Its body is the tube's
- * section (EMU_SPECS.tube73): upright sides to the shoulders, one arc over the top (ARCH); its
+ * section (TUBE73_SPEC): upright sides to the shoulders, one arc over the top (ARCH); its
  * doors and windows rise up into that arc. Heights above the rails.
  */
 const T = {
@@ -52,7 +61,7 @@ const T = {
   gangway: [0.66, 0.25], cab: [0.457, 0.38], pillar: 0.27, gapOut: 0.47, gapIn: 0.33,
   /** The windows' width at the real length (the layout keeps them nearest it, choosing how many double doors). */
   realWindow: 1.481,
-  /** Bogie centres in from a car's end at a gangway (halfway across the 232 mm to the next), 11.124 m apart on a 17.676 m body (a cab's: EMU_SPECS.tube73.endBogie), and their wheelbase. */
+  /** Bogie centres in from a car's end at a gangway (halfway across the 232 mm to the next), 11.124 m apart on a 17.676 m body (a cab's: TUBE73_SPEC.endBogie), and their wheelbase. */
   bogieIn: (17.676 + 0.232 - 11.124) / 2, wheelbase: 1.9,
   /** A car's plain end (no gangway between cars): its door (width, top) and the door's window (width, bottom, top). */
   endDoor: [0.54, 2.58], endPane: [0.39, 1.66, 2.49],
@@ -94,7 +103,7 @@ function screenTopAt(d: number): number {
  */
 const SHOULDER_R = 0.5;
 function arch() {
-  const { width, roofRise: rise } = EMU_SPECS.tube73.dim;
+  const { width, roofRise: rise } = TUBE73_SPEC.dim;
   const [hw, rs] = [width / 2, SHOULDER_R];
   const crown = ((hw - rs) ** 2 + rise * rise - rs * rs) / (2 * (rise - rs));
   // (where they meet: on the line through both centres, the shoulder's at the shoulders' height)
@@ -760,14 +769,14 @@ export const TUBE_1973: UnitType = {
   // (each unit a driving motor car, a trailer and an uncoupling non-driving motor car, the two coupled
   // at the latter, as close as the cars within a unit)
   pairedUnits: true,
-  unitGap: EMU_SPECS.tube73.dim.jointGap,
+  unitGap: TUBE73_SPEC.dim.jointGap,
   endPlan: () => END_PLAN().map(([hw, back]) => [back, hw]),
   // (no gangways: each car's end a plain wall, a drawbar under the floor to the next)
   shortCoupled: true,
   drawbars: () => metroDrawbars(T.under),
   powerSupply: 'fourRail',
   nose: TUBE_NOSE,
-  spec: EMU_SPECS.tube73,
+  spec: TUBE73_SPEC,
   form: unitRun((n) => rankedUnits(n, { 3: 0, 2: 1, 1: 2 })),
   cabBody: () => noseRound() + T.cab[0] + T.cabDoor,
   build: makeTubeCar,

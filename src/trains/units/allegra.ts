@@ -5,9 +5,14 @@ import { RAIL_TOP } from '../../railway';
 import type { CarSpec, UnitType } from '../types';
 import { consist } from '../consist';
 import { lampMaterial, lampOn, roundedRectGeo } from '../kit/parts';
-import { EMU_SPECS, rankedUnits, unitCars, unitSaloon } from '../kit/units';
+import { rankedUnits, unitCars, unitSaloon, type UnitSpec } from '../kit/units';
 import { grabHandles, type NoseCtx, type NoseFrame, type NoseType, seamedDoor } from '../kit/nose';
-import { ALLEGRA_GREY_FROM, DESIRO_ML, desiroBlackBand, desiroCouplerY, desiroPane, makeDesiroCar, WIN_SURROUND } from '../kit/desiroCar';
+import { DESIRO_ML, desiroBlackBand, desiroCouplerY, desiroPane, makeDesiroCar, WIN_SURROUND } from '../kit/desiroCar';
+
+/** Where the roof's grey starts, above the rails (the arch below it is red). */
+const GREY_FROM = 3.15;
+/** The Allegra's body, cab and cab bogie: the roof's arch from the driver's door top, red up to GREY_FROM and grey above. */
+const ALLEGRA_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 0.84, eaves: RAIL_TOP + 2.83, roofRise: 0.82, planRound: 0 /* its nose rounds in plan by its own semi-ellipse */, nose: 1.37 /* where the flat side starts */, jointGap: 0.6, width: 2.65 }, cabExtra: 1.6, endBogie: 3.0 };
 
 /** How the Allegra's units rank, best first: 3 cars (as built), then 4, 2, 1. */
 const ALLEGRA_UNIT_RANK: Record<number, number> = { 3: 0, 4: 1, 2: 2, 1: 3 };
@@ -39,7 +44,7 @@ const ALLEGRA_L: typeof DESIRO_ML = {
   // The driver's door: centre back from the nose tip, width, heights, and its window's heights
   cabDoor: { centre: 1.855 /* front handle midway between the start of the nose's curve and the door's border */, w: 0.68, y: [1.06, 2.83], win: [1.65, 2.76] },
   roofBox: false,
-  archedRoof: true,
+  archedRoof: { greyFrom: GREY_FROM },
 };
 const ALLEGRA_NOSE: NoseType = {
   body: () => consist.desiro!.white,
@@ -56,7 +61,7 @@ const ALLEGRA_NOSE: NoseType = {
   extras: allegraExtras,
 };
 export const ALLEGRA: UnitType = {
-  powerSupply: 'overhead', nose: ALLEGRA_NOSE, spec: EMU_SPECS.allegra, desiro: ALLEGRA_L, glass: [0x1a2128, 0.3],
+  powerSupply: 'overhead', nose: ALLEGRA_NOSE, spec: ALLEGRA_SPEC, desiro: ALLEGRA_L, glass: [0x1a2128, 0.3],
   joint: () => [RAIL_TOP + 0.25, RAIL_TOP + 3.0], // from the skirt's bottom to just under the grey roof
   build: makeDesiroCar, form: allegraForm,
   pantos: (i, m) => [i === 0 ? 'raised' : null, i === m - 1 ? 'folded' : null],
@@ -90,7 +95,7 @@ function allegraWindscreenFrame(c: NoseCtx) {
   const L = consist.desiro!;
   const yB = RAIL_TOP + L.win[0] - 0.05;
   const yT = RAIL_TOP + L.win[1] + 0.05;
-  const yg = RAIL_TOP + ALLEGRA_GREY_FROM;
+  const yg = RAIL_TOP + GREY_FROM;
   const zA = 0.25 * W;
   const zg = (W / 2) * Math.sqrt(Math.max(0, 1 - ((yg - D.eaves) / D.roofRise) ** 2));
   const f = (y: number) => zA + ((zg - zA) * (y - yB)) / (yg - yB);
@@ -250,7 +255,7 @@ function allegraFront(c: NoseCtx): void {
   // A headlight high in the middle, on the border above the windscreen
   {
     const w1 = RAIL_TOP + L.win[1];
-    const ly = (w1 + RAIL_TOP + ALLEGRA_GREY_FROM) / 2 + 0.02;
+    const ly = (w1 + RAIL_TOP + GREY_FROM) / 2 + 0.02;
     const slope = (AW.X(ly + 0.01) - AW.X(ly - 0.01)) / 0.02;
     const n = new THREE.Vector3(1, -slope, 0).normalize().multiplyScalar(dir);
     if (n.x * dir < 0) n.negate();

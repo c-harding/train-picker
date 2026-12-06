@@ -7,7 +7,18 @@ import { BAND_GLASS, RJ } from '../liveries';
 import { archRound, roundedRectGeo } from '../kit/parts';
 import { bufferBlocks, type NoseCtx, type NoseType, plainSkirt, roundLamps } from '../kit/nose';
 import { DESIRO_ML, desiroBlackBand, desiroCouplerY, desiroLayout, desiroLogo, desiroPane, makeDesiroCar } from '../kit/desiroCar';
-import { EMU_SPECS, flirtUnits, unitRun, unitsOfFour } from '../kit/units';
+import { flirtUnits, unitRun, unitsOfFour, type UnitSpec } from '../kit/units';
+
+/**
+ * The Desiro ML's body, cab and cab bogie: the body's bottom over the bogies (the low floor
+ * between them: DESIRO_ML.skirt).
+ */
+const DESIRO_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 1.0, eaves: RAIL_TOP + 3.44, roofRise: 0.35, nose: 2.0, jointGap: 0.7, width: 2.82 }, cabExtra: 1.45, endBogie: 4.1 };
+/**
+ * The KISS's body, cab and cab bogie: the upper deck's roof about a semicircle up from the upper
+ * windows' bottom (the eaves).
+ */
+const KISS_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 0.85, eaves: RAIL_TOP + 3.25, roofRise: 1.35, planRound: 0.45, nose: 2.4, jointGap: 0.7, width: 2.8 }, cabExtra: 1.2, endBogie: 5.0 };
 
 /**
  * ÖBB Cityjet KISS (Stadler double-decker, 4.6 m tall): the Desiro ML's layout and
@@ -174,6 +185,6 @@ function desiroSkirt(c: NoseCtx): void {
 }
 
 const desiroFamily = (spec: UnitType['spec'], form: UnitType['form'], L: typeof DESIRO_ML): UnitType => ({ ...DESIRO_UNIT, powerSupply: 'overhead', nose: DESIRO_NOSE, spec, form, desiro: L, endWheelbase: L.wheelbase });
-export const DESIRO = desiroFamily(EMU_SPECS.desiro, unitRun(unitsOfFour), DESIRO_ML);
-export const KISS = desiroFamily(EMU_SPECS.kiss, unitRun((n) => flirtUnits(n, KISS_UNIT_RANK)), KISS_L);
-export const RJ_KISS = desiroFamily(EMU_SPECS.kiss, unitRun((n) => flirtUnits(n, KISS_UNIT_RANK)), KISS_RJ_L);
+export const DESIRO = desiroFamily(DESIRO_SPEC, unitRun(unitsOfFour), DESIRO_ML);
+export const KISS = desiroFamily(KISS_SPEC, unitRun((n) => flirtUnits(n, KISS_UNIT_RANK)), KISS_L);
+export const RJ_KISS = desiroFamily(KISS_SPEC, unitRun((n) => flirtUnits(n, KISS_UNIT_RANK)), KISS_RJ_L);

@@ -7,9 +7,15 @@ import { consist, lastOfTrain } from '../consist';
 import { fillWindows, lampMaterial, lampOn } from '../kit/parts';
 import { addUnitPantograph } from '../kit/pantograph';
 import { addDbLogo } from '../kit/lettering';
-import { EMU_SPECS, unitBody, unitRunningGear } from '../kit/units';
+import { unitBody, unitRunningGear, type UnitSpec } from '../kit/units';
 import { doorLeaves, frontDestination, sideDestination, sweptBody } from '../kit/tram';
 import { buildNose, type NoseCtx, noseDbLogo, type NoseFrame, type NoseType, roundedNosePanel } from '../kit/nose';
+
+/**
+ * The R2.2's body, cab and cab bogie: upright sides, a flat roof (2.30 m wide, 3.39 m high over
+ * its roof equipment; the eaves an estimate).
+ */
+const MUNICH_R_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 0.28, eaves: RAIL_TOP + 2.9, roofRise: 0.12, planRound: 0.3 /* how far its noses' flanks reach back behind them, its corners' rounding varying with height (see the R2.2's rPlanDepth) */, nose: 0.32 + 0.12, jointGap: 0.85 /* the gangways (the drawing, about) */, width: 2.3 }, cabExtra: 0, endBogie: 4.7 };
 
 /**
  * Munich's R2.2 tram (the GT6N, modernised as the R2.2b): three sections, each on a bogie of its
@@ -736,7 +742,7 @@ function rPlanHalfWidth(nose: boolean, s: number): number {
 export const MUNICH_R: UnitType = {
   powerSupply: 'overhead',
   nose: R_NOSE,
-  spec: EMU_SPECS.munichr,
+  spec: MUNICH_R_SPEC,
   build: makeRCar,
   // (its sections: a carriage each, the front and the rear and any number between)
   form: (n, L) => rSections(n, L),

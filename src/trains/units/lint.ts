@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 import { letterFont } from '../../wallLetters';
 import { bias, bisect, box, flatOn, mat, mesh } from '../../util';
+import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BRB, DARK_GREY } from '../liveries';
 import { archedRoof, doorSpans, fillWindows, roundedRectGeo, SKIRT } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
-import { bogieInset, EMU_SPECS, UNIT_WHEEL_R, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon } from '../kit/units';
+import { bogieInset, UNIT_WHEEL_R, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, type UnitSpec } from '../kit/units';
 import { buildNose, type NoseCtx, noseEmblem, type NoseType, plainSkirt, roundLamps, skirtStrip } from '../kit/nose';
+
+/** The LINT 54's body, cab and cab bogie: each car has a cab. */
+const LINT_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 1.0, eaves: RAIL_TOP + 3.4, roofRise: 0.4, nose: (1.5 * 2.4) / 2.45, jointGap: 0.6, width: 2.93 }, cabExtra: 3.0, endBogie: 3.3 };
 
 /** BRB LINT livery: white sides, blue along the top and a blue skirt below the body, red doors (heights above the body bottom). */
 const LINT_LIVERY = { white: 0xffffff, red: 0xd2232a, topStripe: 2.28 };
@@ -298,4 +302,4 @@ function lintSkirt(c: NoseCtx): void {
   skirtStrip(c, LINT_FRONT.blackU, bb - 0.5, mat(0x141517, { roughness: 0.6, side: THREE.DoubleSide }), false);
 }
 
-export const LINT: UnitType = { powerSupply: null, nose: LINT_NOSE, spec: EMU_SPECS.lint, form: unitRun(lintUnits), build: makeLintCar, doors: (c) => lintLayout(c).doors, inset: (c, front) => lintLayout(c)[front ? 'insetFront' : 'insetRear'] };
+export const LINT: UnitType = { powerSupply: null, nose: LINT_NOSE, spec: LINT_SPEC, form: unitRun(lintUnits), build: makeLintCar, doors: (c) => lintLayout(c).doors, inset: (c, front) => lintLayout(c)[front ? 'insetFront' : 'insetRear'] };

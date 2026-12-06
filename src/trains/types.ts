@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { BrakeKind } from './brakes';
 import type { SideBuffer } from './kit/buffers';
-import type { EMU_SPECS } from './kit/units';
+import type { UnitSpec } from './kit/units';
 import type { NoseType } from './kit/nose';
 import type { DESIRO_ML } from './kit/desiroCar';
 
@@ -59,14 +59,6 @@ export interface UnitCar {
   pantoRear: Panto;
   /** (ICE 2, ICE L) Which car of the set: the power car, an intermediate car, the end car or the driving trailer; (a single-ended tram) its rear section. */
   role?: 'power' | 'coach' | 'endCar' | 'drivingTrailer' | 'tramRear';
-  /** (an ICE L intermediate car) Turned round, its door towards the driving trailer (cars 13-16), not the locomotive. */
-  iclTurned?: boolean;
-  /** (an ICE L intermediate car) No door, laid out as car 11. */
-  iclDoorless?: boolean;
-  /** (the ICE L's driving trailer) With a passenger door near its gangway end, as in a short train. */
-  iclDoor?: boolean;
-  /** (the ICE L, one carriage) The end car and the driving trailer in one: the end car's end at the front, the trailer's cab at the back. */
-  iclSolo?: boolean;
   /** (Berlin 481) The cab end at the front / rear is a plain shunting end, not a full cab. */
   flatFront?: boolean;
   flatRear?: boolean;
@@ -194,8 +186,8 @@ export interface UnitType extends TractionBase {
   vehicle?: 'unit';
   /** Its cab nose (buildNose). */
   nose: NoseType;
-  /** Body, cab length and cab bogie (EMU_SPECS). */
-  spec: (typeof EMU_SPECS)[keyof typeof EMU_SPECS];
+  /** Body, cab length and cab bogie. */
+  spec: UnitSpec;
   /** Pantographs on car i of an m-car unit (front, rear). */
   pantos?: (i: number, m: number) => [Panto, Panto];
   /** Its pantographs' heads' overall width, where not the usual (see STRIP). */

@@ -7,9 +7,20 @@ import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { archedRoof, cornerArcs, curveRoofEnd, lampMaterial, lampOn, roundedRectGeo } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
-import { bogieInset, EMU_SPECS, rankedUnits, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, windowLayout } from '../kit/units';
+import { bogieInset, rankedUnits, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, type UnitSpec, windowLayout } from '../kit/units';
 import { blindLettering, blindMaterial, metroBogies, metroDrawbars, underfloorBoxes } from '../kit/metro';
 import { buildNose, headTailLamp, type NoseCtx, noseEmblem, type NoseFrame, noseRound, type NoseType, plainSkirt, roundedNosePanel } from '../kit/nose';
+
+/**
+ * The C2's body, cab and cab bogie: end cars 19.55 m to the cab's face, bogie centres 12 m apart
+ * on every car; the nose well rounded in plan, running back to the cab door's back edge.
+ */
+const UBAHN_C2_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 0.9, eaves: RAIL_TOP + 3.24 /* the roof's curve coming right down to the doors' tops */, roofRise: 0.36, planRound: 0.6, nose: 1.78, jointGap: 0.6, width: 2.9 }, cabExtra: 0.75, endBogie: 19.55 - 3.4 - 12 };
+/**
+ * The A's body, cab and cab bogie: the cab's face 0.225 m beyond the 18.0 m car, bogie centres 12
+ * m apart; the front upright, rounded only at its corners in plan.
+ */
+const UBAHN_A_SPEC: UnitSpec = { dim: { bodyBottom: RAIL_TOP + 0.55, eaves: RAIL_TOP + 3.2, roofRise: 0.35, planRound: 0.45, nose: 0.02, jointGap: 0.6, width: 2.9 }, cabExtra: 0.225, endBogie: 18.225 - 3.4 - 12 };
 
 /** How the C2's sets rank, best first: 6 cars (as run), then 4, 5 (the shortest it's built to run), then shorter. */
 const UBAHN_UNIT_RANK: Record<number, number> = { 6: 0, 4: 1, 5: 2, 3: 3, 2: 4, 1: 5 };
@@ -37,7 +48,7 @@ const UB = {
   cabDoor: { back: 0.0125, w: 1.57 / 2, paneW: 0.46 },
   /** The cab's side window: its glass's upright rear edge ahead of the door's front, and its front edge's inset inside the silver's edge. */
   cabWin: { gap: 0.245, inset: 0.2 },
-  /** Bogie centres in from a car's end at a gangway (a cab's: EMU_SPECS.ubahn.endBogie), and their wheelbase. */
+  /** Bogie centres in from a car's end at a gangway (a cab's: UBAHN_C2_SPEC.endBogie), and their wheelbase. */
   bogieIn: 3.4, wheelbase: 2.1,
   /** The equipment boxes' heights under the floor, in turn (the A-class's too). */
   boxHeights: [0.5, 0.38, 0.55, 0.42, 0.5],
@@ -613,5 +624,5 @@ function aLamps(c: NoseCtx): void {
   lampOn(g, p.clone().addScaledVector(n, 0.012), n, 0.06, lampMaterial('white', o.frontOfTrain));
 }
 
-export const UBAHN_C2: UnitType = { ...C2_UNIT, powerSupply: 'thirdRail', nose: C2_NOSE, spec: EMU_SPECS.ubahn, form: unitRun((n) => rankedUnits(n, UBAHN_UNIT_RANK)), cabBody: () => noseRound() + 0.15, build: makeC2Car, doors: (c) => ubahnLayout(c).doors };
-export const UBAHN_A: UnitType = { ...C2_UNIT, powerSupply: 'thirdRail', nose: A_NOSE, spec: EMU_SPECS.ubahna, drawbars: () => metroDrawbars(UBA.under), shortCoupled: true, form: unitRun((n) => rankedUnits(n, { 2: 0, 1: 1 })), cabBody: () => noseRound() + UBA.cabDoor.front + UBA.cabDoor.w + 0.15, build: makeACar, doors: (c) => aLayout(c).doors };
+export const UBAHN_C2: UnitType = { ...C2_UNIT, powerSupply: 'thirdRail', nose: C2_NOSE, spec: UBAHN_C2_SPEC, form: unitRun((n) => rankedUnits(n, UBAHN_UNIT_RANK)), cabBody: () => noseRound() + 0.15, build: makeC2Car, doors: (c) => ubahnLayout(c).doors };
+export const UBAHN_A: UnitType = { ...C2_UNIT, powerSupply: 'thirdRail', nose: A_NOSE, spec: UBAHN_A_SPEC, drawbars: () => metroDrawbars(UBA.under), shortCoupled: true, form: unitRun((n) => rankedUnits(n, { 2: 0, 1: 1 })), cabBody: () => noseRound() + UBA.cabDoor.front + UBA.cabDoor.w + 0.15, build: makeACar, doors: (c) => aLayout(c).doors };
