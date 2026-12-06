@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import { letterFont, letterGeometry } from '../../wallLetters';
+import { letterFont } from '../../wallLetters';
 import { box, flatOn, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
-import type { Car, CarEnds, Drawbar, UnitCar, UnitType } from '../types';
+import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { cornerArcs, curveRoofEnd, lampMaterial, lampOn, roundedRect } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
-import { bogieInset, EMU_SPECS, rankedUnits, UNIT_WHEEL_R, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, windowLayout } from '../kit/units';
-import { buildNose, headTailLamp, type NoseCtx, noseEmblem, type NoseFrame, noseRound, type NoseType, plainSkirt, roundedNosePanel, uprightOn } from '../kit/nose';
+import { bogieInset, EMU_SPECS, rankedUnits, unitBody, unitDoors, unitRun, unitRunningGear, unitSaloon, windowLayout } from '../kit/units';
+import { blindLettering, blindMaterial, metroBogies, metroDrawbars, underfloorBoxes } from '../kit/metro';
+import { buildNose, headTailLamp, type NoseCtx, noseEmblem, type NoseFrame, noseRound, type NoseType, plainSkirt, roundedNosePanel } from '../kit/nose';
 
 /** How the C2's sets rank, best first: 6 cars (as run), then 4, 5 (the shortest it's built to run), then shorter. */
 const UBAHN_UNIT_RANK: Record<number, number> = { 6: 0, 4: 1, 5: 2, 3: 3, 2: 4, 1: 5 };
@@ -38,6 +39,8 @@ const UB = {
   cabWin: { gap: 0.245, inset: 0.2 },
   /** Bogie centres in from a car's end at a gangway (a cab's: EMU_SPECS.ubahn.endBogie), and their wheelbase. */
   bogieIn: 3.4, wheelbase: 2.1,
+  /** The equipment boxes' heights under the floor, in turn (the A-class's too). */
+  boxHeights: [0.5, 0.38, 0.55, 0.42, 0.5],
 };
 /**
  * The Munich U-Bahn's A-class (heights above the rails): light blue all over, a cream band
@@ -53,6 +56,8 @@ const UBA = {
   cabDoor: { front: 0.05, w: 0.6 },
   /** The front: the windscreen's centre pane (half-width), its side panes (from, to), the destination display (half-width, bottom, top), the lamp housings' width. */
   screenU: 0.55, sideU: [0.62, 0.9995] /* back to where the nose's curve starts */, display: [0.45, 3.08, 3.33], lampW: 0.36,
+  /** The lit display's inset in its frame (along in u, up), and its lettering's capitals' share of its height. */
+  displayInset: { along: 0.03, up: 0.035 }, displayCap: 0.6,
   /** The lamps' and the logo between them's height: centred between the floor and the cream band. */
   get lampY() {
     return (this.door.bottom + this.band[0]) / 2;
@@ -102,7 +107,8 @@ const A_NOSE: NoseType = {
   logo: (c) => noseEmblem(c, RAIL_TOP + UBA.lampY, 0.01, 0.45, 0xffffff),
   lamps: aLamps,
 };
-export const C2_UNIT = { ownBogies: true, endWheelbase: UB.wheelbase, single: ubahnSingle, inset: ubahnBogieInset };
+/** Both types' bogies: the A-class runs on the C2's. */
+const C2_UNIT = metroBogies(UB);
 
 /** A C2 car's side: the doors' centres and every window's centre and width, the end window by a cab narrower. */
 export function ubahnLayout(c: CarEnds): { doors: number[]; windows: { x: number; w: number }[] } {
@@ -110,23 +116,6 @@ export function ubahnLayout(c: CarEnds): { doors: number[]; windows: { x: number
     margin: [0.2, 0.45], doorW: UB.door.w, gap: UB.doorGap, pillar: UB.pillar,
     endRatio: (cab) => (cab ? UB.noseWinRatio : 1), target: UB.winTarget,
   });
-}
-
-/** Clearance under the floor beside a bogie's centre (its frame) or a single axle's (its wheel), for the equipment boxes. */
-function ubahnUnderClear(single: boolean): number {
-  return single ? UNIT_WHEEL_R + 0.3 : UB.wheelbase / 2 + 0.9;
-}
-/** Whether a car is too short for even the smallest equipment box (0.9 m) between its bogies: then it runs on single axles. */
-function ubahnSingle(c: CarEnds): boolean {
-  const inF = Math.min(c.cabFront ? consist.endBogie : UB.bogieIn, c.len / 2 - 1.6);
-  const inR = Math.min(c.cabRear ? consist.endBogie : UB.bogieIn, c.len / 2 - 1.6);
-  return c.len - inF - inR - 2 * ubahnUnderClear(false) < 0.9;
-}
-/** A bogie's centre in from the car's end (UB.bogieIn at a gangway, consist.endBogie at a cab), or a single axle's on a short car. */
-function ubahnBogieInset(c: CarEnds, front: boolean): number {
-  const cab = front ? c.cabFront : c.cabRear;
-  if (ubahnSingle(c)) return Math.max(cab ? 2.4 : 1.8, c.len * 0.2);
-  return Math.min(cab ? consist.endBogie : UB.bogieIn, c.len / 2 - 1.6);
 }
 
 /** An A-class car's side: an end window, a door, a pair of windows between each two doors, an end window. */
@@ -249,22 +238,6 @@ function aCoupledEnd(k: ACar, e: 1 | -1, x0: number): void {
   g.add(em);
 }
 
-/** Equipment boxes under a U-Bahn car's floor, between the bogies. */
-function ubahnUnderframe(c: CarEnds, g: THREE.Group, m: THREE.Material): void {
-  const { width: W, bodyBottom: bb } = consist.dim;
-  const clear = ubahnUnderClear(ubahnSingle(c));
-  const x0 = -c.len / 2 + bogieInset(c, false) + clear;
-  const x1 = c.len / 2 - bogieInset(c, true) - clear;
-  const pattern = [[1.6, 0.5], [0.9, 0.38], [2.2, 0.55], [1.2, 0.42], [1.8, 0.5]];
-  let x = x0;
-  for (let i = 0; x < x1 - 0.5; i++) {
-    const [l0, h] = pattern[i % pattern.length];
-    const l = Math.min(l0, x1 - x);
-    g.add(box(l, h, W - 0.5, m, x + l / 2, bb - h / 2, 0));
-    x += l + 0.35;
-  }
-}
-
 /** A door's seams round it, from x0 to x1, on one side. */
 function aSeams(k: ACar, x0: number, x1: number, side: number): void {
   const z = side * (k.W / 2 + 0.01);
@@ -348,7 +321,7 @@ function makeACar(c: UnitCar, index: number): Car {
   aBody(k);
   if (!c.cabFront) aCoupledEnd(k, 1, k.rb);
   if (!c.cabRear) aCoupledEnd(k, -1, k.ra);
-  ubahnUnderframe(c, g, k.m.dark);
+  underfloorBoxes(UB, c, g, k.m.dark, UB.boxHeights);
   aSides(k);
   if (c.cabFront) buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false, bogieIn: bogieInset(c, true) });
   if (c.cabRear) buildNose(g, -1, c.len / 2, { frontOfTrain: false, rearOfTrain: lastOfTrain(index), bogieIn: bogieInset(c, false) });
@@ -557,7 +530,7 @@ function makeC2Car(c: UnitCar, index: number): Car {
   const k = c2Car(c);
   const { g } = k;
   c2Body(k);
-  ubahnUnderframe(c, g, mat(0x3a3e43, { roughness: 0.75 }));
+  underfloorBoxes(UB, c, g, mat(0x3a3e43, { roughness: 0.75 }), UB.boxHeights);
   const doors = unitDoors(c);
   const seamMat = mat(0x2a2e33, { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   c2Doors(k, doors, seamMat, mat(0xa9afb6, { metalness: 0.4, roughness: 0.45 }));
@@ -606,35 +579,22 @@ function aProfile(f: NoseFrame): THREE.Curve<THREE.Vector2> {
 }
 function aFront(c: NoseCtx): void {
   const { bb, glass, tAtY, patch } = c;
-    // The windscreen in three panes (one round each corner), the destination display above
-    // it, a dark recess for the coupler at the bottom.
-    const yy = (h: number) => RAIL_TOP + h;
-    const creamM = mat(UBA.cream, { roughness: 0.45 });
-    patch((u) => tAtY(u, yy(UBA.band[0])), (u) => tAtY(u, yy(UBA.band[1])), -1, 1, 0.006, creamM);
+  // The windscreen in three panes (one round each corner), the destination display above
+  // it, a dark recess for the coupler at the bottom.
+  const yy = (h: number) => RAIL_TOP + h;
+  const creamM = mat(UBA.cream, { roughness: 0.45 });
+  patch((u) => tAtY(u, yy(UBA.band[0])), (u) => tAtY(u, yy(UBA.band[1])), -1, 1, 0.006, creamM);
   const roundedPanel = (u0: number, u1: number, y0: number, y1: number, r: number, out: number, m: THREE.Material) => roundedNosePanel(c, u0, u1, y0, y1, r, out, m);
-    const r = UBA.winR;
-    const [w0, w1] = UBA.win.map(yy);
-    roundedPanel(-UBA.screenU, UBA.screenU, w0, w1, r, 0.014, glass);
-    for (const e of [-1, 1]) roundedPanel(e > 0 ? UBA.sideU[0] : -UBA.sideU[1], e > 0 ? UBA.sideU[1] : -UBA.sideU[0], w0, w1, r, 0.014, glass);
-    const [du, d0, d1] = UBA.display;
-    roundedPanel(-du, du, yy(d0), yy(d1), r, 0.01, mat(0x2a2e33, { roughness: 0.5 }));
-    roundedPanel(-du + 0.03, du - 0.03, yy(d0) + 0.035, yy(d1) - 0.035, r - 0.03, 0.014, mat(0xe9ecee, { roughness: 0.4, emissive: 0xe9ecee, emissiveIntensity: 0.25 }));
-    // The carriage lettering on it, dark, shrunk to fit its width
-    const words = letterGeometry(letterFont(), stock.lettering, { capHeight: 0.6 * (d1 - d0 - 0.07), depth: 0.002, tracking: 0.08, maxWidth: Infinity });
-    if (words) {
-      words.computeBoundingBox();
-      const bx = words.boundingBox!;
-      const fit = Math.min(1, (2 * (du - 0.06) * consist.dim.width) / 2 / (bx.max.x - bx.min.x));
-      words.translate(-(bx.min.x + bx.max.x) / 2, -(bx.min.y + bx.max.y) / 2, 0).scale(fit, fit, 1);
-      const t = tAtY(0, yy((d0 + d1) / 2));
-      const n = c.normal(t, 0);
-      const m = mesh(words, mat(0x1c1f22, { roughness: 0.5 }));
-      m.position.copy(c.surf(t, 0)).addScaledVector(n, 0.02);
-      uprightOn(m, n);
-      m.castShadow = false;
-      c.g.add(m);
-    }
-    patch((u) => tAtY(u, bb), (u) => tAtY(u, bb + 0.3), -0.28, 0.28, 0.008, mat(0x1c1f22, { roughness: 0.7 }));
+  const r = UBA.winR;
+  const [w0, w1] = UBA.win.map(yy);
+  roundedPanel(-UBA.screenU, UBA.screenU, w0, w1, r, 0.014, glass);
+  for (const e of [-1, 1]) roundedPanel(e > 0 ? UBA.sideU[0] : -UBA.sideU[1], e > 0 ? UBA.sideU[1] : -UBA.sideU[0], w0, w1, r, 0.014, glass);
+  const [du, d0, d1] = UBA.display;
+  roundedPanel(-du, du, yy(d0), yy(d1), r, 0.01, mat(0x2a2e33, { roughness: 0.5 }));
+  const { along, up } = UBA.displayInset;
+  roundedPanel(-du + along, du - along, yy(d0) + up, yy(d1) - up, r - along, 0.014, blindMaterial());
+  blindLettering(c, UBA.display, UBA.displayInset, UBA.displayCap);
+  patch((u) => tAtY(u, bb), (u) => tAtY(u, bb + 0.3), -0.28, 0.28, 0.008, mat(0x1c1f22, { roughness: 0.7 }));
 }
 function aLamps(c: NoseCtx): void {
   const { g, o, surf, normal, tAtY } = c;
@@ -666,10 +626,5 @@ function aLamps(c: NoseCtx): void {
   lampOn(g, p.clone().addScaledVector(n, 0.012), n, 0.06, lampMaterial('white', o.frontOfTrain));
 }
 
-/** A drawbar within each A-class unit, its two cars short-coupled with no way through: no bellows. */
-export function aDrawbarsFor(): Drawbar[] {
-  return consist.unitCars.flatMap((c, k) => (k < consist.unitCars.length - 1 && !c.cabRear ? [{ mesh: mesh(new THREE.BoxGeometry(0.22, 0.16, 1), mat(UBA.under, { roughness: 0.8 })), k, inA: 0.6, inB: 0.6, y: consist.dim.bodyBottom - 0.2 }] : []));
-}
-
 export const UBAHN_C2: UnitType = { ...C2_UNIT, powerSupply: 'thirdRail', nose: C2_NOSE, spec: EMU_SPECS.ubahn, form: unitRun((n) => rankedUnits(n, UBAHN_UNIT_RANK)), cabBody: () => noseRound() + 0.15, build: makeC2Car, doors: (c) => ubahnLayout(c).doors };
-export const UBAHN_A: UnitType = { ...C2_UNIT, powerSupply: 'thirdRail', nose: A_NOSE, spec: EMU_SPECS.ubahna, drawbars: aDrawbarsFor, shortCoupled: true, form: unitRun((n) => rankedUnits(n, { 2: 0, 1: 1 })), cabBody: () => noseRound() + UBA.cabDoor.front + UBA.cabDoor.w + 0.15, build: makeACar, doors: (c) => aLayout(c).doors };
+export const UBAHN_A: UnitType = { ...C2_UNIT, powerSupply: 'thirdRail', nose: A_NOSE, spec: EMU_SPECS.ubahna, drawbars: () => metroDrawbars(UBA.under), shortCoupled: true, form: unitRun((n) => rankedUnits(n, { 2: 0, 1: 1 })), cabBody: () => noseRound() + UBA.cabDoor.front + UBA.cabDoor.w + 0.15, build: makeACar, doors: (c) => aLayout(c).doors };

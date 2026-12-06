@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { letterFont, letterGeometry } from '../../wallLetters';
 import { box, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
@@ -8,8 +7,9 @@ import { consist, lastOfTrain } from '../consist';
 import { LU_BLUE } from '../liveries';
 import { curveRoofEnd, dualLampMaterial, lampOn } from '../kit/parts';
 import { addDbLogo } from '../kit/lettering';
-import { bogieInset, EMU_SPECS, rankedUnits, UNIT_WHEEL_R, unitBody, unitRun, unitRunningGear } from '../kit/units';
-import { buildNose, type NoseCtx, type NoseFrame, noseRound, type NoseType, uprightOn } from '../kit/nose';
+import { bogieInset, EMU_SPECS, rankedUnits, unitBody, unitRun, unitRunningGear } from '../kit/units';
+import { blindLettering, blindMaterial, metroBogies, metroDrawbars, underfloorBoxes } from '../kit/metro';
+import { buildNose, type NoseCtx, type NoseFrame, noseRound, type NoseType } from '../kit/nose';
 
 /**
  * London Underground's 1973 tube stock (Piccadilly line), in the corporate livery it carries
@@ -66,6 +66,10 @@ const T = {
   screenR: 0.05, sideScreenR: 0.03,
   /** The grey band round the windscreens: its colour, how far below and above them it reaches (its bottom 1.41 m up), its back corners' radius on the sides (it runs on past the windscreens there as far as it's deep above them); the door's window's inset from its handles (as u). */
   grey: 0x63676c, greyBelow: 1.74 - 1.41, greyAbove: 0.04, greyR: 0.1, doorPaneIn: 0.06, door: [0.215, 2.54], dest: [0.3, 2.57, 2.73], marker: [0.43, 2.67], head: [0.62, 1.29],
+  /** The lit blind's inset in the destination box (along in u, up), and its lettering's capitals' share of its height. */
+  destInset: { along: 0.02, up: 0.025 }, destCap: 0.55,
+  /** The equipment boxes' heights under the floor, in turn. */
+  boxHeights: [0.4, 0.3, 0.42, 0.34, 0.4],
 };
 const y = (h: number) => RAIL_TOP + h;
 /** How far back from the front's face the windscreens wrap round along the sides: past its rounded corners onto the flat sides. */
@@ -381,23 +385,6 @@ function sidePanel(g: THREE.Group, x0: number, x1: number, h0: number, h1: numbe
   g.add(p);
 }
 
-/** Clearance under the floor beside a bogie's centre (its frame) or a single axle's (its wheel), for the equipment boxes. */
-function tubeUnderClear(single: boolean): number {
-  return single ? UNIT_WHEEL_R + 0.3 : T.wheelbase / 2 + 0.9;
-}
-/** Whether a car is too short for even the smallest equipment box (0.9 m) between its bogies: then it runs on single axles. */
-function tubeSingle(c: CarEnds): boolean {
-  const inF = Math.min(c.cabFront ? consist.endBogie : T.bogieIn, c.len / 2 - 1.6);
-  const inR = Math.min(c.cabRear ? consist.endBogie : T.bogieIn, c.len / 2 - 1.6);
-  return c.len - inF - inR - 2 * tubeUnderClear(false) < 0.9;
-}
-/** A bogie's centre in from the car's end (T.bogieIn at a gangway, consist.endBogie at a cab), or a single axle's on a short car. */
-function tubeBogieInset(c: CarEnds, front: boolean): number {
-  const cab = front ? c.cabFront : c.cabRear;
-  if (tubeSingle(c)) return Math.max(cab ? 2.4 : 1.8, c.len * 0.2);
-  return Math.min(cab ? consist.endBogie : T.bogieIn, c.len / 2 - 1.6);
-}
-
 /** What a tube car's parts share: its frame along x, its side's layout and its materials. */
 interface TubeCar {
   c: UnitCar;
@@ -572,18 +559,7 @@ function tubeUnderframe(k: TubeCar): void {
   g.add(box(s1 - s0, T.frontSkirt, W - 2 * IN, skirtMat, (s0 + s1) / 2, bb - T.frontSkirt / 2, 0));
   if (k.tapered[0]) tubeEndBlock(k, -1, bb - T.frontSkirt, bb, skirtMat, IN);
   if (k.tapered[1]) tubeEndBlock(k, 1, bb - T.frontSkirt, bb, skirtMat, IN);
-  const clear = tubeUnderClear(tubeSingle(c));
-  const x0 = -c.len / 2 + bogieInset(c, false) + clear;
-  const x1 = c.len / 2 - bogieInset(c, true) - clear;
-  const pattern = [[1.6, 0.4], [0.9, 0.3], [2.2, 0.42], [1.2, 0.34], [1.8, 0.4]];
-  const boxMat = mat(0x3a3e43, { roughness: 0.75 });
-  let x = x0;
-  for (let i = 0; x < x1 - 0.5; i++) {
-    const [l0, h] = pattern[i % pattern.length];
-    const l = Math.min(l0, x1 - x);
-    g.add(box(l, h, W - 0.5, boxMat, x + l / 2, bb - h / 2, 0));
-    x += l + 0.35;
-  }
+  underfloorBoxes(T, c, g, mat(0x3a3e43, { roughness: 0.75 }), T.boxHeights);
 }
 
 /**
@@ -749,21 +725,9 @@ function tubeFront(c: NoseCtx): void {
   // The destination box: a dark frame round a lit blind, the lettering on it
   const [eu, e0, e1] = T.dest;
   patch((u) => tAtY(u, y(e0)), (u) => tAtY(u, y(e1)), -eu, eu, 0.01, black);
-  patch((u) => tAtY(u, y(e0) + 0.025), (u) => tAtY(u, y(e1) - 0.025), -eu + 0.02, eu - 0.02, 0.013, mat(0xe9ecee, { roughness: 0.4, emissive: 0xe9ecee, emissiveIntensity: 0.25 }));
-  const words = letterGeometry(letterFont(), stock.lettering, { capHeight: 0.55 * (e1 - e0 - 0.05), depth: 0.002, tracking: 0.08, maxWidth: Infinity });
-  if (words) {
-    words.computeBoundingBox();
-    const bx = words.boundingBox!;
-    const fit = Math.min(1, (2 * (eu - 0.04) * D.width) / 2 / (bx.max.x - bx.min.x));
-    words.translate(-(bx.min.x + bx.max.x) / 2, -(bx.min.y + bx.max.y) / 2, 0).scale(fit, fit, 1);
-    const t = tAtY(0, y((e0 + e1) / 2));
-    const n = c.normal(t, 0);
-    const m = mesh(words, mat(0x1c1f22, { roughness: 0.5 }));
-    m.position.copy(c.surf(t, 0)).addScaledVector(n, 0.02);
-    uprightOn(m, n);
-    m.castShadow = false;
-    c.g.add(m);
-  }
+  const { along, up } = T.destInset;
+  patch((u) => tAtY(u, y(e0) + up), (u) => tAtY(u, y(e1) - up), -eu + along, eu - along, 0.013, blindMaterial());
+  blindLettering(c, T.dest, T.destInset, T.destCap);
 }
 /** Two marker lamps high in the arch and two headlamps low down: each white at the front of the train, red at its back. */
 function tubeLamps(c: NoseCtx): void {
@@ -789,11 +753,10 @@ const TUBE_NOSE: NoseType = {
   front: tubeFront,
   lamps: tubeLamps,
 };
-export const TUBE_UNIT = { ownBogies: true, endWheelbase: T.wheelbase, single: tubeSingle, inset: tubeBogieInset };
 
 /** The train: 3-car units, two to a train as run. */
 export const TUBE_1973: UnitType = {
-  ...TUBE_UNIT,
+  ...metroBogies(T),
   // (each unit a driving motor car, a trailer and an uncoupling non-driving motor car, the two coupled
   // at the latter, as close as the cars within a unit)
   pairedUnits: true,
@@ -801,8 +764,7 @@ export const TUBE_1973: UnitType = {
   endPlan: () => END_PLAN().map(([hw, back]) => [back, hw]),
   // (no gangways: each car's end a plain wall, a drawbar under the floor to the next)
   shortCoupled: true,
-  drawbars: () =>
-    consist.unitCars.flatMap((c, k) => (k < consist.unitCars.length - 1 && !c.cabRear ? [{ mesh: mesh(new THREE.BoxGeometry(0.22, 0.16, 1), mat(T.under, { roughness: 0.8 })), k, inA: 0.6, inB: 0.6, y: consist.dim.bodyBottom - 0.2 }] : [])),
+  drawbars: () => metroDrawbars(T.under),
   powerSupply: 'fourRail',
   nose: TUBE_NOSE,
   spec: EMU_SPECS.tube73,
