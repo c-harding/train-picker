@@ -33,33 +33,39 @@ function stripGeometry(): THREE.BufferGeometry {
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 48, STRIP.r, 6, false);
 }
 /**
- * Driving the other way (see setTrainReversed), a train with a folded pantograph swaps them: the
- * raised ones fold and the folded ones rise. (One with only raised ones keeps them up.)
+ * A pantograph that moves: how far raised (0 folded, 1 raised) and heading, whether it rises driving
+ * forwards, and posing it. Each is found on its head's userData.pantograph (see trainPantographs).
  */
-export const pantoSwap = { reversed: false, anyFolded: false };
-/** A pantograph that moves: how far raised (0 folded, 1 raised) and heading, whether it rises driving forwards, and posing it. */
-interface LivePantograph {
+export interface LivePantograph {
   k: number;
   target: number;
   raisedAhead: boolean;
   pose: (k: number) => void;
 }
-/** The train's pantographs, as built (cleared for each new train: see clearPantographs). */
-const pantographs: LivePantograph[] = [];
-export const clearPantographs = () => (pantographs.length = 0);
 /** Seconds to rise or fold all the way. */
 const PANTO_TIME = 3;
-/** Raises or folds the pantographs for the way the train is driven (see pantoSwap): at once, or moving there over time (updatePantographs). */
-export function setPantographs(instant: boolean): void {
+/** A train's pantographs, from its cars' objects. */
+export function trainPantographs(objs: THREE.Object3D[]): LivePantograph[] {
+  const found: LivePantograph[] = [];
+  for (const o of objs) o.traverse((q) => q.userData.pantograph && found.push(q.userData.pantograph));
+  return found;
+}
+/**
+ * Raises or folds a train's pantographs for the way it is driven: at once, or moving there over time
+ * (updatePantographs). Driven from its back, a train with a folded pantograph swaps them: the raised
+ * ones fold and the folded ones rise. (One with only raised ones keeps them up.)
+ */
+export function setPantographs(pantographs: LivePantograph[], reversed: boolean, instant: boolean): void {
+  const swap = reversed && pantographs.some((p) => !p.raisedAhead);
   for (const p of pantographs) {
-    p.target = pantoSwap.reversed && pantoSwap.anyFolded ? Number(!p.raisedAhead) : Number(p.raisedAhead);
+    p.target = Number(swap ? !p.raisedAhead : p.raisedAhead);
     if (instant) p.pose((p.k = p.target));
   }
 }
 /** Whether every pantograph is where it's set (none still rising or folding). */
-export const pantographsSettled = () => pantographs.every((p) => p.k === p.target);
+export const pantographsSettled = (pantographs: LivePantograph[]) => pantographs.every((p) => p.k === p.target);
 /** Moves the pantographs on towards their settings, over dt seconds. */
-export function updatePantographs(dt: number): void {
+export function updatePantographs(pantographs: LivePantograph[], dt: number): void {
   for (const p of pantographs) {
     if (p.k === p.target) continue;
     const step = dt / PANTO_TIME;
@@ -74,8 +80,6 @@ export function updatePantographs(dt: number): void {
  * plate), the knee wherever the two arms meet.
  */
 export function addPantograph(g: THREE.Group, x: number, knee: number, raisedAhead: boolean, baseBottom: number, plateColor?: number): void {
-  if (!raisedAhead) pantoSwap.anyFolded = true;
-  const raised = pantoSwap.reversed && pantoSwap.anyFolded ? !raisedAhead : raisedAhead;
   const metal = mat(PANTOGRAPH_GREY, { metalness: 0.5, roughness: 0.4 });
   const plate = plateColor === undefined ? metal : mat(plateColor, { roughness: 0.5 });
   const plateH = 0.08;
@@ -139,9 +143,10 @@ export function addPantograph(g: THREE.Group, x: number, knee: number, raisedAhe
     for (const [z, arm] of upperArms) arm(kneeP, new THREE.Vector3(headX, frame, z));
     head.position.y = frame + FRAME;
   };
-  const k = Number(raised);
+  // (as driven forwards: see setPantographs)
+  const k = Number(raisedAhead);
   pose(k);
-  pantographs.push({ k, target: k, raisedAhead, pose });
+  head.userData.pantograph = { k, target: k, raisedAhead, pose } satisfies LivePantograph;
 }
 /** A unit's pantograph on its roof: on a flat roof at height flatRoof, or with its plate sunk into the arched roof until its bottom edges touch it. */
 export function addUnitPantograph(g: THREE.Group, x: number, knee: number, raised: boolean, flatRoof?: number, plateColor?: number): void {

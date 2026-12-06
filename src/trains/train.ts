@@ -5,14 +5,14 @@ import { RAIL_TOP } from '../railway';
 import type { Car, Drawbar } from './types';
 import { consist } from './consist';
 import { CARRIAGE_HOOK_REACH, COUPLING_Y, dualLampMaterial, HOOK_REACH, lampMaterial } from './kit/parts';
-import { clearPantographs, pantoSwap, setPantographs } from './kit/pantograph';
+import { type LivePantograph, setPantographs, trainPantographs } from './kit/pantograph';
 import { BUFFER_HEAD, headProud, ROUND_HEAD, setBuffer } from './kit/buffers';
 import { addWheels, DRIVE_Z, WHEEL_RADIUS } from './kit/wheels';
 import { UNIT_WHEEL_R } from './kit/units';
 import { GANGWAY, gangwayShape } from './kit/carriage';
 import { state } from '../state';
 import { trackPose } from '../layout';
-import { redraw, REVERSED, scene } from '../scene';
+import { redraw, REVERSED, scene, STILL } from '../scene';
 
 /** A built train: its cars and what joins them, placed on the track every frame by placeTrain. */
 export interface TrainParts {
@@ -24,6 +24,8 @@ export interface TrainParts {
   jointCars: number[];
   drawbars: Drawbar[];
   talgoSets: TalgoSet[];
+  /** The pantographs on its cars. */
+  pantographs: LivePantograph[];
 }
 
 /** The outline (across, height) of the bellows between two of a unit's car bodies. */
@@ -225,7 +227,6 @@ function makeGangwayLink(): GangwayLink {
 
 /** Builds the train for the current rolling stock: its cars and what joins them, measured but not yet placed. */
 export function buildTrain(): TrainParts {
-  clearPantographs();
   const t = consist.type;
   const tr = t.traction;
   const buildCoaches = () => consist.coaches.map((c, i) => t.coaches!.build(c, i));
@@ -234,7 +235,7 @@ export function buildTrain(): TrainParts {
     // (coaches first: a driving trailer sets the cab window length the loco matches)
     const coaches = buildCoaches();
     const cars = [tr.build(coaches[coaches.length - 1]?.cabWindowLen), ...coaches];
-    p = { cars, couplings: cars.slice(1).map(() => makeCoupling()), gangwayLinks: cars.slice(2).map(() => makeGangwayLink()), joints: [], jointCars: [], drawbars: [], talgoSets: [] };
+    p = { cars, couplings: cars.slice(1).map(() => makeCoupling()), gangwayLinks: cars.slice(2).map(() => makeGangwayLink()), joints: [], jointCars: [], drawbars: [], talgoSets: [], pantographs: [] };
   } else {
     const u = tr;
     const own = consist.unitCars;
@@ -247,15 +248,17 @@ export function buildTrain(): TrainParts {
       cars, couplings: [], gangwayLinks: [], jointCars,
       joints: jointCars.map((k) => makeJoint(isCoach(k) ? t.coaches!.gangway!() : jointProfile())),
       drawbars: u.drawbars?.(cars) ?? [],
+      pantographs: [],
       talgoSets: u.gangwayAxles === undefined ? [] : own.flatMap((c, k) => (k < own.length - 1 && c.role !== 'power' ? [makeTalgoSet((c.offset - c.len / 2 + own[k + 1].offset + own[k + 1].len / 2) / 2, u.gangwayAxles!)] : [])),
     };
   }
   measureCars(p.cars);
+  p.pantographs = trainPantographs(p.cars.map((c) => c.obj));
   return p;
 }
 /** Every object of a built train. */
 export const partObjects = (p: TrainParts) => [...p.cars.map((c) => c.obj), ...p.couplings, ...p.gangwayLinks.map((l) => l.mesh), ...p.joints, ...p.drawbars.map((d) => d.mesh), ...p.talgoSets.map((t) => t.obj)];
-const noParts = (): TrainParts => ({ cars: [], couplings: [], gangwayLinks: [], joints: [], jointCars: [], drawbars: [], talgoSets: [] });
+const noParts = (): TrainParts => ({ cars: [], couplings: [], gangwayLinks: [], joints: [], jointCars: [], drawbars: [], talgoSets: [], pantographs: [] });
 /** The train shown on the track. */
 export let train = noParts();
 /** Replaces the shown train with one built for the current rolling stock; none until the letter font (its lettering's) has loaded and deriveStock has run. */
@@ -268,19 +271,22 @@ export function showTrain(): void {
   // (?reverse: each car and Talgo set mirrored across its centre line, so seen in the mirrored picture it's the right way round)
   if (REVERSED) for (const o of [...train.cars.map((c) => c.obj), ...train.talgoSets.map((t) => t.obj)]) o.scale.z = -1;
   for (const o of partObjects(train)) scene.add(o);
-  if (pantoSwap.reversed) setEndLamps(train, true);
+  if (state.reversed) {
+    setPantographs(train.pantographs, true, true);
+    setEndLamps(train, true);
+  }
   redraw();
 }
 
 /** Whether the train is being driven from its back. */
-export const trainReversed = () => pantoSwap.reversed;
+export const trainReversed = () => state.reversed;
 /** Whether the train has a cab at its back too, to be driven from (a multiple unit, or coaches ending in a driving trailer). */
 export const canReverse = () => (consist.unit ? !consist.unit.singleEnded : !!consist.coaches.at(-1)?.drivingTrailer);
-/** Turns the train round to be driven from its back (or front again): its end lamps swapped, its pantographs too (moving there, unless `instant`). */
+/** Turns the train round to be driven from its back (or front again): its end lamps swapped, its pantographs too (moving there, unless `instant` or ?still). */
 export function setTrainReversed(reversed: boolean, instant = false): void {
-  if (pantoSwap.reversed === reversed) return;
-  pantoSwap.reversed = reversed;
-  setPantographs(instant);
+  if (state.reversed === reversed) return;
+  state.reversed = reversed;
+  setPantographs(train.pantographs, reversed, instant || STILL);
   setEndLamps(train, reversed);
 }
 /**

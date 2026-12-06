@@ -3,7 +3,7 @@ import { parseLabel } from './sign';
 import { bisect, mod } from './util';
 import { neverPicked, randInt } from './names';
 import { consist, driverLeanX } from './trains/consist';
-import { type Run, state, type Station } from './state';
+import { type Run, state, type Station, type Trip } from './state';
 import * as THREE from 'three';
 import { alongRun, circumference, homeStartS, posToS, runTrack, stationAt, sToPos, trackPose, tunnelCurveX, tunnelHiddenAngle, tunnelOccluder } from './layout';
 import { camera } from './scene';
@@ -13,6 +13,7 @@ import { view } from './cameraState';
 import { PLATFORM_VIEW, platformView, stationView } from './closeUps';
 import { driver } from './firstPerson';
 import { pantographsSettled } from './trains/kit/pantograph';
+import { train } from './trains/train';
 import { refreshStations, stations } from './stations';
 import { burstConfetti } from './effects';
 import { hideBanner, pickBtn, showBanner } from './hud';
@@ -52,21 +53,17 @@ export function runSpeed(run: Run): number {
 }
 
 /** Where a pick goes while driving by hand, or off the usual path (drive.ts): it plans the trip from there. */
-let drivePick: ((choose: () => { winner: Station; laps: number } | null) => void) | null = null;
+let drivePick: ((choose: () => Trip | null) => void) | null = null;
 export function setDrivePick(v: typeof drivePick): void {
   drivePick = v;
 }
 
-/** How fast the next trip runs: 2 twice as fast, 0.5 half as fast. */
-let pace = 1;
-
 /** Picks a random person and sends the train there, a couple of laps round first for suspense. */
-export function pick(speed = 1): void {
-  pace = speed;
+export function pick(pace = 1): void {
   dispatch(() => {
     const candidates = stations.filter((st) => !neverPicked(st.name) && !(state.removeAfterPick && state.picked.has(st.name)));
     if (!candidates.length) return null;
-    return { winner: candidates[randInt(candidates.length)], laps: 2 + randInt(2) };
+    return { winner: candidates[randInt(candidates.length)], laps: 2 + randInt(2), pace };
   });
 }
 
@@ -92,12 +89,12 @@ export function setRunListener(v: RunListener | null): void {
 }
 
 /** A trip requested while the train is still coming out of the tunnel; runs once it stops. */
-let queuedTrip: (() => { winner: Station; laps: number } | null) | null = null;
+let queuedTrip: (() => Trip | null) | null = null;
 export function setQueuedTrip(v: typeof queuedTrip): void {
   queuedTrip = v;
 }
 
-function dispatch(choose: () => { winner: Station; laps: number } | null): void {
+function dispatch(choose: () => Trip | null): void {
   if (state.drive && drivePick) return drivePick(choose);
   if (state.run && !state.run.winner && !state.run.thenTo) {
     // Opening run in progress: depart as soon as the train reaches the home station
@@ -123,21 +120,19 @@ function dispatch(choose: () => { winner: Station; laps: number } | null): void 
     runListener?.nowhereToGo();
     return;
   }
-  const { winner, laps } = trip;
+  const { winner, laps, pace } = trip;
   state.winner = null;
   refreshStations();
 
   const delta = tripDistance(winner, laps);
-  state.run = { from: state.s, delta, duration: tripDuration(delta, circumference(), laps), t: 0, winner, profile: 'trip' };
+  state.run = { from: state.s, delta, duration: tripDuration(delta, circumference(), laps, pace), t: 0, winner, profile: 'trip' };
   setOff();
 }
 
-/** How long a trip of `delta` takes round a ring of circumference C (laps first for suspense), at the asked-for pace. */
-export function tripDuration(delta: number, C: number, laps: number): number {
+/** How long a trip of `delta` takes round a ring of circumference C (laps first for suspense), at the given pace. */
+export function tripDuration(delta: number, C: number, laps: number, pace: number): number {
   const d = Math.abs(delta);
-  const duration = (laps > 0 ? 5 + (d / C) * 1.4 : 3 + (d / C) * 5) / pace;
-  pace = 1;
-  return duration;
+  return (laps > 0 ? 5 + (d / C) * 1.4 : 3 + (d / C) * 5) / pace;
 }
 
 /** A trip has set off: the pick button waits, the banner goes, the camera backs out to the overview. */
@@ -164,7 +159,7 @@ export function setRespawn(v: typeof respawn): void {
  * It finishes on arriving, or, into the tunnel, where it's due to go back to the start, still moving.
  */
 export function updateRun(run: Run, dt: number): void {
-  if (pantographsSettled()) run.t += dt;
+  if (pantographsSettled(train.pantographs)) run.t += dt;
   const u = Math.min(run.t / run.duration, 1);
   state.s = run.from + run.delta * runProfile(run, u);
   if (run.winner && !run.platformShown && view.mode === 'platform' && run.duration - run.t < PLATFORM_VIEW.lead) {
@@ -181,9 +176,9 @@ export function finishRun(run: Run): void {
   if (run.thenTo) {
     // Into the tunnel: out again on the usual path (the run carrying on into the dark meanwhile,
     // till the start takes over), then off to whoever was picked
-    const { winner, laps } = run.thenTo;
+    const trip = run.thenTo;
     run.thenTo = undefined;
-    respawn?.(() => dispatch(() => ({ winner, laps })));
+    respawn?.(() => dispatch(() => trip));
     return;
   }
   // Opening run: the train has pulled in at the home station

@@ -1,10 +1,10 @@
 import { setSignStyle } from '../sign';
 import { RAIL_TOP, STANDARD_GAUGE } from '../railway';
 import { type LocoKind, type RollingStock, stock } from '../stock';
+import { state } from '../state';
 import type { CoachCar, CoachSpec, CoachType, Lead, TrainEntry, TrainType, UnitCar } from './types';
 import { consist, type Consist, setConsist } from './consist';
 import { CARRIAGE_GAP } from './kit/parts';
-import { pantoSwap } from './kit/pantograph';
 import { S423_SPEC, UNIT_GAP, unitDoors, unitLead } from './kit/units';
 import { COACH_ROOF, doorCentre } from './kit/carriage';
 import { DB_LOCO, EC_COACHES, RJ_COACHES, RJ_LOCO } from './liveries';
@@ -96,8 +96,7 @@ function setLead(l: Lead): void {
 
 /** Recalculate everything that depends on the rolling stock (its train type loaded first). */
 export function deriveStock(): void {
-  // (a new train faces forwards; whether it has folded pantographs shows as it's built)
-  Object.assign(pantoSwap, { reversed: false, anyFolded: false });
+  state.reversed = false; // (a new train faces forwards)
   setConsist({ unitCars: [] as UnitCar[], coaches: [] as CoachCar[] } as Consist);
   consist.kind = stock.loco;
   const t = loaded.get(consist.kind);

@@ -24,6 +24,8 @@ export interface Station {
   mode: SignMode | null;
 }
 
+/** A picked trip: who to, after how many extra laps, and how fast (2 twice as fast, 0.5 half as fast). */
+export interface Trip { winner: Station; laps: number; pace: number }
 export interface Run {
   from: number;
   delta: number;
@@ -36,7 +38,7 @@ export interface Run {
   /** (a trip) The speed it starts at (m/s, along its way), if already moving. */
   v0?: number;
   /** (picked while driving towards the tunnel) Who to go to once out of it again, and where (s) it goes back to the start, still moving. */
-  thenTo?: { winner: Station; laps: number };
+  thenTo?: Trip;
   backAt?: number;
   /** Whether the camera has gone down to the platform for the arrival (see platformView). */
   platformShown?: boolean;
@@ -61,6 +63,8 @@ export const state = {
   drive: null as Drive | null,
   /** Whether the route has left its usual path (driving, reversing): its s then counts from wherever it was laid, not from the points. */
   offRoute: false,
+  /** Whether the train is driven from its back (see setTrainReversed); a new train faces forwards (deriveStock). */
+  reversed: false,
 };
 
 export interface Drive {

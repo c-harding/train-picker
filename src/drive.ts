@@ -9,7 +9,7 @@ import { freezeSwitches, releaseSwitches, setSwitch, setSwitchLock, type SwitchI
 import { hideBanner, pickBtn, showBanner } from './hud';
 import { refreshStations } from './stations';
 import { runSpeed, setDrivePick, setOff, setQueuedTrip, setRespawn, tripDuration, tunnelStartS } from './trip';
-import { type Drive, state, type Station } from './state';
+import { type Drive, state, type Trip } from './state';
 import { consist } from './trains/consist';
 import { brakeRate } from './trains/brakes';
 import { canReverse, placeTrain, setTrainReversed, train, trainReversed } from './trains/train';
@@ -62,7 +62,7 @@ function model() {
 function acceleration(v: number, notch: number): number {
   const { pull, power, drag, vMax } = model();
   const resistance = ROLLING + drag * v * v;
-  if (notch > 0 && !pantographsSettled()) return v > 0 ? -QUICKER * resistance : 0;
+  if (notch > 0 && !pantographsSettled(train.pantographs)) return v > 0 ? -QUICKER * resistance : 0;
   // (at its top speed, no more pull than holds it there)
   if (notch > 0) return QUICKER * (Math.min((notch / 4) * Math.min(pull, power / Math.max(v, 1e-3)), v >= vMax ? resistance : Infinity) - resistance);
   // (each brake notch a quarter of full service braking: the train's own, at its speed, in the weather)
@@ -450,7 +450,7 @@ setRespawn(respawn);
  * ring to the station's platform beside it, the laps first. Heading for the tunnel instead, it goes
  * in, and out again at the start, from where the trip runs as usual.
  */
-function pickWhileDriving(choose: () => { winner: Station; laps: number } | null): void {
+function pickWhileDriving(choose: () => Trip | null): void {
   const trip = choose();
   if (!trip) {
     showBanner(() => t('banner.everyonePicked', { reset: t('people.reset') }));
@@ -479,7 +479,7 @@ function pickWhileDriving(choose: () => { winner: Station; laps: number } | null
     // (on in at its cruise, without braking: back to the start where it's due to at that speed,
     // and on past there while it fades)
     const toEnd = (depth: number) => t.entrance + dir * depth - leadingEnd();
-    const duration = tripDuration(toEnd(tunnelLimit(t, 0)), loopLength(), 0);
+    const duration = tripDuration(toEnd(tunnelLimit(t, 0)), loopLength(), 0, trip.pace);
     const cruise = (Math.abs(toEnd(tunnelLimit(t, 0))) / duration) * (1 / (1 - 0.15));
     const back = tunnelLimit(t, cruise);
     const fadeOn = view.mode === 'driver' ? cruise * (FADE_MS / 1000) : 0;
@@ -512,7 +512,7 @@ function pickWhileDriving(choose: () => { winner: Station; laps: number } | null
   const delta = stop + consist.leadAhead - state.s;
   state.winner = null;
   refreshStations();
-  state.run = { ...trip0(delta, tripDuration(delta, C, trip.laps)), winner: trip.winner };
+  state.run = { ...trip0(delta, tripDuration(delta, C, trip.laps, trip.pace)), winner: trip.winner };
   setOff();
 }
 setDrivePick(pickWhileDriving);

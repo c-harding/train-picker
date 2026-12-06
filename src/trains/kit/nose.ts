@@ -36,9 +36,9 @@ export interface NoseType {
   /**
    * The body's half-width at height y and s behind the nose's tip, if its sides curve in towards
    * the top and bottom or narrow towards the nose: the nose's points across held to it (each
-   * height's at its edge, where it meets the flanks).
+   * height's at its edge, where it meets the flanks). dir: which end it is (+1 the car's front, −1 its rear).
    */
-  halfWidth?: (y: number, s: number) => number;
+  halfWidth?: (y: number, s: number, dir: number) => number;
   /** Height of the profile's point at height y on the section at u, whose top is hu above the body's bottom (default scaled with the arch). */
   lift?: (f: NoseFrame, y: number, hu: number) => number;
   /** A coupled nose cut off on an upright plane just below height y, its outline carried straight down below the tip at tipY. */
@@ -227,12 +227,12 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
    * the outline back to the body, the outline's face (front and top) and the bottom across; at the
    * outline's own points (a ledge in it stays sharp).
    */
-  const heldFlank = (hw: (y: number, s: number) => number): THREE.BufferGeometry => {
+  const heldFlank = (hw: NonNullable<NoseType['halfWidth']>): THREE.BufferGeometry => {
     const path = curve as THREE.CurvePath<THREE.Vector2>;
     const line = path.curves?.length ? [...path.curves.map((c) => (c as THREE.LineCurve).v1), (path.curves[path.curves.length - 1] as THREE.LineCurve).v2] : curve.getPoints(200);
     const pts = line.map((p) => new THREE.Vector2(p.x - dir * depthAt(p.y), p.y));
     const xBack = xR - dir * pr;
-    const zAt = (x: number, y: number, k: number) => k * hw(y, dir * (xF - x));
+    const zAt = (x: number, y: number, k: number) => k * hw(y, dir * (xF - x), dir);
     const pos: number[] = [];
     const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, e: THREE.Vector3, facing: THREE.Vector3) => {
       const flip = b.clone().sub(a).cross(c.clone().sub(a)).dot(facing) < 0;
@@ -332,7 +332,7 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
     const x = p.x - dir * (nose.semiElliptic ? Math.max(0, (p.x - xR) * dir) : depthAt(p.y)) * plan(u, p.y);
     const yy = nose.lift ? nose.lift(f, p.y, hu) : bb + ((p.y - bb) * hu) / H0;
     // (its half-width where it meets the flanks: its rounding in plan's depth there behind the profile)
-    return new THREE.Vector3(x, yy, u * (nose.halfWidth?.(yy, dir * (xF - p.x) + depthAt(p.y)) ?? W / 2));
+    return new THREE.Vector3(x, yy, u * (nose.halfWidth?.(yy, dir * (xF - p.x) + depthAt(p.y), dir) ?? W / 2));
   };
   const normal = (t: number, u: number) => {
     const e = 1e-3;

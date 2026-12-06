@@ -272,8 +272,7 @@ function makeRCar(c: UnitCar, index: number): Car {
   rSideDest(k);
   rLogos(k);
   rRoof(k);
-  for (const { e, from } of ends) {
-    noseFrom = from;
+  for (const { e } of ends) {
     buildNose(g, e, c.len / 2, { frontOfTrain: e > 0 && index === 0, rearOfTrain: e < 0 && lastOfTrain(index), bogieIn: consist.endBogie });
     rBumper(k, e);
   }
@@ -692,15 +691,10 @@ const rPlan = (u: number, y: number) => {
   const t = Math.abs(u);
   return a * t * t + (1 - a) * t ** m;
 };
-/**
- * Where the nose being built starts narrowing (see rTaper): the cab's or the rear's, set before each
- * is built, since the kit's halfWidth is told nothing of which end it is building.
- */
-let noseFrom = R22.cab.from;
 const R_NOSE: NoseType = {
   body: () => R22.blue,
-  // (its sides as narrow as the cab's are there: see rTaper)
-  halfWidth: (y, s) => rHalfWidth(y) * rTaper(s, noseFrom),
+  // (its sides as narrow as the cab's are there: see rTaper; the cab at a car's front, its rear end at its back)
+  halfWidth: (y, s, dir) => rHalfWidth(y) * rTaper(s, dir > 0 ? R22.cab.from : R22.rear.from),
   plan: rPlan,
   planDepth: rPlanDepth,
   // (heights as the profile has them)

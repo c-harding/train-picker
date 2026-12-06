@@ -157,7 +157,7 @@ function start(): void {
     if (route) state.pos = posAt(state.s - consist.leadAhead);
 
     placeTrain(train);
-    updatePantographs(STILL ? Infinity : dt);
+    updatePantographs(train.pantographs, dt);
     updateSteam(dt, train);
     updateConfetti(dt);
     updatePoints(dt);
