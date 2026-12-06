@@ -6,10 +6,10 @@ import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS } from '../liveries';
-import { curveRoofEnd, dualLampMaterial, lampOn, roundedRect } from '../kit/parts';
+import { curveRoofEnd, roundedRect } from '../kit/parts';
 import { addFittedLetters } from '../kit/lettering';
 import { EMU_SPECS, rankedUnits, unitBody, unitRun, unitRunningGear, windowLayout } from '../kit/units';
-import { buildNose, type NoseCtx, noseDbLogo, type NoseFrame, noseRound, type NoseType, roundedNosePanel } from '../kit/nose';
+import { bufferBlocks, buildNose, headTailLamp, type NoseCtx, noseDbLogo, type NoseFrame, noseRound, type NoseType, roundedNosePanel } from '../kit/nose';
 
 /**
  * The Berlin S-Bahn 481 (heights above the rails): ochre above, dark red below, a thin black
@@ -227,108 +227,102 @@ function s481FlankStripes(c: NoseCtx): void {
 function s481Front(c: NoseCtx): void {
   const { g, W, bb, dir, o, glass, surf, tAtY, patch } = c;
   const roundedPanel = (u0: number, u1: number, y0: number, y1: number, r: number, out: number, m: THREE.Material) => roundedNosePanel(c, u0, u1, y0, y1, r, out, m);
-    // Red up to below the windscreen, ochre above; a windscreen (a small window at a
-    // shunting end); a black recess for the coupler.
-    const yy = (h: number) => RAIL_TOP + h;
-    const F = S81;
-    // No black band across the front itself: the red runs down to the skirt.
-    patch((u) => tAtY(u, yy(F.frontRedTop)), () => 1, -1, 1, 0.006, mat(F.ochre, { roughness: 0.45 }));
-    if (o.flat) {
-      const [wu, w0, w1] = F.shuntWin;
-      patch((u) => tAtY(u, yy(w0)), (u) => tAtY(u, yy(w1)), -wu, wu, 0.012, glass);
-    } else {
-      // The windscreen in a black border whose corners are rounded to the lamps' radius.
-      const [s0, s1, su] = F.screen;
-      // The border's top sits as far below the top of the front (along the surface, in the
-      // middle) as its sides are from the front's sides (across, at mid-height).
-      const midY = (yy(s0) + yy(s1)) / 2;
-      const arcU = (ua: number, ub: number, h: number) => {
-        let len = 0;
-        let prev = surf(tAtY(ua, h), ua);
-        for (let i = 1; i <= 40; i++) {
-          const u = ua + ((ub - ua) * i) / 40;
-          const q = surf(tAtY(u, h), u);
-          len += q.distanceTo(prev);
-          prev = q;
-        }
-        return len;
-      };
-      const sideGap = arcU(su + 0.03, 1, midY);
-      let borderTop = yy(s1) + 0.04;
-      {
-        // Walk down the middle from the top of the front until that far along it.
-        let len = 0;
-        let prev = surf(1, 0);
-        for (let i = 1; i <= 400; i++) {
-          const t = 1 - i / 400;
-          const q = surf(t, 0);
-          len += q.distanceTo(prev);
-          prev = q;
-          if (len >= sideGap) {
-            borderTop = Math.max(borderTop, q.y);
-            break;
-          }
-        }
+  // Red up to below the windscreen, ochre above; a windscreen (a small window at a
+  // shunting end); a black recess for the coupler.
+  const yy = (h: number) => RAIL_TOP + h;
+  const F = S81;
+  // No black band across the front itself: the red runs down to the skirt.
+  patch((u) => tAtY(u, yy(F.frontRedTop)), () => 1, -1, 1, 0.006, mat(F.ochre, { roughness: 0.45 }));
+  if (o.flat) {
+    const [wu, w0, w1] = F.shuntWin;
+    patch((u) => tAtY(u, yy(w0)), (u) => tAtY(u, yy(w1)), -wu, wu, 0.012, glass);
+  } else {
+    // The windscreen in a black border whose corners are rounded to the lamps' radius.
+    const [s0, s1, su] = F.screen;
+    // The border's top sits as far below the top of the front (along the surface, in the
+    // middle) as its sides are from the front's sides (across, at mid-height).
+    const midY = (yy(s0) + yy(s1)) / 2;
+    const arcU = (ua: number, ub: number, h: number) => {
+      let len = 0;
+      let prev = surf(tAtY(ua, h), ua);
+      for (let i = 1; i <= 40; i++) {
+        const u = ua + ((ub - ua) * i) / 40;
+        const q = surf(tAtY(u, h), u);
+        len += q.distanceTo(prev);
+        prev = q;
       }
-      roundedPanel(-su - 0.03, su + 0.03, yy(s0) - 0.04, borderTop, S81.lampR, 0.009, mat(F.black, { roughness: 0.4 }));
-      // The glass stops at the lamps' tops; the lamps stand in the border's lower corners.
-      const glassBottom = yy(s0) - 0.04 + (S81.lampR + 0.008) + S81.lampR;
-      roundedPanel(-su, su, glassBottom, yy(s1), 0.001, 0.013, glass); // square-cornered
-    }
-    patch(() => 0, (u) => tAtY(u, yy(F.couplerBox[1])), -F.couplerBox[0], F.couplerBox[0], 0.009, mat(0x141517, { roughness: 0.7 }));
-    // A grey skirt under the front, hanging from the nose's bottom edge to 0.3 m over the
-    // rails; the coupler's black recess carries on halfway down it.
+      return len;
+    };
+    const sideGap = arcU(su + 0.03, 1, midY);
+    let borderTop = yy(s1) + 0.04;
     {
-      const N = 32;
-      const top = bb + 0.01;
-      const bot = RAIL_TOP + 0.3;
-      const lean = 0;
-      const pos: number[] = [];
-      const idx: number[] = [];
-      const recess: number[] = [];
-      const ridx: number[] = [];
-      // Sides cut at 45°: the bottom edge narrower than the top by its height each side.
-      const uBot = 0.92 - (top - bot) / (W / 2);
-      for (let i = 0; i <= N; i++) {
-        const u = -0.92 + (1.84 * i) / N;
-        const p = surf(0, u);
-        const ub = THREE.MathUtils.clamp(u, -uBot, uBot);
-        const pb = surf(0, ub);
-        pos.push(p.x, top, p.z, pb.x - dir * lean, bot, pb.z);
-        if (i) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
-      }
-      for (let i = 0; i <= 8; i++) {
-        const u = -F.couplerBox[0] + (2 * F.couplerBox[0] * i) / 8;
-        const p = surf(0, u);
-        recess.push(p.x + dir * 0.004, top, p.z, p.x - dir * (lean - 0.004), (top + bot) / 2, p.z);
-        if (i) ridx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
-      }
-      for (const [ps, ix, color] of [[pos, idx, 0x6c7074], [recess, ridx, 0x141517]] as const) {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(ps, 3));
-        geo.setIndex(ix);
-        geo.computeVertexNormals();
-        const m = mesh(geo, mat(color, { roughness: 0.6, side: THREE.DoubleSide }));
-        m.castShadow = false;
-        g.add(m);
-      }
-      // Buffers: a wide, low solid black block either side, standing out from the front.
-      const blockMat = mat(0x141517, { roughness: 0.6 });
-      for (const e of [-1, 1]) {
-        const z = e * 1.05;
-        // Centred on the top of the sides' black band.
-        const by = RAIL_TOP + S81.blackTop;
-        const p = surf(tAtY(z / (W / 2), by), z / (W / 2));
-        g.add(box(0.2, 0.22, 0.48, blockMat, p.x + dir * 0.05, by, z));
+      // Walk down the middle from the top of the front until that far along it.
+      let len = 0;
+      let prev = surf(1, 0);
+      for (let i = 1; i <= 400; i++) {
+        const t = 1 - i / 400;
+        const q = surf(t, 0);
+        len += q.distanceTo(prev);
+        prev = q;
+        if (len >= sideGap) {
+          borderTop = Math.max(borderTop, q.y);
+          break;
+        }
       }
     }
+    roundedPanel(-su - 0.03, su + 0.03, yy(s0) - 0.04, borderTop, S81.lampR, 0.009, mat(F.black, { roughness: 0.4 }));
+    // The glass stops at the lamps' tops; the lamps stand in the border's lower corners.
+    const glassBottom = yy(s0) - 0.04 + (S81.lampR + 0.008) + S81.lampR;
+    roundedPanel(-su, su, glassBottom, yy(s1), 0.001, 0.013, glass); // square-cornered
+  }
+  patch(() => 0, (u) => tAtY(u, yy(F.couplerBox[1])), -F.couplerBox[0], F.couplerBox[0], 0.009, mat(0x141517, { roughness: 0.7 }));
+  // A grey skirt under the front, hanging from the nose's bottom edge to 0.3 m over the
+  // rails; the coupler's black recess carries on halfway down it.
+  {
+    const N = 32;
+    const top = bb + 0.01;
+    const bot = RAIL_TOP + 0.3;
+    const lean = 0;
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const recess: number[] = [];
+    const ridx: number[] = [];
+    // Sides cut at 45°: the bottom edge narrower than the top by its height each side.
+    const uBot = 0.92 - (top - bot) / (W / 2);
+    for (let i = 0; i <= N; i++) {
+      const u = -0.92 + (1.84 * i) / N;
+      const p = surf(0, u);
+      const ub = THREE.MathUtils.clamp(u, -uBot, uBot);
+      const pb = surf(0, ub);
+      pos.push(p.x, top, p.z, pb.x - dir * lean, bot, pb.z);
+      if (i) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
+    }
+    for (let i = 0; i <= 8; i++) {
+      const u = -F.couplerBox[0] + (2 * F.couplerBox[0] * i) / 8;
+      const p = surf(0, u);
+      recess.push(p.x + dir * 0.004, top, p.z, p.x - dir * (lean - 0.004), (top + bot) / 2, p.z);
+      if (i) ridx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
+    }
+    for (const [ps, ix, color] of [[pos, idx, 0x6c7074], [recess, ridx, 0x141517]] as const) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(ps, 3));
+      geo.setIndex(ix);
+      geo.computeVertexNormals();
+      const m = mesh(geo, mat(color, { roughness: 0.6, side: THREE.DoubleSide }));
+      m.castShadow = false;
+      g.add(m);
+    }
+    // Buffers: a wide, low solid black block either side, standing out from the front, centred on
+    // the top of the sides' black band.
+    bufferBlocks(c, 1.05, RAIL_TOP + S81.blackTop, 0.22, 0.48);
+  }
 }
 function s481Logo(c: NoseCtx): void {
   // On the red above the coupler's recess; none at a shunting end.
   if (!c.o.flat) noseDbLogo(c, RAIL_TOP + (S81.couplerBox[1] + S81.frontRedTop) / 2, 0.02, 0.32, 1.3);
 }
 function s481Lamps(c: NoseCtx): void {
-  const { g, o, surf, normal, tAtY } = c;
+  const { o, surf, tAtY } = c;
   for (const e of [-1, 1]) {
     const k = o.flat ? 0.7 : 1;
     // A round lamp in the windscreen border's lower corner (or the shunting window's), its
@@ -347,9 +341,7 @@ function s481Lamps(c: NoseCtx): void {
     }
     const lu = e * lu0;
     const lt = tAtY(lu, ly);
-    const ln = normal(lt, lu);
-    lampOn(g, surf(lt, lu).addScaledVector(ln, -0.012), ln, o.flat ? 0.07 : S81.lampR, mat(0x111214, { roughness: 0.4 }));
-    lampOn(g, surf(lt, lu), ln, 0.075 * k, dualLampMaterial(o.frontOfTrain, o.rearOfTrain));
+    headTailLamp(c, lu, lt, o.flat ? 0.07 : S81.lampR, 0.075 * k);
   }
 }
 
