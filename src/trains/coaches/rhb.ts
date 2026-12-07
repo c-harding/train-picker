@@ -7,7 +7,7 @@ import type { Car, CoachCar, CoachType } from '../types';
 import { consist } from '../consist';
 import { addSnowplough, archedRoof, fillWindows, lampMaterial, lampOn, roundedRectGeo } from '../kit/parts';
 import { addEmblemAt, addSideLetters, branded } from '../kit/lettering';
-import { addWheels } from '../kit/wheels';
+import { addWheels, wheelFaceZ } from '../kit/wheels';
 
 /**
  * The RhB's hauled stock behind a long Allegra: EW II coaches and an ABt
@@ -322,7 +322,7 @@ function rhbCabSideWindows({ g, L, eaves, knee, rake, glass }: RhbBuild, frameD:
 /** Bogies near each end: frames and wheels. Returns the wheels. */
 function rhbBogies({ g, L, bb, dark }: RhbBuild): THREE.Object3D[] {
   const xs: number[] = [];
-  const frameZ = consist.wheelZ + 0.22;
+  const frameZ = wheelFaceZ() + 0.1175;
   for (const cx of [L / 2 - RHB.bogieIn, -(L / 2 - RHB.bogieIn)]) {
     xs.push(cx + RHB.wheelbase / 2, cx - RHB.wheelbase / 2);
     for (const s of [-1, 1]) g.add(box(RHB.wheelbase + 0.7, 0.3, 0.14, dark, cx, RAIL_TOP + RHB.wheelR + 0.06, s * frameZ));

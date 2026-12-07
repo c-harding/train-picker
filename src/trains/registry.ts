@@ -7,6 +7,7 @@ import { consist, type Consist, setConsist } from './consist';
 import { CARRIAGE_GAP } from './kit/parts';
 import { S423_SPEC, UNIT_GAP, unitDoors, unitLead } from './kit/units';
 import { COACH_ROOF, doorCentre } from './kit/carriage';
+import { FLANGE_T } from './kit/wheels';
 import { DB_LOCO, EC_COACHES, RJ_COACHES, RJ_LOCO } from './liveries';
 
 /** Carriage length: as given, or the train type's default (TRAINS). */
@@ -114,7 +115,8 @@ export function deriveStock(): void {
   consist.desiro = u?.desiro;
   consist.gauge = consist.type.gauge ?? STANDARD_GAUGE;
   consist.halfGauge = consist.gauge / 2;
-  consist.wheelZ = consist.halfGauge + 0.062;
+  // (each wheel's tread, the rim beside its flange, centred over its rail)
+  consist.wheelZ = consist.halfGauge - FLANGE_T / 2;
   consist.sleeperLen = consist.type.sleeper ?? 2.6;
   const spec = u?.spec ?? S423_SPEC;
   consist.dim = spec.dim;

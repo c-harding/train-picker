@@ -6,7 +6,7 @@ import { consist } from '../consist';
 import { addHangingCoupling, addSnowplough, archedRoof, COUPLING_Y, ELECTRIC_BUFFER_SHORTEN, HOOK_REACH, lampMaterial, SKIRT } from '../kit/parts';
 import { addLocoEmblem } from '../kit/lettering';
 import { addRoundBuffers, ROUND_HEAD, type SideBuffer } from '../kit/buffers';
-import { addWheels, WHEEL_RADIUS } from '../kit/wheels';
+import { addWheels, WHEEL_RADIUS, wheelFaceZ } from '../kit/wheels';
 import { addPantograph, PANTOGRAPH_GREY } from '../kit/pantograph';
 import { CAB_NOSE_LEN, cabNose, type CabNose, cabNoseBand, cabNoseLamps, cabSideWindow, cabWindscreen, noseCurve } from '../kit/cabNose';
 import { DB_LOCO, RJ_STRIPE_H, RJ_STRIPE_Y } from '../liveries';
@@ -197,7 +197,7 @@ function addTaurusBogies(g: THREE.Group, dark: THREE.Material, darker: THREE.Mat
   const { wheels } = addWheels(g, xs);
   for (const bx of [-T.bogieX, T.bogieX]) {
     for (const side of [-1, 1]) {
-      const z = side * (consist.wheelZ + 0.22);
+      const z = side * (wheelFaceZ() + 0.1175);
       g.add(box(T.bogieWheelbase + 1.1, 0.5, 0.14, dark, bx, RAIL_TOP + WHEEL_RADIUS + 0.15, z));
       for (const ax of [bx - T.bogieWheelbase / 2, bx + T.bogieWheelbase / 2]) {
         g.add(box(0.42, 0.34, 0.2, darker, ax, RAIL_TOP + WHEEL_RADIUS, z)); // axle box

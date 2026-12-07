@@ -6,7 +6,7 @@ import { consist } from '../consist';
 import { addHangingCoupling, COUPLING_Y, HOOK_REACH } from '../kit/parts';
 import { addLocoEmblem } from '../kit/lettering';
 import { addRoundBuffers, ROUND_HEAD, type SideBuffer } from '../kit/buffers';
-import { addWheels, DRIVE_Z, makeWheel } from '../kit/wheels';
+import { addWheels, driveZ, makeWheel } from '../kit/wheels';
 
 export const COMPACT_LOCO: LocoSpec = {
   half: 3.25, width: 3.05,
@@ -190,7 +190,7 @@ function makeLoco(): Car {
   const drive: Drive[] = [];
   for (const side of [-1, 1]) {
     const phase = side > 0 ? 0 : Math.PI / 2; // same as this side's coupling rod
-    const z = side * DRIVE_Z;
+    const z = side * driveZ();
     // Cylinder (with end covers), low at the front under the running board
     g.add(cylX(L.cylR, L.cylLen, black, cylinderBack + L.cylLen / 2, axleY, z));
     for (const x of [cylinderBack, cylinderBack + L.cylLen]) g.add(cylX(L.cylR + 0.021, 0.062, graphite, x, axleY, z));
@@ -206,8 +206,8 @@ function makeLoco(): Car {
     });
     // A longer crank pin on the main driving wheel, reaching out to the connecting rod
     const main = wheels.find((w) => w.userData.axleX === L.mainAxle && w.userData.side === side)!;
-    const pin = new THREE.CylinderGeometry(0.072, 0.072, DRIVE_Z - consist.wheelZ, 10).rotateX(Math.PI / 2);
-    main.add(mesh(pin, steel, L.crank * Math.cos(phase), L.crank * Math.sin(phase), side * ((DRIVE_Z - consist.wheelZ) / 2 + 0.041)));
+    const pin = new THREE.CylinderGeometry(0.072, 0.072, driveZ() - consist.wheelZ, 10).rotateX(Math.PI / 2);
+    main.add(mesh(pin, steel, L.crank * Math.cos(phase), L.crank * Math.sin(phase), side * ((driveZ() - consist.wheelZ) / 2 + 0.041)));
   }
 
   const pivot = (Math.max(...L.driverXs) - Math.min(...L.driverXs)) / 2;

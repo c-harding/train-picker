@@ -8,7 +8,7 @@ import { consist } from '../consist';
 import { addSnowplough, archedRoof, archRound, BODY_BOTTOM, BUFFER_REACH, CARRIAGE_HOOK_REACH, COUPLING_Y, curveRoofEnd, lampMaterial, REAR_BUFFER_REACH, roundedRectGeo, SKIRT, TRAIN_WIDTH } from '../kit/parts';
 import { addSideLetters, branded } from '../kit/lettering';
 import { addRoundBuffers, type SideBuffer } from '../kit/buffers';
-import { addWheels } from '../kit/wheels';
+import { addWheels, wheelFaceZ } from '../kit/wheels';
 import { CARRIAGE_DOOR_W, CARRIAGE_WHEEL_R, endSlant, CARRIAGE_EAVES, COACH_ROOF, GANGWAY, addGangwaySurround, doorCentre, carriageAxles } from '../kit/carriage';
 import { buildCabNose, CAB_NOSE_LEN, noseCurve } from '../kit/cabNose';
 import { COACH_FLOOR, DB_COACHES, RJ_STRIPE_H, RJ_STRIPE_Y, RJ_WINDOW_MARGIN } from '../liveries';
@@ -441,7 +441,7 @@ function carriageRunningGear(g: THREE.Group, xs: number[]): THREE.Object3D[] {
     g.add(o);
     out.push(o);
   };
-  const frameZ = consist.wheelZ + 0.16;
+  const frameZ = wheelFaceZ() + 0.0575;
   if (xs.length === 4) {
     for (const [a, b] of [[xs[0], xs[1]], [xs[2], xs[3]]]) {
       const cx = (a + b) / 2;

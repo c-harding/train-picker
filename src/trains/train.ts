@@ -7,7 +7,7 @@ import { consist } from './consist';
 import { CARRIAGE_HOOK_REACH, COUPLING_Y, dualLampMaterial, HOOK_REACH, lampMaterial } from './kit/parts';
 import { type LivePantograph, setPantographs, trainPantographs } from './kit/pantograph';
 import { BUFFER_HEAD, headProud, ROUND_HEAD, setBuffer } from './kit/buffers';
-import { addWheels, DRIVE_Z, WHEEL_RADIUS } from './kit/wheels';
+import { addWheels, driveZ, WHEEL_RADIUS, wheelFaceZ } from './kit/wheels';
 import { UNIT_WHEEL_R } from './kit/units';
 import { GANGWAY, gangwayOutline, gangwayShape } from './kit/carriage';
 import { state } from '../state';
@@ -109,7 +109,7 @@ function makeTalgoSet(at: number, color: number): TalgoSet {
   const dark = mat(color, { roughness: 0.7 });
   const { wheels } = addWheels(g, [0], false, undefined, UNIT_WHEEL_R);
   const hub = RAIL_TOP + UNIT_WHEEL_R;
-  const frameZ = consist.wheelZ + 0.22;
+  const frameZ = wheelFaceZ() + 0.1175;
   const top = RAIL_TOP + 2 * UNIT_WHEEL_R + 0.06; // just under the wheel arch
   for (const side of [-1, 1]) {
     // an axle box and a frame post each side, a beam across under the gangway
@@ -427,7 +427,7 @@ export function placeTrain(p: TrainParts): void {
       const pinY = d.axleY + d.crank * Math.sin(a);
       const headX = pinX + Math.sqrt(d.conRod * d.conRod - (pinY - d.axleY) ** 2);
       d.crosshead.position.x = headX;
-      d.conRodMesh.position.set((pinX + headX) / 2, (pinY + d.axleY) / 2, d.side * DRIVE_Z);
+      d.conRodMesh.position.set((pinX + headX) / 2, (pinY + d.axleY) / 2, d.side * driveZ());
       d.conRodMesh.rotation.z = Math.atan2(d.axleY - pinY, headX - pinX);
       // Piston rod: from the crosshead forward into the cylinder
       const pistonLen = d.cylinderBack - headX + 0.103;

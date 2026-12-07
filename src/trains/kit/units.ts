@@ -3,7 +3,7 @@ import { box, mat } from '../../util';
 import { CENTRE_RAIL, POSITIVE_RAIL, RAIL_TOP, THIRD_RAIL } from '../../railway';
 import type { Car, CarEnds, CarSpec, CoachCar, CoachType, DoorCar, Lead, Panto, UnitCar, UnitType } from '../types';
 import { consist } from '../consist';
-import { addWheels } from './wheels';
+import { addWheels, wheelFaceZ } from './wheels';
 
 /** Gap between the cab faces of two coupled units (each automatic coupler sticks out 0.35 m). */
 export const UNIT_GAP = 0.7;
@@ -202,7 +202,7 @@ export function unitRunningGear(g: THREE.Group, c: UnitCar, dark: THREE.Material
   // Where the body stands clear of the bogie frames, a bolster from the frames' tops up to its bottom
   const bb = consist.dim.bodyBottom;
   const frameTop = RAIL_TOP + UNIT_WHEEL_R + 0.12 + 0.21;
-  const frameZ = consist.wheelZ + 0.22;
+  const frameZ = wheelFaceZ() + 0.1175;
   const bolster = (cx: number) => {
     if (bb - frameTop > 0.02) g.add(box(0.8, bb - frameTop + 0.02, 2 * frameZ + 0.14, dark, cx, (frameTop + bb) / 2, 0));
   };
