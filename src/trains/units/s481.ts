@@ -1,8 +1,6 @@
 import * as THREE from 'three';
-import { letterFont } from '../../wallLetters';
 import { bias, box, flatOn, indexedGeo, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
-import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS } from '../liveries';
@@ -208,9 +206,9 @@ function make481Car(c: UnitCar, index: number): Car {
       else if (c.cabRear) gap = gaps[0];
       else gap = gaps[Math.floor((gaps.length - 1) / 2)];
     }
-    if (gap && stock.lettering) {
+    if (gap) {
       const [a, b] = gap;
-      addFittedLetters(g, letterFont(), stock.lettering, a, b, { cap: 0.2, minCap: 0.1, tracking: 0.1, mid: (y(S81.blackTop) + y(S81.redTop)) / 2, z: W / 2 + 0.012, m: mat(0xffffff, { roughness: 0.5 }) });
+      addFittedLetters(g, a, b, { cap: 0.2, minCap: 0.1, tracking: 0.1, mid: (y(S81.blackTop) + y(S81.redTop)) / 2, z: W / 2 + 0.012, m: mat(0xffffff, { roughness: 0.5 }) });
     }
   }
   if (c.cabFront) buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false, bogieIn: consist.endBogie, flat: c.flatFront });

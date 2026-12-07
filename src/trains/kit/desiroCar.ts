@@ -7,7 +7,7 @@ import { stock } from '../../stock';
 import type { Car, CarEnds, Panto, UnitCar } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { archRound, curveRoofEnd, fillWindows, roundedRectGeo, SKIRT } from './parts';
-import { addSideLetters } from './lettering';
+import { addSideLetters, branded } from './lettering';
 import { addUnitPantograph, FOLDED_PANTO_REACH } from './pantograph';
 import { bogieInset, UNIT_WHEEL_R, unitBody, unitDoors, unitRunningGear } from './units';
 import { buildNose, type NoseCtx, noseEmblem, noseRound } from './nose';
@@ -260,7 +260,7 @@ export function makeDesiroCar(c: UnitCar, index: number): Car {
   addDoors(k);
   const [outerA, outerB] = addWindows(k);
   if (L.upperStrip && k.doors.length > 1) addUpperDeckStrip(k, L.upperStrip);
-  addLettering(k, outerA, outerB);
+  branded(k.g, (g) => addLettering({ ...k, g }, outerA, outerB));
 
   // Cabs (only the train's very front and rear show lights)
   const cutFront = c.cabFront ? buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false, bogieIn: bogieInset(c, true) }).roofCut : null;

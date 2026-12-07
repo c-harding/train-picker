@@ -1,7 +1,5 @@
 import * as THREE from 'three';
-import { letterFont } from '../../wallLetters';
 import { bias, box, flatOn, mat, mesh } from '../../util';
-import { stock } from '../../stock';
 import type { Car, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, DARK_GREY, DB_RED } from '../liveries';
@@ -139,7 +137,7 @@ function make423Car(c: UnitCar, index: number): Car {
   const m = mat(0xffffff, { roughness: 0.5 });
   // In the red strip between the silver band and the windows
   const letterMid = (bb + ST.silver + winY - winH / 2) / 2;
-  for (const [a, b] of gaps) addFittedLetters(g, letterFont(), stock.lettering, a, b, { cap: 0.26, minCap: 0.14, tracking: 0.12, mid: letterMid, z: W / 2 + 0.014, m });
+  for (const [a, b] of gaps) addFittedLetters(g, a, b, { cap: 0.26, minCap: 0.14, tracking: 0.12, mid: letterMid, z: W / 2 + 0.014, m });
 
   // Cabs: only the train's very front and rear show lights
   if (c.cabFront) buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false });

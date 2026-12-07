@@ -6,7 +6,7 @@ import { stock } from '../../stock';
 import type { Car, CoachCar, CoachType } from '../types';
 import { consist } from '../consist';
 import { addSnowplough, archedRoof, fillWindows, lampMaterial, lampOn, roundedRectGeo } from '../kit/parts';
-import { addEmblemAt, addSideLetters } from '../kit/lettering';
+import { addEmblemAt, addSideLetters, branded } from '../kit/lettering';
 import { addWheels } from '../kit/wheels';
 
 /**
@@ -110,10 +110,10 @@ function makeRhbCoach(c: CoachCar, index: number): Car {
   const [a, b] = rhbWindows(r, doors);
 
   // Lettering in white under the windows, in the middle
-  const geo = letterGeometry(letterFont(), stock.lettering, { capHeight: 0.24, depth: 0.004, tracking: 0.1, maxWidth: (b - a) * 0.8 });
-  if (geo) {
-    addSideLetters(r.g, geo, mat(0xffffff, { roughness: 0.5 }), (a + b) / 2, rhbY(RHB.band0) - 0.4, RHB.width / 2 + 0.014);
-  }
+  branded(r.g, (bg) => {
+    const geo = letterGeometry(letterFont(), stock.lettering, { capHeight: 0.24, depth: 0.004, tracking: 0.1, maxWidth: (b - a) * 0.8 });
+    if (geo) addSideLetters(bg, geo, mat(0xffffff, { roughness: 0.5 }), (a + b) / 2, rhbY(RHB.band0) - 0.4, RHB.width / 2 + 0.014);
+  });
 
   // A central coupler at each end; the end facing the traction, which has no gangway,
   // shows the coach's own, unused; the driving trailer's cab at its rear

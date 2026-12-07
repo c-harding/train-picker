@@ -8,7 +8,7 @@ import type { Car, CarSpec, DoorCar, Drawbar, UnitCar, UnitType } from '../types
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, ICE_LETTERS } from '../liveries';
 import { addHangingCoupling, cornerArcs, COUPLING_Y, curveRoofEnd, iceSkirtSection, lampMaterial, roundedRect, roundedRectGeo } from '../kit/parts';
-import { addDbLogo, addSideLetters } from '../kit/lettering';
+import { addSideLetters, branded, dbLogo } from '../kit/lettering';
 import { addPlateBuffers, type SideBuffer } from '../kit/buffers';
 import { addUnitPantograph } from '../kit/pantograph';
 import { endWheelbase, UNIT_WHEEL_R, unitBody, unitRunningGear, type UnitSpec } from '../kit/units';
@@ -658,6 +658,9 @@ function addIclSkirt(k: IclCarCtx): void {
  * below the low section's windows; drawn as strips between the gaps left for the lettering and logo.
  */
 function addIclStripe(k: IclCarCtx): void {
+  branded(k.g, (g) => iclStripe({ ...k, g }));
+}
+function iclStripe(k: IclCarCtx): void {
   const { c, sp, g, ends, hw, anyHigh, M } = k;
   const C = ICL.cab;
   const lowness = (x: number) => {
@@ -704,15 +707,16 @@ function addIclStripeBreaks(k: IclCarCtx): number[][] {
   const half = lettering ? addIclLettering(g, letterFont(), cabsAt, railY((C.stripe[0] + C.stripe[1]) / 2), hw + 0.012, L.maxW) : null;
   if (half !== null) for (const xc of cabsAt) gaps.push([xc - half - L.gap, xc + half + L.gap]);
   if (!stock.emblem) return gaps;
-  // Its plate as wide as addDbLogo makes it.
+  // Its plate as wide as dbLogo makes it.
   const pad = G.h * 0.22;
   const text = letterGeometry(letterFont(), stock.emblem, { capHeight: G.h * 0.6, depth: 0.003, tracking: 0.02, maxWidth: G.maxW - 2 * pad });
   if (!text) return gaps;
   text.computeBoundingBox();
   const tb = text.boundingBox!;
+  text.dispose();
   const w = THREE.MathUtils.clamp(tb.max.x - tb.min.x + 2 * pad, G.h * 1.45, G.maxW);
   const yc = railY((C.lowStripe[0] + C.lowStripe[1]) / 2);
-  for (const side of [1, -1]) addDbLogo(g, new THREE.Vector3(logoAt, yc, side * (hw + 0.008)), new THREE.Vector3(0, 0, side), G.h, stock.emblem, G.maxW);
+  for (const side of [1, -1]) dbLogo(g, new THREE.Vector3(logoAt, yc, side * (hw + 0.008)), new THREE.Vector3(0, 0, side), G.h, stock.emblem, G.maxW);
   gaps.push([logoAt - w / 2 - L.gap, logoAt + w / 2 + L.gap]);
   return gaps;
 }
@@ -981,9 +985,11 @@ function makeIceLLoco(c: UnitCar, index: number): Car {
   g.add(box(sideL, D.eaves - bb, W, white, (sa + sb) / 2, (bb + D.eaves) / 2, 0));
   // The lettering in the middle of each side breaks the stripe, shrinking to fit between the cab doors.
   const stripeBox = (x0: number, x1: number) => box(x1 - x0, y(ICL.stripe[1]) - y(ICL.stripe[0]), W + 0.012, mat(ICL.red, { roughness: 0.45 }), (x0 + x1) / 2, (y(ICL.stripe[0]) + y(ICL.stripe[1])) / 2, 0);
-  const half = stock.lettering ? addIclLettering(g, letterFont(), [0], y((ICL.stripe[0] + ICL.stripe[1]) / 2), W / 2 + 0.012, c.len - 2 * ICL.door[1] - 1.0) : null;
-  if (half === null) g.add(stripeBox(sa - 0.005, sb + 0.005));
-  else g.add(stripeBox(sa - 0.005, -half - ICL.lettering.gap), stripeBox(half + ICL.lettering.gap, sb + 0.005));
+  branded(g, (b) => {
+    const half = stock.lettering ? addIclLettering(b, letterFont(), [0], y((ICL.stripe[0] + ICL.stripe[1]) / 2), W / 2 + 0.012, c.len - 2 * ICL.door[1] - 1.0) : null;
+    if (half === null) b.add(stripeBox(sa - 0.005, sb + 0.005));
+    else b.add(stripeBox(sa - 0.005, -half - ICL.lettering.gap), stripeBox(half + ICL.lettering.gap, sb + 0.005));
+  });
   {
     const us = ICL_ROOF_US;
     const L = xb - xa;

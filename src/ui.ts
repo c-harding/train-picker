@@ -15,7 +15,7 @@ import { parseWeather, setWeather, showWeather, weather } from './weather';
 import { drawSign, homeStation, refreshStations, showHomeStation, stations } from './stations';
 import { buildWorld } from './world';
 import { pointsParam, pointsSummary, pointsUnder } from './switches';
-import { canReverse, placeTrain, setTrainReversed, showTrain, train, trainReversed } from './trains/train';
+import { canReverse, placeTrain, rebrandTrain, setTrainReversed, showTrain, train, trainReversed } from './trains/train';
 import { route } from './network';
 import { banner, bannerText, fitHudUnderBanner, hideBanner, namesInput, pickBtn, removeInput, showBanner } from './hud';
 import { finishRun, pick } from './trip';
@@ -301,11 +301,10 @@ async function applyStock(next: RollingStock): Promise<boolean> {
   return true;
 }
 
-/** Branding (logo, lettering) only changes the train's paintwork: rebuild just the train, in place. */
+/** Branding (logo, lettering) only changes the train's paintwork: rebuild just that, in place. */
 function applyBranding(emblem: string, lettering: string): void {
   setStock({ ...stock, emblem, lettering });
-  showTrain();
-  placeTrain(train);
+  rebrandTrain();
   syncStockUrl();
 }
 

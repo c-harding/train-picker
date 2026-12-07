@@ -1,8 +1,6 @@
 import * as THREE from 'three';
-import { letterFont } from '../../wallLetters';
 import { bias, bisect, box, flatOn, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
-import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { archedRoof, cornerArcs, curveRoofEnd, lampMaterial, lampOn, roundedRectGeo } from '../kit/parts';
@@ -520,7 +518,7 @@ function c2WindowsAndLettering(k: C2Car, doors: number[]): void {
   const gaps = doors.length > 1 ? doors.slice(1).map((x, i) => [doors[i] + clear, x - clear]) : [[doors[0] + clear, pb - 0.3]];
   const m = mat(0x3d6fc0, { roughness: 0.5 });
   const letterMid = (y(UB.darkTop) + y(UB.silverTop)) / 2;
-  for (const [a, b] of gaps) addFittedLetters(g, letterFont(), stock.lettering, a, b, { cap: 0.2, minCap: 0.1, tracking: 0.12, mid: letterMid, z: W / 2 + 0.012, m });
+  for (const [a, b] of gaps) addFittedLetters(g, a, b, { cap: 0.2, minCap: 0.1, tracking: 0.12, mid: letterMid, z: W / 2 + 0.012, m });
 }
 
 /** A Munich U-Bahn C2 car on its own bogies (single axles if too short), with the front at a cab. */

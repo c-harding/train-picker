@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { box, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
-import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { LU_BLUE } from '../liveries';
@@ -613,12 +612,11 @@ function tubeDoorsAndWindows(k: TubeCar): void {
  * a door in the middle) the pair just ahead of it; below the windows, centred between them and the skirt.
  */
 function tubeLogo(k: TubeCar): void {
-  if (!stock.emblem) return;
   const { windows } = k;
   const i = Math.floor(windows.length / 4);
   const x = (windows[2 * i].x + windows[2 * i + 1].x) / 2;
   const [h, maxW] = T.logo;
-  for (const side of [1, -1]) addDbLogo(k.g, new THREE.Vector3(x, y((T.skirtTop + T.win[0]) / 2), side * (k.W / 2 + 0.008)), new THREE.Vector3(0, 0, side), h, stock.emblem, maxW);
+  for (const side of [1, -1]) addDbLogo(k.g, new THREE.Vector3(x, y((T.skirtTop + T.win[0]) / 2), side * (k.W / 2 + 0.008)), new THREE.Vector3(0, 0, side), h, maxW);
 }
 
 /**

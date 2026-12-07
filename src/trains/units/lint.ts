@@ -1,8 +1,6 @@
 import * as THREE from 'three';
-import { letterFont } from '../../wallLetters';
 import { bias, bisect, box, flatOn, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
-import { stock } from '../../stock';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BRB, DARK_GREY } from '../liveries';
@@ -192,7 +190,7 @@ function makeLintCar(c: UnitCar, index: number): Car {
   if (c.cabFront) spans.push([doors[doors.length - 1] + clear, xb - 0.3]);
   if (c.cabRear) spans.push([xa + 0.3, doors[0] - clear]);
   const m = mat(BRB.blue, { roughness: 0.5 });
-  for (const [a, b] of spans) addFittedLetters(g, letterFont(), stock.lettering, a, b, { cap: 0.26, minCap: 0.14, tracking: 0.12, mid: (bb + winBottom) / 2, z: W / 2 + 0.014, m });
+  for (const [a, b] of spans) addFittedLetters(g, a, b, { cap: 0.26, minCap: 0.14, tracking: 0.12, mid: (bb + winBottom) / 2, z: W / 2 + 0.014, m });
 
   if (c.cabFront) buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false, bogieIn: bogieInset(c, true) });
   if (c.cabRear) buildNose(g, -1, c.len / 2, { frontOfTrain: false, rearOfTrain: lastOfTrain(index), bogieIn: bogieInset(c, false) });

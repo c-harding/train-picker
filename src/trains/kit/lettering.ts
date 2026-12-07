@@ -1,11 +1,50 @@
 import * as THREE from 'three';
 import { letterFont, letterGeometry } from '../../wallLetters';
-import type { Font } from 'opentype.js';
-import { bias, mat, mesh } from '../../util';
+import { bias, disposeTree, mat, mesh } from '../../util';
 import { stock } from '../../stock';
 import { DB_RED } from '../liveries';
 import { roundedRect, roundedRectGeo } from './parts';
 import { DOT_CAP, DOT_DESCENT, dotGlyph } from './dotFont';
+
+/**
+ * Branding (the logo, the lettering) under g in a group of its own, built by `build` from the
+ * stock's branding now, and again by rebrand whenever that changes, the vehicle round it left as
+ * it is. `build` reads the branding itself, and adds only to the group it's given.
+ */
+export function branded(g: THREE.Object3D, build: (b: THREE.Group) => void): THREE.Group {
+  const b = new THREE.Group();
+  b.userData.brand = build;
+  g.add(b);
+  build(b);
+  return b;
+}
+
+/** Rebuilds every branded group under root (but those inside another, rebuilt with it) for the stock's branding now. */
+export function rebrand(root: THREE.Object3D): void {
+  const groups: THREE.Object3D[] = [];
+  const inside = new Set<THREE.Object3D>();
+  root.traverse((o) => {
+    if (inside.has(o)) return;
+    if (o.userData.brand) {
+      groups.push(o);
+      o.traverse((q) => inside.add(q));
+    }
+  });
+  // (what the rest of the vehicle uses too stays)
+  const keep = new Set<unknown>();
+  root.traverse((o) => {
+    if (inside.has(o) || !(o instanceof THREE.Mesh)) return;
+    keep.add(o.geometry);
+    for (const m of [o.material].flat()) keep.add(m);
+  });
+  for (const b of groups) {
+    for (const o of [...b.children]) {
+      b.remove(o);
+      disposeTree(o, keep);
+    }
+    (b.userData.brand as (b: THREE.Object3D) => void)(b);
+  }
+}
 
 /** Lettering (geo) on both sides of a vehicle at (x, y), side * z out, each reading correctly from its side. */
 export function addSideLetters(g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number): void {
@@ -60,15 +99,17 @@ export function dotMatrix(text: string, o: { cap: number; maxW: number; color: n
   return piece;
 }
 
-/** Lettering centred in the span a..b on both sides, centred on height mid; shrunk to fit, left off below minCap. */
-export function addFittedLetters(g: THREE.Object3D, font: Font, text: string, a: number, b: number, o: { cap: number; minCap: number; tracking: number; mid: number; z: number; m: THREE.Material }): void {
-  const geo = letterGeometry(font, text, { capHeight: o.cap, depth: 0.004, tracking: o.tracking, maxWidth: Infinity });
-  if (!geo) return;
-  geo.computeBoundingBox();
-  const fit = Math.min(1, (b - a) / (geo.boundingBox!.max.x - geo.boundingBox!.min.x));
-  if (o.cap * fit < o.minCap) return geo.dispose();
-  if (fit < 1) geo.scale(fit, fit, 1);
-  addSideLetters(g, geo, o.m, (a + b) / 2, o.mid - (o.cap * fit) / 2, o.z);
+/** The lettering centred in the span a..b on both sides, centred on height mid; shrunk to fit, left off below minCap. */
+export function addFittedLetters(g: THREE.Object3D, a: number, b: number, o: { cap: number; minCap: number; tracking: number; mid: number; z: number; m: THREE.Material }): void {
+  branded(g, (bg) => {
+    const geo = letterGeometry(letterFont(), stock.lettering, { capHeight: o.cap, depth: 0.004, tracking: o.tracking, maxWidth: Infinity });
+    if (!geo) return;
+    geo.computeBoundingBox();
+    const fit = Math.min(1, (b - a) / (geo.boundingBox!.max.x - geo.boundingBox!.min.x));
+    if (o.cap * fit < o.minCap) return geo.dispose();
+    if (fit < 1) geo.scale(fit, fit, 1);
+    addSideLetters(bg, geo, o.m, (a + b) / 2, o.mid - (o.cap * fit) / 2, o.z);
+  });
 }
 
 /** The emblem on both side tanks, centred at (x, y) on faces at z = ±face. */
@@ -84,11 +125,14 @@ const EMBLEM = { cap: 0.451, pad: 0.072, stroke: 0.072 };
 /** The emblem's height, outline and all, at scale 1. */
 export const EMBLEM_H = EMBLEM.cap + 2 * (EMBLEM.pad + EMBLEM.stroke);
 /** The emblem (stock.emblem in a rounded-rectangle outline) at p, facing along n (upright, so it reads level). */
-export function addEmblemAt(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, scale = 1, textOverride?: string, color = 0xf3ecd2): void {
+export function addEmblemAt(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, scale = 1, color = 0xf3ecd2): void {
+  branded(g, (b) => emblemAt(b, p, n, scale, color));
+}
+function emblemAt(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, scale: number, color: number): void {
   const white = mat(color, { roughness: 0.5 }); // default: the carriage lettering's cream-white
   const { cap, pad, stroke } = EMBLEM;
   // No width limit here: the fitting below handles it
-  const text = letterGeometry(letterFont(), textOverride ?? stock.emblem, { capHeight: cap, depth: 0.004, tracking: 0.12, maxWidth: 1e9 });
+  const text = letterGeometry(letterFont(), stock.emblem, { capHeight: cap, depth: 0.004, tracking: 0.12, maxWidth: 1e9 });
   if (!text) return;
   text.computeBoundingBox();
   const tb0 = text.boundingBox!;
@@ -114,8 +158,12 @@ export function addEmblemAt(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, 
   g.add(e);
 }
 
-/** The front logo in DB's style: label in red in a red-outlined white rounded rectangle, at p facing n, height h (none if label is empty). */
-export function addDbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h: number, label: string, maxW: number, reversed = false): void {
+/** The logo in DB's style: the emblem's text in red in a red-outlined white rounded rectangle, at p facing n, height h (none with no text). */
+export function addDbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h: number, maxW: number, reversed = false): void {
+  branded(g, (b) => dbLogo(b, p, n, h, stock.emblem, maxW, reversed));
+}
+/** addDbLogo's logo, with `label` for its text, not branded (for a caller that brands it itself). */
+export function dbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h: number, label: string, maxW: number, reversed = false): void {
   if (!label) return;
   const red = mat(DB_RED, { roughness: 0.45, side: THREE.DoubleSide });
   const white = mat(0xffffff, { roughness: 0.5, side: THREE.DoubleSide });

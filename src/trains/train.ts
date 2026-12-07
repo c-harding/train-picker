@@ -13,6 +13,7 @@ import { GANGWAY, gangwayShape } from './kit/carriage';
 import { state } from '../state';
 import { trackPose } from '../layout';
 import { redraw, REVERSED, scene, STILL } from '../scene';
+import { rebrand } from './kit/lettering';
 
 /** A built train: its cars and what joins them, placed on the track every frame by placeTrain. */
 export interface TrainParts {
@@ -275,6 +276,12 @@ export function showTrain(): void {
     setPantographs(train.pantographs, true, true);
     setEndLamps(train, true);
   }
+  redraw();
+}
+
+/** Rebuilds the shown train's branding (its logos and lettering) for the current stock, the rest of it left as it is. */
+export function rebrandTrain(): void {
+  for (const o of partObjects(train)) rebrand(o);
   redraw();
 }
 

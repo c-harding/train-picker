@@ -6,7 +6,7 @@ import { stock } from '../../stock';
 import type { Car } from '../types';
 import { consist } from '../consist';
 import { addSnowplough, archRound, dualLampMaterial, lampMaterial, lampOn, roundedRectGeo, S423_DOOR, SKIRT } from './parts';
-import { addDbLogo, addEmblemAt } from './lettering';
+import { addDbLogo, addEmblemAt, branded, dbLogo } from './lettering';
 import type { SideBuffer } from './buffers';
 import { endWheelbase, UNIT_WHEEL_R } from './units';
 
@@ -478,51 +478,84 @@ export function headTailLamp(c: NoseCtx, u: number, t: number, r: number, lampR:
 export function noseEmblem(c: NoseCtx, y: number, out: number, h: number, color?: number): void {
   const { g, surf, normal, tAtY } = c;
   const t = tAtY(0, y);
-  addEmblemAt(g, surf(t, 0).addScaledVector(normal(t, 0), out), normal(t, 0), h, undefined, color);
+  addEmblemAt(g, surf(t, 0).addScaledVector(normal(t, 0), out), normal(t, 0), h, color);
 }
 export function noseDbLogo(c: NoseCtx, y: number, out: number, h: number, maxW: number, reversed = false, bent = false): void {
-  const { g, surf, normal, tAtY } = c;
+  const { surf, normal, tAtY } = c;
   const t = tAtY(0, y);
   if (!bent) {
-    addDbLogo(g, surf(t, 0).addScaledVector(normal(t, 0), out), normal(t, 0), h, stock.emblem, maxW, reversed);
+    addDbLogo(c.g, surf(t, 0).addScaledVector(normal(t, 0), out), normal(t, 0), h, maxW, reversed);
     return;
   }
-  // Bent round the nose: drawn flat facing +z, then each point carried round the surface as far
-  // as it lay across, at its own height, standing out along the surface's normal there
-  const flat = new THREE.Group();
-  addDbLogo(flat, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), h, stock.emblem, maxW, reversed);
-  flat.updateMatrixWorld(true);
-  // (u for a distance across from the middle at height yy, from the arc's length along the surface)
+  const onNose = noseGrid(c, t, y, h, maxW);
+  branded(c.g, (g) => bentDbLogo(g, onNose, y, out, h, maxW, reversed));
+}
+/**
+ * Where a point of a logo drawn flat (x across from its middle, at height yy) lies bent round the
+ * nose, as far round the surface as it lay across at its own height: the surface's point there and
+ * its normal. Found on a grid a centimetre apart over the logo's area at height y (h high, at most
+ * maxW wide), between them interpolated: the same for any text, so worked out once per nose.
+ */
+function noseGrid(c: NoseCtx, t: number, y: number, h: number, maxW: number): (x: number, yy: number) => [THREE.Vector3, THREE.Vector3] {
+  const { surf, normal, tAtY } = c;
+  // (u for a distance across from the middle, from the arc's length along the surface at that height)
   const N = 200;
-  const arcTable = (yy: number) => {
+
+  // (which way +u runs, seen from in front: the flat logo's +x is up × the normal)
+  const across = new THREE.Vector3(0, 1, 0).cross(normal(t, 0));
+  const sign = Math.sign(surf(tAtY(0.1, y), 0.1).sub(surf(t, 0)).dot(across)) || 1;
+  const STEP = 0.01;
+  const [x0, y0] = [-maxW / 2 - STEP, y - h / 2 - STEP];
+  const [nx, ny] = [Math.ceil((maxW + 2 * STEP) / STEP), Math.ceil((h + 2 * STEP) / STEP)];
+  const grid: [THREE.Vector3, THREE.Vector3][] = [];
+  for (let j = 0; j <= ny; j++) {
+    const yy = y0 + j * STEP;
+    // (one arc table per row: uAt's for each point along it alike)
     const s = [0];
     for (let i = 1; i <= N; i++) s.push(s[i - 1] + surf(tAtY(i / N, yy), i / N).distanceTo(surf(tAtY((i - 1) / N, yy), (i - 1) / N)));
-    return s;
+    for (let i = 0; i <= nx; i++) {
+      const d = sign * (x0 + i * STEP);
+      const a = Math.abs(d);
+      const k0 = s.findIndex((v) => v >= a) - 1;
+      const k = Math.min(N - 1, k0 < 0 ? N - 1 : k0);
+      const u = Math.sign(d) * Math.min(1, (k + (a - s[k]) / (s[k + 1] - s[k])) / N);
+      const tt = tAtY(u, yy);
+      grid.push([surf(tt, u), normal(tt, u)]);
+    }
+  }
+  return (x, yy) => {
+    const fx = THREE.MathUtils.clamp((x - x0) / STEP, 0, nx - 1e-9);
+    const fy = THREE.MathUtils.clamp((yy - y0) / STEP, 0, ny - 1e-9);
+    const [i, j] = [Math.floor(fx), Math.floor(fy)];
+    const [a, b] = [fx - i, fy - j];
+    const corner = (di: number, dj: number, w: number, q: [THREE.Vector3, THREE.Vector3]) => {
+      const [p, n] = grid[(j + dj) * (nx + 1) + i + di];
+      q[0].addScaledVector(p, w);
+      q[1].addScaledVector(n, w);
+    };
+    const q: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3()];
+    corner(0, 0, (1 - a) * (1 - b), q);
+    corner(1, 0, a * (1 - b), q);
+    corner(0, 1, (1 - a) * b, q);
+    corner(1, 1, a * b, q);
+    q[1].normalize();
+    return q;
   };
-  const tables = new Map<number, number[]>();
-  const uAt = (d: number, yy: number) => {
-    const key = Math.round(yy * 200);
-    if (!tables.has(key)) tables.set(key, arcTable(key / 200));
-    const s = tables.get(key)!;
-    const a = Math.abs(d);
-    const i = Math.min(N - 1, s.findIndex((v) => v >= a) - 1);
-    const k = i < 0 ? N - 1 : i;
-    return Math.sign(d) * Math.min(1, (k + (a - s[k]) / (s[k + 1] - s[k])) / N);
-  };
-  // (which way +u runs, seen from in front: the flat logo's +x is up × the normal)
-  const n0 = normal(t, 0);
-  const across = new THREE.Vector3(0, 1, 0).cross(n0);
-  const sign = Math.sign(surf(tAtY(0.1, y), 0.1).sub(surf(t, 0)).dot(across)) || 1;
+}
+/** noseDbLogo's logo bent round the nose (see noseGrid), into g. */
+function bentDbLogo(g: THREE.Group, onNose: ReturnType<typeof noseGrid>, y: number, out: number, h: number, maxW: number, reversed: boolean): void {
+  // Drawn flat facing +z, then each point carried round onto the surface, standing out along its normal there
+  const flat = new THREE.Group();
+  dbLogo(flat, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), h, stock.emblem, maxW, reversed);
+  flat.updateMatrixWorld(true);
   flat.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const geo = new TessellateModifier(0.01, 8).modify((o.geometry as THREE.BufferGeometry).clone().applyMatrix4(o.matrixWorld));
     const p = geo.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < p.count; i++) {
-      const yy = y + p.getY(i);
-      const u = uAt(sign * p.getX(i), yy);
-      const tt = tAtY(u, yy);
-      const q = surf(tt, u).addScaledVector(normal(tt, u), out + p.getZ(i));
-      p.setXYZ(i, q.x, q.y, q.z);
+      const [q, n] = onNose(p.getX(i), y + p.getY(i));
+      const z = out + p.getZ(i);
+      p.setXYZ(i, q.x + n.x * z, q.y + n.y * z, q.z + n.z * z);
     }
     geo.computeVertexNormals();
     g.add(mesh(geo, o.material as THREE.Material));

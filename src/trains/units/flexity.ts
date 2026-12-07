@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { bias, box, flatOn, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
-import { stock } from '../../stock';
 import type { Car, CarSpec, DoorCar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { lampMaterial, lampOn } from '../kit/parts';
@@ -404,8 +403,6 @@ function tramSideDest(k: TramCar): void {
 
 /** The operator's logo just ahead of the door nearest each driver, below the windows: on the narrowing side, as far in as the body there, square to it. */
 function tramLogos(k: TramCar): void {
-  const emblem = stock.emblem;
-  if (!emblem) return;
   for (const e of cabEnds(k.c)) {
     const door = k.L.doors.find((d) => d.w < 1 && Math.sign(d.x) === e);
     if (!door) continue;
@@ -413,7 +410,7 @@ function tramLogos(k: TramCar): void {
     const ly = yAt(0.72);
     const z = tramHalfWidth(ly) * k.narrowAt(x);
     const dz = (tramHalfWidth(ly) * (k.narrowAt(x + 0.01) - k.narrowAt(x - 0.01))) / 0.02;
-    for (const side of [1, -1]) addDbLogo(k.g, new THREE.Vector3(x, ly, side * (z + 0.008)), new THREE.Vector3(-dz, 0, side).normalize(), 0.22, emblem, 0.5, true);
+    for (const side of [1, -1]) addDbLogo(k.g, new THREE.Vector3(x, ly, side * (z + 0.008)), new THREE.Vector3(-dz, 0, side).normalize(), 0.22, 0.5, true);
   }
 }
 

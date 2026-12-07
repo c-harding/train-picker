@@ -7,7 +7,7 @@ import type { Car, CarEnds, CarSpec, Drawbar, UnitCar, UnitType } from '../types
 import { consist, lastOfTrain } from '../consist';
 import { BAND_GLASS, ICE_LETTERS } from '../liveries';
 import { archedRoof, cornerArcs, dualLampMaterial, fillWindows, iceSkirtSection, roundedRectGeo } from '../kit/parts';
-import { addSideLetters } from '../kit/lettering';
+import { addSideLetters, branded } from '../kit/lettering';
 import { addUnitPantograph } from '../kit/pantograph';
 import { bogieInset, endWheelbase, UNIT_WHEEL_R, unitBody, unitRunningGear, type UnitSpec } from '../kit/units';
 import { buildNose, type NoseCtx, noseDbLogo, type NoseFrame, noseRound, type NoseType, skirtFlankX, skirtOutline, smoothSqueeze, SqueezeAbove, uprightOn } from '../kit/nose';
@@ -352,16 +352,18 @@ function addIcePowerCarSides(k: IceCarCtx): IceLetters[] {
 
 /** The lettering setting, in grey, at each of `letterAt`, where the real train has "ICE". */
 function addIceLettering(k: IceCarCtx, letterAt: IceLetters[]): void {
-  if (!letterAt.length || !stock.lettering) return;
+  if (!letterAt.length) return;
   const letterMat = mat(ICE.letters, { roughness: 0.5 });
+  branded(k.g, (b) => {
   for (const { x, cap, maxW } of letterAt) {
     const geo = letterGeometry(letterFont(), stock.lettering, { capHeight: cap, depth: 0.004, tracking: 0.1, maxWidth: maxW });
     if (!geo) continue;
     geo.computeBoundingBox();
     const bbx = geo.boundingBox!;
     geo.translate(-(bbx.min.x + bbx.max.x) / 2, 0, 0);
-    addSideLetters(k.g, geo, letterMat, x, railY((ICE.win[0] + ICE.win[1]) / 2) - cap / 2, k.W / 2 + 0.012);
+    addSideLetters(b, geo, letterMat, x, railY((ICE.win[0] + ICE.win[1]) / 2) - cap / 2, k.W / 2 + 0.012);
   }
+  });
 }
 
 /** The ICE 2's windscreen's top: below it the front is flat across, above it rounding over into the roof. */

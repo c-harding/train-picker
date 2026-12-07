@@ -6,7 +6,7 @@ import { stock } from '../../stock';
 import type { Car, CoachCar, CoachLivery, CoachType } from '../types';
 import { consist } from '../consist';
 import { addSnowplough, archedRoof, archRound, BODY_BOTTOM, BUFFER_REACH, CARRIAGE_HOOK_REACH, COUPLING_Y, curveRoofEnd, lampMaterial, REAR_BUFFER_REACH, roundedRectGeo, SKIRT, TRAIN_WIDTH } from '../kit/parts';
-import { addSideLetters } from '../kit/lettering';
+import { addSideLetters, branded } from '../kit/lettering';
 import { addRoundBuffers, type SideBuffer } from '../kit/buffers';
 import { addWheels } from '../kit/wheels';
 import { CARRIAGE_DOOR_W, CARRIAGE_WHEEL_R, endSlant, CARRIAGE_EAVES, COACH_ROOF, GANGWAY, addGangwaySurround, doorCentre, carriageAxles } from '../kit/carriage';
@@ -414,14 +414,16 @@ function driverCab({ g, livery, L, cabStart, sidesFrom, m }: CarriageBuild, roof
 /** The lettering along both sides between the doors, in the same raised capitals as the station walls. */
 function carriageLettering({ g, livery }: CarriageBuild, windows: { span: number; mid: number }): void {
   const letterMat = mat(livery.letters, { roughness: 0.5 });
-  const geo = letterGeometry(letterFont(), stock.lettering, {
-    capHeight: LETTER_CAP,
-    depth: 0.004, // flat on the surface
-    tracking: 0.12,
-    maxWidth: windows.span + 2 * livery.windows.gap - 0.41, // between the doors
+  branded(g, (b) => {
+    const geo = letterGeometry(letterFont(), stock.lettering, {
+      capHeight: LETTER_CAP,
+      depth: 0.004, // flat on the surface
+      tracking: 0.12,
+      maxWidth: windows.span + 2 * livery.windows.gap - 0.41, // between the doors
+    });
+    // Just outside the outermost livery layer (the Railjet's anthracite band, 5 mm proud)
+    if (geo) addSideLetters(b, geo, letterMat, windows.mid, livery.letterY - LETTER_CAP / 2, BODY_W / 2 + 0.012);
   });
-  // Just outside the outermost livery layer (the Railjet's anthracite band, 5 mm proud)
-  if (geo) addSideLetters(g, geo, letterMat, windows.mid, livery.letterY - LETTER_CAP / 2, BODY_W / 2 + 0.012);
 }
 
 /**

@@ -83,14 +83,14 @@ export function shared<T extends THREE.Material>(m: T): T {
   return m;
 }
 
-/** Frees the geometry, materials and textures under obj, except shared materials. */
-export function disposeTree(obj: THREE.Object3D): void {
+/** Frees the geometry, materials and textures under obj, except shared materials and anything in `keep` (still used elsewhere). */
+export function disposeTree(obj: THREE.Object3D, keep?: Set<unknown>): void {
   obj.traverse((o) => {
     if (o instanceof THREE.Mesh || o instanceof THREE.Sprite || o instanceof THREE.InstancedMesh) {
-      o.geometry.dispose();
+      if (!keep?.has(o.geometry)) o.geometry.dispose();
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
-        if (sharedMaterials.has(m)) continue;
+        if (sharedMaterials.has(m) || keep?.has(m)) continue;
         (m as THREE.MeshStandardMaterial).map?.dispose();
         m.dispose();
       }

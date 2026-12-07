@@ -1,8 +1,6 @@
 import * as THREE from 'three';
-import { letterFont } from '../../wallLetters';
 import { bias, box, flatOn, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
-import { stock } from '../../stock';
 import type { Car, DoorCar, Panto, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { BRB } from '../liveries';
@@ -219,7 +217,7 @@ function makeFlirtCar(c: UnitCar, index: number): Car {
   const clear = doorW / 2 + 0.3;
   const m = mat(BRB.blue, { roughness: 0.5 });
   // Centred between the top of the wheel arch and the band
-  for (const [a, b] of [[pa + 0.3, doors[0] - clear], [doors[0] + clear, pb - 0.3]]) addFittedLetters(g, letterFont(), stock.lettering, a, b, { cap: 0.26, minCap: 0.14, tracking: 0.12, mid: bb + FLIRT_BAND.bottom / 2, z: W / 2 + 0.014, m });
+  for (const [a, b] of [[pa + 0.3, doors[0] - clear], [doors[0] + clear, pb - 0.3]]) addFittedLetters(g, a, b, { cap: 0.26, minCap: 0.14, tracking: 0.12, mid: bb + FLIRT_BAND.bottom / 2, z: W / 2 + 0.014, m });
 
   // Cabs and pantographs
   if (c.cabFront) buildNose(g, 1, c.len / 2, { frontOfTrain: index === 0, rearOfTrain: false });

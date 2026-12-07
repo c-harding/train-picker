@@ -3,6 +3,7 @@ import { letterFont, letterGeometry } from '../../wallLetters';
 import { box, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
+import { branded } from './lettering';
 import type { CarEnds, Drawbar, UnitType } from '../types';
 import { consist } from '../consist';
 import { bogieInset, UNIT_WHEEL_R } from './units';
@@ -75,6 +76,7 @@ export const blindMaterial = () => mat(0xe9ecee, { roughness: 0.4, emissive: 0xe
  * blind's height, shrunk to fit its width.
  */
 export function blindLettering(c: NoseCtx, [u, bottom, top]: readonly number[], inset: { along: number; up: number }, capShare: number): void {
+  branded(c.g, (b) => {
   const words = letterGeometry(letterFont(), stock.lettering, { capHeight: capShare * (top - bottom - 2 * inset.up), depth: 0.002, tracking: 0.08, maxWidth: Infinity });
   if (!words) return;
   words.computeBoundingBox();
@@ -87,5 +89,6 @@ export function blindLettering(c: NoseCtx, [u, bottom, top]: readonly number[], 
   m.position.copy(c.surf(t, 0)).addScaledVector(n, 0.02);
   uprightOn(m, n);
   m.castShadow = false;
-  c.g.add(m);
+  b.add(m);
+  });
 }

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { bias, bisect, box, flatOn, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
-import { stock } from '../../stock';
 import type { Car, CarSpec, DoorCar, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
 import { fillWindows, lampMaterial, lampOn } from '../kit/parts';
@@ -447,8 +446,6 @@ function rSideDest(k: RCar): void {
  * as it leans in there.
  */
 function rLogos(k: RCar): void {
-  const emblem = stock.emblem;
-  if (!emblem) return;
   const D = consist.dim;
   for (const side of [1, -1]) {
     const runs: { x: number; w: number }[][] = [];
@@ -462,7 +459,7 @@ function rLogos(k: RCar): void {
     if (!run) continue;
     const ly = (yAt(R22.doorTop + R22.stripe) + D.eaves) / 2;
     const lean = R22.lean / (D.eaves - yAt(R22.win[0]));
-    addDbLogo(k.g, new THREE.Vector3((span(run)[0] + span(run)[1]) / 2, ly, side * (rHalfWidth(ly) + 0.008)), new THREE.Vector3(0, lean, side), 0.2, emblem, 0.5, true);
+    addDbLogo(k.g, new THREE.Vector3((span(run)[0] + span(run)[1]) / 2, ly, side * (rHalfWidth(ly) + 0.008)), new THREE.Vector3(0, lean, side), 0.2, 0.5, true);
   }
 }
 

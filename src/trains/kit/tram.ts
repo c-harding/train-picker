@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mat, mesh } from '../../util';
 import { stock } from '../../stock';
 import { consist } from '../consist';
-import { dotMatrix } from './lettering';
+import { branded, dotMatrix } from './lettering';
 import { roundedRect } from './parts';
 import { uprightOn } from './nose';
 
@@ -60,21 +60,26 @@ export function sideDestination(g: THREE.Group, look: DestinationLook, black: nu
   // (no depth offset: it would hide the lettering in front of it when seen at a glancing angle)
   const m = mat(black, { roughness: 0.5 });
   for (const side of [-1, 1]) plate(roundedRect(d.w, d.y1 - d.y0, 0.02) as THREE.Shape, m, side);
-  const words = dotMatrix(stock.lettering, { cap: look.cap, maxW: d.w - d.margin, color: look.color });
-  if (!words) return;
-  for (const side of [1, -1]) {
-    const w = words.clone();
-    w.position.set(d.x, (d.y0 + d.y1) / 2, side * d.z);
-    w.rotation.y = side > 0 ? 0 : Math.PI;
-    g.add(w);
-  }
+  branded(g, (b) => {
+    const words = dotMatrix(stock.lettering, { cap: look.cap, maxW: d.w - d.margin, color: look.color });
+    if (!words) return;
+    for (const side of [1, -1]) {
+      const w = words.clone();
+      w.position.set(d.x, (d.y0 + d.y1) / 2, side * d.z);
+      w.rotation.y = side > 0 ? 0 : Math.PI;
+      b.add(w);
+    }
+  });
 }
 
 /** A front destination display's lettering, lit, at p (its middle), facing n, at most maxW wide. */
 export function frontDestination(g: THREE.Group, look: DestinationLook, maxW: number, p: THREE.Vector3, n: THREE.Vector3): void {
-  const words = dotMatrix(stock.lettering, { cap: look.cap, maxW, color: look.color });
-  if (!words) return;
-  words.position.copy(p);
-  uprightOn(words, n);
-  g.add(words);
+  branded(g, (b) => {
+    const words = dotMatrix(stock.lettering, { cap: look.cap, maxW, color: look.color });
+    if (!words) return;
+    words.position.copy(p);
+    uprightOn(words, n);
+    b.add(words);
+  });
 }
+
