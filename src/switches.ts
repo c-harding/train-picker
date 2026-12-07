@@ -321,8 +321,10 @@ export function installSwitches(g: THREE.Group, built: (ReturnType<typeof buildS
   }
 }
 
-/** The run track's main points are set for the lead-in until the whole train has passed the toe; the other's rest set for the ring. */
-const pointsTarget = () => (state.offRoute || state.s - consist.tail > 0.615 ? 1 : 0);
+/** How far past the toe the train's tail must be before the points behind it change. */
+const TAIL_CLEAR = 0.615;
+/** The run track's main points are set for the lead-in until the whole train has passed the toe (by TAIL_CLEAR); the other's rest set for the ring. */
+const pointsTarget = () => (state.offRoute || state.s - consist.tail > TAIL_CLEAR ? 1 : 0);
 export const mainRest = (track: 1 | 2) => () => (runTrack() === track ? pointsTarget() : 1);
 /** Whether a switch is the run track's main points, whose rest follows the train. */
 const followsTrain = (id: SwitchId) => id === (runTrack() === 2 ? 'main2' : 'main');

@@ -181,26 +181,14 @@ function taper(s: number): number {
 }
 /** A tram's sections for one of length L: five, or (shorter) three, or one, its cabs at each end; the pantograph on the middle one. */
 function tramSections(L: number): CarSpec[] {
-  const spec = (len: number, cabFront: boolean, cabRear: boolean, hung: boolean, panto: boolean): CarSpec => ({
-    len,
-    cabFront,
-    cabRear,
-    hung,
-    pantoFront: panto ? 'raised' : null,
-    pantoRear: null,
-  });
+  const section = (len: number, o: Partial<CarSpec> = {}): CarSpec => ({ len, cabFront: false, cabRear: false, pantoFront: null, pantoRear: null, ...o });
+  const front = section(FX.cab, { cabFront: true });
+  const rear = section(FX.cab, { cabRear: true });
   const hung5 = (L - 2 * FX.cab - FX.middle) / 2;
-  if (hung5 >= FX.hungMin)
-    return [
-      spec(FX.cab, true, false, false, false),
-      spec(hung5, false, false, true, false),
-      spec(FX.middle, false, false, false, true),
-      spec(hung5, false, false, true, false),
-      spec(FX.cab, false, true, false, false),
-    ];
+  if (hung5 >= FX.hungMin) return [front, section(hung5, { hung: true }), section(FX.middle, { pantoFront: 'raised' }), section(hung5, { hung: true }), rear];
   const hung3 = L - 2 * FX.cab;
-  if (hung3 >= FX.hungMin) return [spec(FX.cab, true, false, false, false), spec(hung3, false, false, true, true), spec(FX.cab, false, true, false, false)];
-  return [spec(L, true, true, false, true)];
+  if (hung3 >= FX.hungMin) return [front, section(hung3, { hung: true, pantoFront: 'raised' }), rear];
+  return [section(L, { cabFront: true, cabRear: true, pantoFront: 'raised' })];
 }
 
 /** A section's doors (centre, width) and windows (centre, width), and where its side destination display goes (over which window, if any). */
@@ -232,7 +220,7 @@ function tramLayout(c: { len: number; cabFront: boolean; cabRear: boolean; hung?
     // (the destination display over the window towards the nearer cab: ahead of the door on the
     // hung section just behind the front one, behind it on the other)
     const ahead = !!consist.unitCars[index - 1]?.cabFront;
-    const dest = c.hung ? ((ahead ? windows[windows.length - 1] : windows[0])?.x ?? null) : null;
+    const dest = (ahead ? windows[windows.length - 1] : windows[0])?.x ?? null;
     return { doors, windows, dest };
   }
   return { doors, windows: fill(a, b), dest: null };

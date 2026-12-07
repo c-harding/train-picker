@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mat, mod, TAU } from './util';
 import { consist } from './trains/consist';
-import { scissorsOffset, JUNCTION_END, junctionStart, sharedTimbersFrom, SLEEPER, SLEEPER_PITCH } from './layout';
+import { scissorsOffset, JUNCTION_END, junctionStart, sharedTimbersFrom, SLEEPER, SLEEPER_GAP, SLEEPER_PITCH } from './layout';
 import { loopDAt, loopLength, loopPoint, loopTrackLength, STRAIGHT_STATIONS } from './loop';
 import { type Link } from './track';
 import { ringZ, ringGap, junctionShift } from './trackLines';
@@ -10,9 +10,8 @@ import { ringZ, ringGap, junctionShift } from './trackLines';
 // Sleepers: square to the track round the loop, shared timbers through the junction.
 // ---------------------------------------------------------------------------
 
-/** A sleeper's width along the track, and the least gap between two (closer, they're merged). */
+/** A sleeper's width along the track. */
 export const SLEEPER_W = 0.451;
-const SLEEPER_GAP = 0.205;
 
 /**
  * Sleepers for the loop (square to it), the lead-in and the junction, for the train's track

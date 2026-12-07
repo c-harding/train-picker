@@ -226,7 +226,9 @@ export function setHomePlatformEdge(out: number): void {
  * round the rest of the ring.
  */
 export const STATION_HALF = () => consist.length / 2 + RAMP_LEN;
-const STATION_PITCH = () => 2 * STATION_HALF() + consist.leadAndCarriage + 0.615;
+/** Spare room between neighbouring stations' footprints, over the lead vehicle and carriage. */
+const STATION_SPARE = 0.615;
+const STATION_PITCH = () => 2 * STATION_HALF() + consist.leadAndCarriage + STATION_SPARE;
 /** Clear ground between a ramp foot and the first/last sleeper of the junction. */
 const JUNCTION_MARGIN = 1.64;
 
@@ -611,9 +613,11 @@ export const grassTrack = () => TRACK_FORM === 'grass';
 // for ordinary sleepers, each goes back to its own.
 
 export const SLEEPER_PITCH = 1.128;
+/** The least gap between two sleepers (closer, they're merged). */
+export const SLEEPER_GAP = 0.205;
 
 /** x where a ring track of radius r comes within a sleeper's length (and a gap) of a straight one at z = −zLine: from there on they share timbers. */
-export const sharedTimbersFrom = (r: number, zLine: number) => -Math.sqrt(Math.max(0, r * r - (zLine - consist.sleeperLen - 0.205) ** 2));
+export const sharedTimbersFrom = (r: number, zLine: number) => -Math.sqrt(Math.max(0, r * r - (zLine - consist.sleeperLen - SLEEPER_GAP) ** 2));
 /** x where the train's ring track and its lead-in are far enough apart for separate sleepers. */
 export const junctionStart = (R: number) => sharedTimbersFrom(R, R);
 /**

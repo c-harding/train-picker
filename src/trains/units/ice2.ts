@@ -364,16 +364,14 @@ function addIceLettering(k: IceCarCtx, letterAt: IceLetters[]): void {
   }
 }
 
-
 /** The ICE 2's windscreen's top: below it the front is flat across, above it rounding over into the roof. */
 const ICE_TOP_Y = RAIL_TOP + ICE.screen[1] + 0.05;
 /** The ICE 2's profile: a rounded tip up to the lights, a straight slope up to the windscreen's top, then rounding over into the roof. */
 function ice2Profile(f: NoseFrame): THREE.Curve<THREE.Vector2> {
   const { xF, xR, bb, eavesN, rise, dir } = f;
   const yL = RAIL_TOP + ICE.slopeFrom;
-  const yW = RAIL_TOP + ICE.screen[1] + 0.05;
   const A = new THREE.Vector2(xF - dir * 0.2, yL);
-  const B = new THREE.Vector2(xF - dir * ICE.slopeTo, yW);
+  const B = new THREE.Vector2(xF - dir * ICE.slopeTo, ICE_TOP_Y);
   const along = B.clone().sub(A).normalize();
   const path = new THREE.CurvePath<THREE.Vector2>();
   // The tip roughly symmetrical about its most forward point (ICE.tipY): rounding back

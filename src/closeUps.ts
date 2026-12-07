@@ -37,7 +37,8 @@ export function stationView(st: Station): { pos: THREE.Vector3; target: THREE.Ve
   // (along it, a corner's longer by the ratio of the radii).
   const o0 = runTrack() === 2 ? TRACK_SPACING : 0;
   const r = loopRadius(st.d);
-  const half = (consist.length / 2 + 0.615) / (r ? 1 + o0 / r : 1);
+  const ROOM = 0.615; // in view beyond each end
+  const half = (consist.length / 2 + ROOM) / (r ? 1 + o0 / r : 1);
   const { eaves, rise, width } = consist.roof;
   const pts: THREE.Vector3[] = [];
   for (const along of [-half, half]) {

@@ -189,10 +189,10 @@ const END_CORNER_R = 0.12;
  * [half-width, back]: flat across its middle, then its bow, carried on straight and rounded into the full-width side on
  * END_CORNER_R, tangent to both.
  */
-const END_PLAN = (() => {
+const END_PLAN: [number, number][] = (() => {
   const bow = T.endBow.map(([b, h]) => [h, b]);
   const [[z0, b0], [z1, b1]] = bow.slice(-2);
-  const hw = consist.dim.width / 2;
+  const hw = TUBE73_SPEC.dim.width / 2;
   const a = Math.atan2(b1 - b0, z1 - z0); // the bow's last stretch's angle back from square across
   const corner = b1 + Math.tan(a) * (hw - z1); // where it'd meet the side, carried on
   const t = END_CORNER_R * Math.tan((Math.PI / 2 - a) / 2); // from there to where the round meets each
@@ -200,15 +200,14 @@ const END_PLAN = (() => {
   const from = Math.atan2(corner - t * Math.sin(a) - bc, hw - t * Math.cos(a) - zc);
   const round = Array.from({ length: 9 }, (_, i) => from * (1 - i / 8)).map((f) => [zc + END_CORNER_R * Math.cos(f), bc + END_CORNER_R * Math.sin(f)]);
   // (flat from the middle out to where the bow starts: the doors stand on it)
-  return [[0, 0], ...bow.filter(([z]) => z < round[0][0]), ...round];
-});
+  return [[0, 0], ...bow.filter(([z]) => z < round[0][0]), ...round] as [number, number][];
+})();
 /** A car end's rounding back in plan at u across (−1 to 1), as a fraction of how far back its corners are (the nose's planRound). */
 const endRound = (u: number) => {
-  const plan = END_PLAN();
-  const [hw, depth] = plan.at(-1)!;
+  const [hw, depth] = END_PLAN.at(-1)!;
   const z = Math.min(1, Math.abs(u)) * hw;
-  const i = Math.max(1, plan.findIndex(([h]) => h >= z));
-  const [[z0, b0], [z1, b1]] = [plan[i - 1], plan[i]];
+  const i = Math.max(1, END_PLAN.findIndex(([h]) => h >= z));
+  const [[z0, b0], [z1, b1]] = [END_PLAN[i - 1], END_PLAN[i]];
   return (b0 + ((b1 - b0) * (z - z0)) / (z1 - z0)) / depth;
 };
 
@@ -443,7 +442,7 @@ function tubeCar(c: UnitCar): TubeCar {
     rb: c.cabFront ? xb - T.cab[0] : Infinity,
     fa: tapered[0] ? xa + A : -Infinity,
     fb: tapered[1] ? xb - A : Infinity,
-    A, tapered, endOutline: END_PLAN(), doors, windows,
+    A, tapered, endOutline: END_PLAN, doors, windows,
     spans: doors.map((d) => [d.x - d.w / 2, d.x + d.w / 2]),
     nicheTop: y(T.doorTop),
     m,
@@ -530,7 +529,8 @@ function tubeRoof(k: TubeCar): void {
   for (const [cab, e] of [[c.cabFront, 1], [c.cabRear, -1]] as const) {
     if (!cab) continue;
     const end = e > 0 ? xb : xa;
-    const r = e > 0 ? roofShell(rb, xb, [], IND, nicheTop, [false, true]) : roofShell(xa, ra, [], IND, nicheTop, [true, false]);
+    const [x0, x1] = e > 0 ? [rb, xb] : [xa, ra];
+    const r = roofShell(x0, x1, [], IND, nicheTop, [x0 === end, x1 === end]);
     curveRoofEnd(r, end, -e, W / 2, noseRound(), false, endRound);
     g.add(mesh(r, m.red));
   }
@@ -770,7 +770,7 @@ export const TUBE_1973: UnitType = {
   // at the latter, as close as the cars within a unit)
   pairedUnits: true,
   unitGap: TUBE73_SPEC.dim.jointGap,
-  endPlan: () => END_PLAN().map(([hw, back]) => [back, hw]),
+  endPlan: () => END_PLAN.map(([hw, back]) => [back, hw]),
   // (no gangways: each car's end a plain wall, a drawbar under the floor to the next)
   shortCoupled: true,
   drawbars: () => metroDrawbars(T.under),
