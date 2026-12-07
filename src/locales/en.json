@@ -87,6 +87,7 @@
     "spaceKey": "Space"
   },
   "stock": {
+    "class180": "Class 180 Adelante",
     "allegra": "RhB Allegra",
     "apply": "Apply",
     "carriages": "Carriages",
@@ -96,6 +97,7 @@
     "full": "Steam (DB class 64)",
     "groups": {
       "austria": "Austria (ÖBB)",
+      "britain": "Great Britain",
       "deLong": "German long distance",
       "deRegional": "German regional",
       "london": "London Underground",

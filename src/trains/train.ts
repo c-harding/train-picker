@@ -9,7 +9,7 @@ import { type LivePantograph, setPantographs, trainPantographs } from './kit/pan
 import { BUFFER_HEAD, headProud, ROUND_HEAD, setBuffer } from './kit/buffers';
 import { addWheels, DRIVE_Z, WHEEL_RADIUS } from './kit/wheels';
 import { UNIT_WHEEL_R } from './kit/units';
-import { GANGWAY, gangwayShape } from './kit/carriage';
+import { GANGWAY, gangwayOutline, gangwayShape } from './kit/carriage';
 import { state } from '../state';
 import { trackPose } from '../layout';
 import { redraw, REVERSED, scene, STILL } from '../scene';
@@ -32,6 +32,9 @@ export interface TrainParts {
 /** The outline (across, height) of the bellows between two of a unit's car bodies. */
 function jointProfile(): [number, number][] {
   const D = consist.dim;
+  // (gangway surrounds on the cars' ends: as round them)
+  const own = consist.unit?.gangway;
+  if (own) return gangwayOutline(own);
   const hw = (D.width - 0.2) / 2;
   const [jb, jt] = consist.unit?.joint?.() ?? [D.bodyBottom + 0.05, D.eaves + 0.05];
   // (a body whose sides curve: the bellows' sides as far in from them all the way up)
@@ -154,7 +157,9 @@ function placeJoints(p: TrainParts): void {
     ahead.obj.updateMatrixWorld();
     behind.obj.updateMatrixWorld();
     // coaches' bodies run right to their ends
-    const gap = isCoach(k) ? 0 : D.jointGap / 2;
+    // (gangway surrounds on the cars' ends: from their faces, smooth as between coaches)
+    const surround = isCoach(k) ? undefined : consist.unit?.gangway;
+    const gap = isCoach(k) ? 0 : D.jointGap / 2 - (surround?.depth ?? 0);
     const xa = -carLen(k) / 2 + gap + JOINT_EMBED;
     const xb = carLen(k + 1) / 2 - gap - JOINT_EMBED;
     const cy = profile.reduce((a, p) => a + p[1], 0) / P;
@@ -163,7 +168,7 @@ function placeJoints(p: TrainParts): void {
       const t = r / (JOINT_RINGS - 1);
       // Folds: every other ring tucked in a little; the end rings (inside the bodies, see
       // JOINT_EMBED) and the next ones out, at the bodies' faces, not: so they meet them at their widest
-      const tuck = r > 1 && r < JOINT_RINGS - 2 && r % 2 === 0 ? 0.06 : 0;
+      const tuck = !surround && r > 1 && r < JOINT_RINGS - 2 && r % 2 === 0 ? 0.06 : 0;
       for (let i = 0; i < P; i++) {
         const [z, y] = profile[i];
         const len = Math.hypot(z, y - cy);

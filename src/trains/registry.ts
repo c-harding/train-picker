@@ -68,6 +68,8 @@ export const TRAINS: Record<LocoKind, TrainEntry> = {
   s481: { length: 18.05, carriages: 4, brakes: 'regional', performance: { pull: 1.0, power: 8.5 }, topSpeed: 100, platform: 0.95, load: () => import('./units/s481').then((m) => ({ traction: m.S481 })) },
   ice2: { length: 26.4, carriages: 2, brakes: 'intercity', performance: { pull: 0.49, power: 10.5 }, topSpeed: 280, platform: 0.76, load: () => import('./units/ice2').then((m) => ({ traction: m.ICE2 })) },
   icel: { length: 13.72, carriages: 6, brakes: 'intercity', performance: { pull: 0.68, power: 14.5 }, topSpeed: 230, platform: 0.76, load: () => import('./units/icel').then((m) => ({ traction: m.ICEL })) },
+  // The Class 180 (five cars, 2,796 kW at the engines over 252.5 t: four fifths of it at the rails; its pull and its platforms' height, Britain's standard, unverified)
+  class180: { length: 23.03, carriages: 5, brakes: 'intercity', performance: { pull: 0.6, power: (0.8 * 2796e3) / 252.5e3 }, topSpeed: 201, platform: 0.915, keepLeft: true, load: () => import('./units/class180').then((m) => ({ traction: m.CLASS_180 })) },
 };
 
 const loaded = new Map<LocoKind, TrainType>();

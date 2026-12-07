@@ -4,6 +4,7 @@ import type { SideBuffer } from './kit/buffers';
 import type { UnitSpec } from './kit/units';
 import type { NoseType } from './kit/nose';
 import type { DESIRO_ML } from './kit/desiroCar';
+import type { Gangway } from './kit/carriage';
 
 export interface Chimney {
   tip: THREE.Object3D;
@@ -253,6 +254,8 @@ export interface UnitType extends TractionBase {
   singleSided?: boolean;
   /** The driver's eye height above the rails' top (default 2.7 m: a floor about 1.2 m up). */
   driverEye?: number;
+  /** Gangway surrounds on its cars' ends, as the coaches have (see addGangwaySurround), joined smoothly in place of bellows. */
+  gangway?: Gangway;
   /** A single axle under each gangway between cars (not the power car's): its frame colour. */
   gangwayAxles?: number;
 }

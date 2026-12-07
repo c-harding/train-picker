@@ -87,6 +87,7 @@
     "spaceKey": "Leertaste"
   },
   "stock": {
+    "class180": "Class 180 Adelante",
     "allegra": "RhB Allegra",
     "apply": "Übernehmen",
     "carriages": "Wagen",
@@ -96,6 +97,7 @@
     "full": "Dampflok (BR 64)",
     "groups": {
       "austria": "Österreich (ÖBB)",
+      "britain": "Großbritannien",
       "deLong": "Deutschland Fernverkehr",
       "deRegional": "Deutschland Regionalverkehr",
       "london": "London Underground",

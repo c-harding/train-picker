@@ -33,6 +33,8 @@ export interface NoseType {
   planDepth?: (y: number) => number;
   /** Rounded in plan all the way back to where it meets the body (a semi-ellipse at each height): no flat flanks. */
   semiElliptic?: boolean;
+  /** (with halfWidth) No face across the flanks' front edge: the nose's own surface closes it, and near a flat crown the face would show through it. */
+  openFlanks?: boolean;
   /**
    * The body's half-width at height y and s behind the nose's tip, if its sides curve in towards
    * the top and bottom or narrow towards the nose: the nose's points across held to it (each
@@ -242,16 +244,18 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
     const [M, K] = [12, 24];
     // (each side: rows up the outline, columns from it back to the body)
     for (const k of [-1, 1]) {
-      const out = new THREE.Vector3(0, 0, k);
       for (let i = 1; i < pts.length; i++)
         for (let j = 0; j < M; j++) {
           const xs = (p: THREE.Vector2, m: number) => p.x + ((xBack - p.x) * m) / M;
           const [a, b] = [pts[i - 1], pts[i]];
+          // (outwards from the section there: across at the sides, up where they come over the shoulders)
+          const [x, y, h] = [xs(a, j + 0.5), (a.y + b.y) / 2, 1e-3];
+          const out = new THREE.Vector3(0, (-k * (zAt(x, y + h, k) - zAt(x, y - h, k))) / (2 * h), k);
           quad(V3(xs(a, j), a.y, k), V3(xs(a, j + 1), a.y, k), V3(xs(b, j + 1), b.y, k), V3(xs(b, j), b.y, k), out);
         }
     }
     // (the outline's face, across)
-    for (let i = 1; i < pts.length; i++) {
+    for (let i = 1; i < (nose.openFlanks ? 0 : pts.length); i++) {
       const [a, b] = [pts[i - 1], pts[i]];
       // (away from the flank's inside: forward and up)
       const away = new THREE.Vector3(dir * Math.abs(b.y - a.y), Math.abs(b.x - a.x), 0);
@@ -436,7 +440,10 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
   const cut: NoseCut | null = cutSpec ? { x: cutX, y: cutY, face: mat(0x15171a, { roughness: 0.7 }), edgeU: cutEdgeU, raw: surfCutRaw } : null;
   const c: NoseCtx = {
     ...f, body, glass, dark, curve, curveMid, surf, surfRaw, normal, tAtY, tAtYRaw, patch, gridMesh, frontOnly, flankStripe, flankTopAt,
-    edgeX: (y) => curve.getPoint(tAtY(1, y)).x - dir * pr,
+    edgeX: (y) => {
+      const p = curve.getPoint(tAtY(1, y));
+      return p.x - dir * depthAt(p.y);
+    },
     cut, couplerY: 0,
   };
   nose.flankStripes?.(c);
@@ -619,24 +626,27 @@ export function roundedNosePanel(c: NoseCtx, u0: number, u1: number, y0: number,
 
 /**
  * The skirt's outline round the nose: its top along the nose's bottom edge from flankX on one
- * side round the front to the other, its bottom h lower, set forward by `slant` at the flanks.
+ * side round the front to the other, its bottom h lower, set forward by `slant` at the flanks;
+ * along the flanks as wide as the body at its bottom (narrower than its full width where its
+ * sides curve in: see NoseType.halfWidth).
  */
 export function skirtOutline(c: NoseCtx, flankX: number, h: number, slant: number): { top: THREE.Vector3[]; bot: THREE.Vector3[] } {
-  const { W, bb, dir, surf } = c;
+  const { W, bb, dir, xF, surf } = c;
+  const hw = (consist.unit?.nose.halfWidth?.(bb, dir * (xF - flankX), dir) ?? W / 2) - 0.002;
   const top: THREE.Vector3[] = [];
   const bot: THREE.Vector3[] = [];
   const push = (x: number, z: number, xb: number) => {
     top.push(new THREE.Vector3(x, bb + 0.02, z));
     bot.push(new THREE.Vector3(xb, bb - h, z));
   };
-  push(flankX, -W / 2 + 0.002, flankX + dir * slant);
+  push(flankX, -hw, flankX + dir * slant);
   for (let i = 0; i <= 24; i++) {
     const u = -Math.cos((i / 24) * Math.PI); // denser round the corners
     const p = surf(0, u);
-    const z = THREE.MathUtils.clamp(p.z, -W / 2 + 0.002, W / 2 - 0.002);
+    const z = THREE.MathUtils.clamp(p.z, -hw, hw);
     push(p.x, z, p.x);
   }
-  push(flankX, W / 2 - 0.002, flankX + dir * slant);
+  push(flankX, hw, flankX + dir * slant);
   return { top, bot };
 }
 
