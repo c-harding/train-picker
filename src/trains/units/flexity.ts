@@ -8,7 +8,8 @@ import { BAND_GLASS } from '../liveries';
 import { addUnitPantograph } from '../kit/pantograph';
 import { addDbLogo } from '../kit/lettering';
 import { UNIT_GAP, unitBody, unitRunningGear, type UnitSpec } from '../kit/units';
-import { doorLeaves, frontDestination, sideDestination, sweptBody } from '../kit/tram';
+import { cutBelow, doorLeaves, frontDestination, sideDestination, sweptBody } from '../kit/tram';
+import { gridFill, sealed } from '../kit/fill';
 import { buildNose, type NoseCtx, noseDbLogo, type NoseFrame, noseRound, type NoseType, uprightOn } from '../kit/nose';
 
 /**
@@ -103,16 +104,13 @@ function tramHalfWidth(y: number): number {
   return hw;
 }
 /**
- * Height y, s behind a cab's tip, moved up with the body's bottom edge where it rises towards the
- * nose (see FX.bottomRise): the part below the line the sides curve in from squeezed up into the
- * rest of it.
+ * The body's bottom edge in side view towards the cab at end e (+1 its front): the line rising
+ * straight from the cab door's border (FX.doorBorder behind the tip, level with the rest of the
+ * bottom) by FX.bottomRise to the tip; below it the body is cut away.
  */
-function raisedBottom(y: number, s: number): number {
+function bottomCut(c: UnitCar, e: number): (x: number) => number {
   const D = consist.dim;
-  const y0 = RAIL_TOP + FX.sides.lower;
-  if (y >= y0 || s >= FX.doorBorder) return y;
-  const rise = (FX.bottomRise * (FX.doorBorder - Math.max(s, 0))) / FX.doorBorder;
-  return y + (rise * (y0 - y)) / (y0 - D.bodyBottom);
+  return (x) => D.bodyBottom + (FX.bottomRise * (FX.doorBorder - (c.len / 2 - e * x))) / FX.doorBorder;
 }
 /**
  * The rounding over from the sides onto the flat roof: an arc starting at the eaves along the
@@ -299,7 +297,7 @@ function makeTramCar(c: UnitCar, index: number): Car {
 /**
  * The body: its section (the sides curving in above and below the upright middle, see
  * tramHalfWidth; the roof's edges rounding over above the eaves, as the noses' do) swept from end
- * to end, narrowed and its bottom raised towards a cab as the body is (see raisedBottom).
+ * to end, narrowed and its bottom cut rising towards a cab (see bottomCut).
  */
 function tramBody(k: TramCar): void {
   const { c, g } = k;
@@ -322,7 +320,11 @@ function tramBody(k: TramCar): void {
   const ba = c.cabRear ? -c.len / 2 + D.nose + noseRound() - OVERLAP : xa;
   const bb2 = c.cabFront ? c.len / 2 - D.nose - noseRound() + OVERLAP : xb;
   const cuts = [ba, ...(c.cabRear ? [-c.len / 2 + door] : []), ...(c.cabFront ? [c.len / 2 - door] : []), bb2].filter((x) => x >= ba && x <= bb2).sort((u, v) => u - v);
-  sweptBody(g, s, cuts, { topHw: cz, narrowAt: k.narrowAt, lift: (y, x) => raisedBottom(y, k.behindTip(x)), steps: () => 1, body: k.red, roof: mat(FX.roof, { roughness: 0.6 }) });
+  // (cut at each cab along its rising bottom edge: a cut below the bottom elsewhere takes nothing)
+  const bg = new THREE.Group();
+  sweptBody(bg, s, cuts, { topHw: cz, narrowAt: k.narrowAt, steps: () => 1, body: k.red, roof: mat(FX.roof, { roughness: 0.6 }) });
+  for (const e of cabEnds(c)) cutBelow(bg, bottomCut(c, e), k.red);
+  g.add(bg);
 }
 
 /** A flat panel on the sides (as onSide), bent to the body's curve where it reaches above or below the upright part. */
@@ -420,25 +422,11 @@ function tramLogos(k: TramCar): void {
   }
 }
 
-/** The nose at end e, its bottom raised as the body's is towards it (everything on it moved with it). */
+/** The nose at end e, cut along the body's bottom edge where it rises towards the tip (see bottomCut). */
 function tramNose(k: TramCar, e: number, frontOfTrain: boolean, rearOfTrain: boolean): void {
   const ng = new THREE.Group();
   buildNose(ng, e, k.c.len / 2, { frontOfTrain, rearOfTrain, bogieIn: consist.endBogie });
-  ng.updateMatrixWorld(true);
-  ng.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const inv = o.matrixWorld.clone().invert();
-    const geo = (o.geometry as THREE.BufferGeometry).clone().applyMatrix4(o.matrixWorld);
-    const p = geo.attributes.position;
-    let moved = false;
-    for (let i = 0; i < p.count; i++) {
-      const y = raisedBottom(p.getY(i), k.behindTip(p.getX(i)));
-      if (y !== p.getY(i)) [moved] = [true, p.setY(i, y)];
-    }
-    if (!moved) return geo.dispose();
-    o.geometry = geo.applyMatrix4(inv);
-    geo.computeVertexNormals();
-  });
+  cutBelow(ng, bottomCut(k.c, e), k.red);
   k.g.add(ng);
 }
 
@@ -505,6 +493,10 @@ function noseFront(c: NoseCtx, y: number, z: number): number {
   const [t, u] = noseAt(c, y, z);
   return c.dir * c.surf(t, u).x;
 }
+/** The nose's surface's grid, laid out flat (see tramSurface). */
+const NOSE_CELL = 0.08;
+/** The lamps' sides, round: their walls' and the holes they're set in. */
+const LAMP_SIDES = 32;
 /** The front destination display's flat plate: its outline (frame: see FX.frontDest), set in as far as its top corners are (where it meets the nose's surface). */
 function frontPlate(c: NoseCtx): { y0: number; y1: number; z: number; face: number } {
   const [y0, y1, z] = FX.frontDest.frame;
@@ -521,75 +513,98 @@ function tramSurface(c: NoseCtx): { roofCut: (z: number) => number } {
   // (the ledge: t from its front edge, at the lip's height, to its back edge just above)
   const tA = (u: number) => tAtY(u, lt);
   const tB = (u: number) => tAtY(u, lt + 1e-4);
-  const holes = [...FX.lamps.map((l) => ({ y: RAIL_TOP + l.y, z: l.z, r: l.r }))];
+  // Each part laid out flat as (x, height), x across by asin(u) (so its points crowd towards the
+  // sides, where the nose wraps round onto the flanks), filled on a grid and carried onto the surface
+  const HW = consist.dim.width / 2;
+  const xOf = (u: number) => Math.asin(THREE.MathUtils.clamp(u, -1, 1)) * HW;
+  const uOf = (x: number) => Math.sin(THREE.MathUtils.clamp(x / HW, -Math.PI / 2, Math.PI / 2));
+  const at = (y: number, z: number) => new THREE.Vector2(xOf(noseAt(c, y, z)[1]), y);
+  // (the grid's columns, and each side's edge: the ledge's points lie on them, matching its neighbours')
+  const edge = (Math.PI / 2) * HW;
+  const xs = [-edge, ...Array.from({ length: 2 * Math.ceil(edge / NOSE_CELL) - 1 }, (_, i) => (i + 1 - Math.ceil(edge / NOSE_CELL)) * NOSE_CELL).filter((x) => Math.abs(x) < edge - 1e-6), edge];
+  // The holes: each lamp's ring (as its walls' are), and the destination plate's outline
+  const ring = (y: number, z: number, r: number) =>
+    Array.from({ length: LAMP_SIDES }, (_, k) => {
+      const a = (2 * Math.PI * k) / LAMP_SIDES;
+      return at(y + r * Math.sin(a), z + r * Math.cos(a));
+    });
+  const lamps = FX.lamps.flatMap((l) => [1, -1].map((side) => ring(RAIL_TOP + l.y, side * l.z, l.r)));
   const plate = frontPlate(c);
-  const inPlate = (y: number, z: number) => y > plate.y0 && y < plate.y1 && Math.abs(z) < plate.z;
-  const part = (t0: (u: number) => number, t1: (u: number) => number, rows: number, cols: number, withHoles: boolean) => {
-    const tu = Array.from({ length: rows + 1 }, (_, i) =>
-      Array.from({ length: cols + 1 }, (_, j) => {
-        const u = -1 + (2 * j) / cols;
-        return [t0(u) + ((t1(u) - t0(u)) * i) / rows, u] as [number, number];
-      }),
-    );
-    const P = tu.map((row) => row.map(([t, u]) => surf(t, u)));
+  const plateEdge = (n: number) => Array.from({ length: n + 1 }, (_, k) => plate.y0 + ((plate.y1 - plate.y0) * k) / n);
+  const plateHole = [...plateEdge(8).map((y) => at(y, plate.z)), ...plateEdge(8).reverse().map((y) => at(y, -plate.z))];
+  /** The part from t0 to t1 (each at u), less `holes`: as a mesh. */
+  const part = (t0: (u: number) => number, t1: (u: number) => number, holes: THREE.Vector2[][]) => {
+    const outline = [...xs.map((x) => new THREE.Vector2(x, surf(t0(uOf(x)), uOf(x)).y)), ...[...xs].reverse().map((x) => new THREE.Vector2(x, surf(t1(uOf(x)), uOf(x)).y))];
+    const flat = new THREE.Float32BufferAttribute(gridFill(outline, holes, NOSE_CELL), 3);
     const pos: number[] = [];
     const nrm: number[] = [];
-    for (let i = 0; i <= rows; i++)
-      for (let j = 0; j <= cols; j++) {
-        let [t, u] = tu[i][j];
-        const p0 = P[i][j];
-        if (withHoles && i > 0 && i < rows && j > 0 && j < cols) {
-          // (within half a cell of a hole's edge: onto it)
-          // (the cell's size as seen from ahead, in y and z, as the holes are drawn: near the nose's
-          // sides the surface runs steeply back, and a cell long along it is still narrow across)
-          const yz = (q: THREE.Vector3) => Math.hypot(q.y - p0.y, q.z - p0.z);
-          const cell = 0.5 * Math.max(yz(P[i][j + 1]), yz(P[i][j - 1]), yz(P[i + 1][j]), yz(P[i - 1][j]));
-          const z = Math.abs(p0.z);
-          const near = holes.find((l) => Math.abs(Math.hypot(p0.y - l.y, z - l.z) - l.r) < cell);
-          if (near) {
-            const k = Math.hypot(p0.y - near.y, z - near.z) || 1;
-            [t, u] = noseAt(c, near.y + ((p0.y - near.y) * near.r) / k, Math.sign(u || 1) * (near.z + ((z - near.z) * near.r) / k));
-          } else if (p0.y > plate.y0 - cell && p0.y < plate.y1 + cell && z < plate.z + cell) {
-            // (and onto the destination plate's outline's edges)
-            const ys = Math.abs(p0.y - plate.y0) < cell ? plate.y0 : Math.abs(p0.y - plate.y1) < cell ? plate.y1 : p0.y;
-            const zs = Math.abs(z - plate.z) < cell ? plate.z : z;
-            if (ys !== p0.y || zs !== z) [t, u] = noseAt(c, ys, Math.sign(u || 1) * zs);
-          }
-        }
+    const idx: number[] = [];
+    // (each point worked out once: its triangles' corners share it; and the part's ends at each x)
+    const done = new Map<string, number>();
+    const ends = new Map<number, [number, number, number]>();
+    const endsAt = (x: number) => {
+      let e = ends.get(x);
+      if (!e) {
+        const u = uOf(x);
+        ends.set(x, (e = [u, t0(u), t1(u)]));
+      }
+      return e;
+    };
+    const put = (q: THREE.Vector2) => {
+      const k = `${q.x} ${q.y}`;
+      let i = done.get(k);
+      if (i === undefined) {
+        const [u, a, b] = endsAt(q.x);
+        const t = THREE.MathUtils.clamp(tAtY(u, q.y), a, b);
         const p = surf(t, u);
         // (the normal from just inside the part, not across its sharp edge)
-        const [a, b] = [t0(u), t1(u)];
         const n = normal(THREE.MathUtils.clamp(t, a + (b - a) * 0.01, b - (b - a) * 0.01), u);
+        i = pos.length / 3;
         pos.push(p.x, p.y, p.z);
         nrm.push(n.x, n.y, n.z);
+        done.set(k, i);
       }
-    const at = (k: number) => new THREE.Vector3(pos[3 * k], pos[3 * k + 1], pos[3 * k + 2]);
-    // (wound to face out along the normal, whichever way the grid runs: mirrored at a rear cab)
-    const k0 = (rows >> 1) * (cols + 1) + (cols >> 1);
-    const [q0, q1, q2] = [at(k0), at(k0 + 1), at(k0 + cols + 1)];
-    const flip =
-      q2
-        .clone()
-        .sub(q0)
-        .cross(q1.clone().sub(q0))
-        .dot(new THREE.Vector3(nrm[3 * k0], nrm[3 * k0 + 1], nrm[3 * k0 + 2])) < 0;
-    const idx: number[] = [];
-    for (let i = 0; i < rows; i++)
-      for (let j = 0; j < cols; j++) {
-        const [a, b, d, e] = [i * (cols + 1) + j, i * (cols + 1) + j + 1, (i + 1) * (cols + 1) + j, (i + 1) * (cols + 1) + j + 1];
-        const m = at(a).add(at(b)).add(at(d)).add(at(e)).multiplyScalar(0.25);
-        if (withHoles && (holes.some((l) => Math.hypot(m.y - l.y, Math.abs(m.z) - l.z) < l.r) || inPlate(m.y, m.z))) continue;
-        idx.push(...(flip ? [a, b, d, b, e, d] : [a, d, b, b, d, e]));
-      }
+      idx.push(i);
+    };
+    for (const tri of sealed(flat)) tri.forEach(put);
+    partMesh(pos, nrm, idx);
+  };
+  /** A mesh of the points, normals and triangles given, its triangles wound to face out along the normals (mirrored at a rear cab). */
+  const partMesh = (pos: number[], nrm: number[], idx: number[]) => {
+    const v = (k: number) => new THREE.Vector3(pos[3 * k], pos[3 * k + 1], pos[3 * k + 2]);
+    let facing = 0;
+    for (let f = 0; f < idx.length; f += 3) {
+      const [a, b, d] = [idx[f], idx[f + 1], idx[f + 2]];
+      const fn = v(b).sub(v(a)).cross(v(d).sub(v(a)));
+      facing += fn.x * nrm[3 * a] + fn.y * nrm[3 * a + 1] + fn.z * nrm[3 * a + 2];
+    }
+    if (facing < 0) for (let f = 0; f < idx.length; f += 3) [idx[f + 1], idx[f + 2]] = [idx[f + 2], idx[f + 1]];
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
     geo.setIndex(idx);
     g.add(mesh(geo, body));
   };
-  part(() => 0, tA, 100, 240, true);
-  part(tA, tB, 1, 120, false);
-  part(tB, () => 1, 160, 160, true);
+  part(() => 0, tA, lamps);
+  // The ledge: a strip from its front edge to its back, its points on the grid's columns
+  {
+    const pos: number[] = [];
+    const nrm: number[] = [];
+    const idx: number[] = [];
+    xs.forEach((x, j) => {
+      const u = uOf(x);
+      const [a, b] = [tA(u), tB(u)];
+      for (const t of [a, b]) {
+        const p = surf(t, u);
+        const n = normal(a + (b - a) / 2, u);
+        pos.push(p.x, p.y, p.z);
+        nrm.push(n.x, n.y, n.z);
+      }
+      if (j > 0) idx.push(2 * j - 2, 2 * j - 1, 2 * j, 2 * j - 1, 2 * j + 1, 2 * j);
+    });
+    partMesh(pos, nrm, idx);
+  }
+  part(tB, () => 1, [plateHole]);
   // The roof over the nose: grey as the body's, as thick (on it, level with its top), from the top
   // of the nose's rounding (round in plan) back to the body's roof (a little under it)
   {
@@ -638,7 +653,7 @@ function tramLamps(c: NoseCtx): void {
   const { g, o, dir } = c;
   const black = mat(FX.black, { roughness: 0.5, side: THREE.DoubleSide });
   const ahead = new THREE.Vector3(dir, 0, 0);
-  const K = 32;
+  const K = LAMP_SIDES;
   const red = mat(FX.red, { roughness: 0.4, side: THREE.DoubleSide });
   /** A lamp at height ly, z across (signed), radius r set in (or standing out): its glass `lens` across, in a ring of the walls' colour. */
   const inset = (ly: number, z0: number, r: number, lens: number, m: THREE.Material, out = false) => {

@@ -308,13 +308,15 @@ function setEndLamps(p: TrainParts, reversed: boolean): void {
     // measured in the car's own frame)
     c.obj.updateMatrixWorld(true);
     c.obj.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-      const kind = m?.userData.lamp as 'white' | 'red' | undefined;
+      // (a mesh of several materials is never a lamp)
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!m || Array.isArray(m)) return;
+      const kind = m.userData.lamp as 'white' | 'red' | undefined;
       if (!kind || !c.localBox) return;
       const x = c.obj.worldToLocal(new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3())).x;
       if (front ? x < c.localBox.max.x - 3.5 : x > c.localBox.min.x + 3.5) return;
       // (a lamp that's either changes colour; one of each kind just lights or goes out)
-      (o as THREE.Mesh).material = m!.userData.dual ? dualLampMaterial(leading, !leading) : lampMaterial(kind, (kind === 'white') === leading);
+      (o as THREE.Mesh).material = m.userData.dual ? dualLampMaterial(leading, !leading) : lampMaterial(kind, (kind === 'white') === leading);
     });
   };
   endLamps(first, true, !reversed);
