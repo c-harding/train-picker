@@ -9,7 +9,7 @@ import { addSnowplough, archedRoof, archRound, BODY_BOTTOM, BUFFER_REACH, CARRIA
 import { addSideLetters } from '../kit/lettering';
 import { addRoundBuffers, type SideBuffer } from '../kit/buffers';
 import { addWheels } from '../kit/wheels';
-import { CARRIAGE_DOOR_W, CARRIAGE_WHEEL_R, endSlant, CARRIAGE_EAVES, COACH_ROOF, GANGWAY, gangwayShape, doorCentre, carriageAxles } from '../kit/carriage';
+import { CARRIAGE_DOOR_W, CARRIAGE_WHEEL_R, endSlant, CARRIAGE_EAVES, COACH_ROOF, GANGWAY, addGangwaySurround, doorCentre, carriageAxles } from '../kit/carriage';
 import { buildCabNose, CAB_NOSE_LEN, noseCurve } from '../kit/cabNose';
 import { COACH_FLOOR, DB_COACHES, RJ_STRIPE_H, RJ_STRIPE_Y, RJ_WINDOW_MARGIN } from '../liveries';
 
@@ -316,24 +316,22 @@ function addCarriageEnd(
   const onEnd = (geo: THREE.BufferGeometry, y: number, out = 0) =>
     geo.rotateY(dir * (Math.PI / 2)).translate(face + dir * out, y, 0);
 
-  // Gangway: a bevelled rubber roll framing the end door, GANGWAY.depth proud
-  const bevel = 0.06;
-  const surroundGeo = new THREE.ExtrudeGeometry(gangwayShape(), {
-    depth: GANGWAY.depth - 2 * bevel,
-    bevelEnabled: true,
-    bevelThickness: bevel,
-    bevelSize: 0.05,
-    bevelSegments: 3,
-    curveSegments: 10,
-  }).translate(0, 0, bevel); // back face on the end wall
-  g.add(mesh(onEnd(surroundGeo, 0), rubber));
-  // The end door fills the opening, set back behind the roll, with a window
-  const openW = GANGWAY.w - 2 * GANGWAY.wall;
-  const doorBottom = GANGWAY.bottom + 0.04;
-  const doorTop = GANGWAY.top - GANGWAY.wall;
-  const doorMat = mat(livery.endDoor, { roughness: 0.5 });
-  g.add(mesh(onEnd(new THREE.BoxGeometry(openW, doorTop - doorBottom, 0.02), (doorBottom + doorTop) / 2, 0.01), doorMat));
-  g.add(mesh(onEnd(new THREE.BoxGeometry(0.55, 0.7, 0.02), doorTop - 0.62, 0.02), m.glass));
+  // (Railjet) The end wall in the roof's grey all over, bands and roof alike: a plate over it
+  const bands = livery.bands;
+  if (bands) {
+    const hw = BODY_W / 2;
+    const end = new THREE.Shape([new THREE.Vector2(-hw, BODY_BOTTOM), new THREE.Vector2(hw, BODY_BOTTOM)]);
+    // (the roof's arch: see archedRoof)
+    for (let i = 0; i <= 24; i++) {
+      const a = (Math.PI * i) / 24;
+      end.lineTo(hw * Math.cos(a), CARRIAGE_EAVES + ROOF_RISE * Math.sin(a));
+    }
+    // (beyond the bands' boxes, which stand a little past the end)
+    g.add(mesh(onEnd(new THREE.ShapeGeometry(end), 0, 0.012), mat(bands.roofStripe, { roughness: 0.7 })));
+  }
+
+  // Gangway: a rubber roll framing the end door
+  addGangwaySurround(g, face, dir, GANGWAY, mat(livery.endDoor, { roughness: 0.5 }), m.glass);
 
   // Red tail lamps at the lower corners of the end
   const lampMat = lampMaterial('red', tailOfTrain);

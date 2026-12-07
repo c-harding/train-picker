@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SKIRT, TRAIN_WIDTH } from './parts';
+import { mat, mesh } from '../../util';
 
 // The classic coaches' doors, axles and gangways, also used by the layout and couplings for any train.
 
@@ -42,14 +43,16 @@ export const COACH_ROOF = { eaves: CARRIAGE_EAVES, rise: 0.574, width: TRAIN_WID
  * the ground), its opening's top level with the eaves.
  */
 export const GANGWAY = { w: 1.85, bottom: 1.722, top: CARRIAGE_EAVES + 0.3, wall: 0.3, rTop: 0.55, rBottom: 0.15, depth: 0.15 };
+/** A gangway surround of the coaches' kind, as other trains have it: its width, bottom and top, its roll's width, its corners' radii, how far it stands out. */
+export type Gangway = typeof GANGWAY;
 
 /** The surround's outline (across, height) inset by `inset`; the opening is the outline inset by the wall. */
-function gangwayPath(p: THREE.Path, inset: number): THREE.Path {
-  const hw = GANGWAY.w / 2 - inset;
-  const yb = GANGWAY.bottom + (inset > 0 ? 0.04 : 0); // the opening comes down to the floor
-  const yt = GANGWAY.top - inset;
-  const rt = Math.max(0.05, GANGWAY.rTop - inset);
-  const rb = Math.max(0.03, GANGWAY.rBottom - inset / 2);
+function gangwayPath(p: THREE.Path, inset: number, G: Gangway = GANGWAY): THREE.Path {
+  const hw = G.w / 2 - inset;
+  const yb = G.bottom + (inset > 0 ? 0.04 : 0); // the opening comes down to the floor
+  const yt = G.top - inset;
+  const rt = Math.max(0.05, G.rTop - inset);
+  const rb = Math.max(0.03, G.rBottom - inset / 2);
   p.moveTo(-hw + rb, yb);
   p.lineTo(hw - rb, yb);
   p.quadraticCurveTo(hw, yb, hw, yb + rb);
@@ -62,8 +65,30 @@ function gangwayPath(p: THREE.Path, inset: number): THREE.Path {
   return p;
 }
 
-export function gangwayShape(): THREE.Shape {
-  const shape = gangwayPath(new THREE.Shape(), 0) as THREE.Shape;
-  shape.holes.push(gangwayPath(new THREE.Path(), GANGWAY.wall));
+export function gangwayShape(G: Gangway = GANGWAY): THREE.Shape {
+  const shape = gangwayPath(new THREE.Shape(), 0, G) as THREE.Shape;
+  shape.holes.push(gangwayPath(new THREE.Path(), G.wall, G));
   return shape;
+}
+/** The surround's outer outline (across, height), for the link between two surrounds. */
+export function gangwayOutline(G: Gangway): [number, number][] {
+  return gangwayPath(new THREE.Path(), 0, G).getPoints(10).map((v): [number, number] => [v.x, v.y]);
+}
+
+/**
+ * A gangway surround on a car's end wall at x = face (dir ±1: which way the end faces): a bevelled
+ * rubber roll G.depth proud, framing an end door (door's colour) with a window in it.
+ */
+export function addGangwaySurround(g: THREE.Group, face: number, dir: number, G: Gangway, door: THREE.Material, glass: THREE.Material): void {
+  const rubber = mat(0x141516, { roughness: 0.95 });
+  // (a shape drawn in (across, up) laid onto the end wall, extruded outwards along dir)
+  const onEnd = (geo: THREE.BufferGeometry, y: number, out = 0) => geo.rotateY(dir * (Math.PI / 2)).translate(face + dir * out, y, 0);
+  const bevel = 0.06;
+  const surroundGeo = new THREE.ExtrudeGeometry(gangwayShape(G), { depth: G.depth - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: 0.05, bevelSegments: 3, curveSegments: 10 }).translate(0, 0, bevel); // back face on the end wall
+  g.add(mesh(onEnd(surroundGeo, 0), rubber));
+  // The end door fills the opening, set back behind the roll
+  const openW = G.w - 2 * G.wall;
+  const [doorBottom, doorTop] = [G.bottom + 0.04, G.top - G.wall];
+  g.add(mesh(onEnd(new THREE.BoxGeometry(openW, doorTop - doorBottom, 0.02), (doorBottom + doorTop) / 2, 0.01), door));
+  g.add(mesh(onEnd(new THREE.BoxGeometry(0.55, 0.7, 0.02), doorTop - 0.62, 0.02), glass));
 }
