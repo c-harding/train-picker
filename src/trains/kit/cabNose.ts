@@ -34,6 +34,8 @@ export interface CabNose {
   curve: THREE.CubicBezierCurve;
   dir: 1 | -1;
   W: number;
+  /** Where the flat sides end and the roof's arch begins; how far the arch rises. */
+  eaves: number;
   roofRise: number;
   surf(t: number, u: number): THREE.Vector3;
   /** The outward normal (numerically). */
@@ -99,7 +101,7 @@ export function cabNose(g: THREE.Group, curve: THREE.CubicBezierCurve, o: { dir:
     const m = material as THREE.MeshStandardMaterial;
     g.add(meshFrom(pos, idx, new THREE.MeshStandardMaterial({ color: m.color, roughness: m.roughness, metalness: m.metalness, side: THREE.DoubleSide }), o.castShadow));
   };
-  return { g, curve, dir, W, roofRise, surf, normal, tAtY, sidePoint, patch };
+  return { g, curve, dir, W, eaves: o.eaves, roofRise, surf, normal, tAtY, sidePoint, patch };
 }
 
 /** A band from y0 to y1 round the nose: across its surface, and on each side from its outline back to farX(y). */
@@ -118,20 +120,35 @@ export function cabNoseBand(n: CabNose, y0: number, y1: number, material: THREE.
 /** Where on the nose curve the windscreen's black band and its glass start (the side windows' bottoms line up with the glass). */
 const SCREEN_BAND_T = 0.4;
 const SCREEN_GLASS_T = 0.45;
+/** Where on the nose curve the top lamp is, above an unlevelled band. */
+const TOP_LAMP_T = 0.92;
 
 /**
  * The windscreen in its black band, wrapping round the nose 0.28 m in from the sides (the glass
  * 0.42 m), glassOut off the surface; above it `above` carried on down the nose to the band, as wide
- * as the band or (`aboveFull`) the whole nose.
+ * as the band or (`aboveFull`) the whole nose. The glass's top level with the eaves: on the plane
+ * where the flat sides end and the roof's arch begins; the band's top up the nose to where it meets
+ * the roof's arch, or (`levelTop`) level too, as far above the glass as the band's bottom is below it.
  */
-export function cabWindscreen(n: CabNose, black: THREE.Material, glass: THREE.Material, glassOut: number, above: THREE.Material, aboveFull = false): void {
+/** Where on the nose curve the windscreen's black band ends, unless level (see cabWindscreen). */
+const SCREEN_BAND_TOP = 0.86;
+/** The windscreen's black band's top at u (see cabWindscreen). */
+function screenBandTop(n: CabNose, levelTop: boolean): (u: number) => number {
+  if (!levelTop) return () => SCREEN_BAND_TOP;
+  const gap = n.curve.getPoint(SCREEN_GLASS_T).y - n.curve.getPoint(SCREEN_BAND_T).y;
+  return (u) => n.tAtY(u, n.eaves + gap);
+}
+
+export function cabWindscreen(n: CabNose, black: THREE.Material, glass: THREE.Material, glassOut: number, above: THREE.Material, aboveFull = false, levelTop = false): void {
   const bandY = n.curve.getPoint(SCREEN_BAND_T).y;
   const glassY = n.curve.getPoint(SCREEN_GLASS_T).y;
   const uB = (n.W / 2 - 0.28) / (n.W / 2);
   const uG = (n.W / 2 - 0.42) / (n.W / 2);
-  n.patch((u) => n.tAtY(u, bandY), 0.86, -uB, uB, 0.012, black);
-  n.patch(0.86, 1, aboveFull ? -1 : -uB, aboveFull ? 1 : uB, 0.008, above);
-  n.patch((u) => n.tAtY(u, glassY), 0.82, -uG, uG, glassOut, glass);
+  const glassTop = (u: number) => n.tAtY(u, n.eaves);
+  const bandTop = screenBandTop(n, levelTop);
+  n.patch((u) => n.tAtY(u, bandY), bandTop, -uB, uB, 0.012, black);
+  n.patch(bandTop, 1, aboveFull ? -1 : -uB, aboveFull ? 1 : uB, 0.008, above);
+  n.patch((u) => n.tAtY(u, glassY), glassTop, -uG, uG, glassOut, glass);
 }
 
 /**
@@ -180,15 +197,25 @@ export function cabSideWindow(n: CabNose, len: number, grow: number, material: T
 /**
  * Lamps: white headlights low in the corners (lampU across) and one above the windscreen, red tail
  * lights beside the low ones; and the emblem lying flat on the nose, centred between the low
- * lights and the Railjet's bright stripe.
+ * lights and the Railjet's bright stripe. The top lamp as far up the nose from the windscreen's band
+ * (levelTop: see cabWindscreen) as from the band's top up the nose curve otherwise.
  */
-export function cabNoseLamps(n: CabNose, lampU: number, white: THREE.Material, tail: THREE.Material): void {
+export function cabNoseLamps(n: CabNose, lampU: number, white: THREE.Material, tail: THREE.Material, levelTop = false): void {
   const { g, surf, normal, tAtY } = n;
   for (const u of [-lampU, lampU]) {
     lampOn(g, surf(0.12, u), normal(0.12, u), 0.09, white);
     lampOn(g, surf(0.12, u * 0.78), normal(0.12, u * 0.78), 0.06, tail);
   }
-  lampOn(g, surf(0.92, 0), normal(0.92, 0), 0.08, white);
+  // (measured up the middle of the nose)
+  const arc = (t0: number, t1: number) => {
+    let d = 0;
+    for (let i = 0; i < 32; i++) d += surf(t0 + ((t1 - t0) * i) / 32, 0).distanceTo(surf(t0 + ((t1 - t0) * (i + 1)) / 32, 0));
+    return d;
+  };
+  const band = screenBandTop(n, levelTop)(0);
+  const [lo, hi] = bisect(band, 1, (t) => arc(band, t) < arc(SCREEN_BAND_TOP, TOP_LAMP_T));
+  const tl = (lo + hi) / 2;
+  lampOn(g, surf(tl, 0), normal(tl, 0), 0.08, white);
   const te = tAtY(0, (surf(0.12, 0).y + RJ_STRIPE_Y - RJ_STRIPE_H / 2) / 2);
   addEmblemAt(g, surf(te, 0).addScaledVector(normal(te, 0), 0.006), normal(te, 0), 0.6);
 }

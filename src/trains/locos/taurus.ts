@@ -27,7 +27,9 @@ const TAURUS = {
   roofEdge: 4.018, // = CARRIAGE_EAVES
   roofRise: 0.574, // = the coaches' roof rise
   noseLen: CAB_NOSE_LEN,
-  cabRoofLen: 1.6, // the roof section over each cab
+  /** The pantographs' middles from the loco's middle; their mounts' base frames' length. */
+  pantoX: 5.6,
+  pantoBase: 1.3,
 };
 /**
  * Length of the cab side windows from the nose's corner when no driving trailer sets it:
@@ -77,12 +79,13 @@ function makeTaurus(cabWindowLen = RJ_CAB_WINDOW_LEN): Car {
   // (the end meeting a nose follows its rounded top edge)
   const roofArch = (len: number, material: THREE.Material, x: number, noseEnd = 0) =>
     g.add(mesh(archedRoof(len, W / 2, T.roofRise, { segments: 24, front: noseEnd > 0, rear: noseEnd < 0 }), material, x, T.roofEdge, 0));
-  const midLen = 2 * (noseTop - T.cabRoofLen);
-  // On the Railjet the roof is dark red like the sides, with a grey stripe down the
-  // middle as wide as the windscreen's black band; on the Taurus it's grey all over
-  const roofMat = bands ? red : dark;
-  for (const dir of [1, -1]) roofArch(T.cabRoofLen, roofMat, dir * (noseTop - T.cabRoofLen / 2), dir);
-  roofArch(midLen, roofMat, 0);
+  // On the Railjet the roof is dark red like the sides, with a grey stripe down the middle as
+  // wide as the windscreen's black band; on the Taurus it's grey between the pantographs' mounts'
+  // outer ends and red beyond them, over the cabs
+  const mounts = T.pantoX + T.pantoBase / 2;
+  const cabRoof = noseTop - mounts;
+  for (const dir of [1, -1]) roofArch(cabRoof, red, dir * (noseTop - cabRoof / 2), dir);
+  roofArch(2 * mounts, bands ? red : dark, 0);
   /** Half-width (as a fraction across) of the windscreen's black band. */
   const uBandRoof = (W / 2 - 0.28) / (W / 2);
   if (bands) {
@@ -93,10 +96,11 @@ function makeTaurus(cabWindowLen = RJ_CAB_WINDOW_LEN): Car {
   }
   for (const hx of [-3.4, -1.1, 1.1, 3.4]) g.add(box(1.9, 0.08, 1.5, darker, hx, T.roofEdge + T.roofRise - 0.02, 0));
 
-  // Windscreens, the grey roof carried on down the nose to their black band (on the Railjet just
-  // the middle stripe); side windows as long as the driving trailer's, so both ends of the train match
+  // Windscreens, the roof carried on down the nose to their black band (on the Railjet just its grey
+  // middle stripe; on the Taurus the cab's red roof); side windows as long as the driving trailer's,
+  // so both ends of the train match
   for (const n of noses) {
-    cabWindscreen(n, black, glass, 0.022, dark, !bands);
+    cabWindscreen(n, black, glass, 0.022, bands ? dark : red, !bands, true);
     cabSideWindow(n, cabWindowLen, 0.07, black, 0.006);
     cabSideWindow(n, cabWindowLen, 0, sideGlass, 0.012);
   }
@@ -149,7 +153,7 @@ function makeTaurus(cabWindowLen = RJ_CAB_WINDOW_LEN): Car {
     addSnowplough(g, dir * front, dir, T.solebarBottom - 0.05, W - 0.5, darker);
     // Lights at both ends, so it can be driven either way. At the front the white ones are lit;
     // the rear end is coupled to the train, so all off.
-    cabNoseLamps(n, 1.0 / (W / 2), lampMaterial('white', dir > 0), lampMaterial('red', false));
+    cabNoseLamps(n, 1.0 / (W / 2), lampMaterial('white', dir > 0), lampMaterial('red', false), true);
   }
 
   addTaurusPantographs(g);
@@ -170,16 +174,16 @@ function addTaurusPantographs(g: THREE.Group): void {
   const INSULATOR_H = 0.3;
   const frameTop = roofTop + 0.04;
   for (const [px, raised] of [
-    [5.6, false],
-    [-5.6, true],
+    [T.pantoX, false],
+    [-T.pantoX, true],
   ] as const) {
-    g.add(box(1.3, 0.06, 1.4, frameMat, px, frameTop - 0.03, 0));
+    g.add(box(T.pantoBase, 0.06, 1.4, frameMat, px, frameTop - 0.03, 0));
     for (const ix of [-0.45, 0.45]) for (const z of [-0.5, 0.5]) g.add(mesh(new THREE.CylinderGeometry(0.05, 0.065, INSULATOR_H, 10), insulator, px + ix, frameTop + INSULATOR_H / 2, z));
     addPantograph(g, px, -Math.sign(px), raised, frameTop + INSULATOR_H);
   }
   // Roof line: a thin conductor 0.3 m over the roof, beside the middle, from base to base
   const lineY = roofTop + INSULATOR_H;
-  const lineEnd = 5.6 - 0.55;
+  const lineEnd = T.pantoX - 0.55;
   g.add(cylX(0.018, 2 * lineEnd, mat(PANTOGRAPH_GREY, { metalness: 0.5, roughness: 0.4 }), 0, lineY, 0.3));
   const spans = Math.round((2 * lineEnd) / 1.7);
   for (let k = 0; k <= spans; k++) g.add(mesh(new THREE.CylinderGeometry(0.035, 0.045, INSULATOR_H, 10), insulator, -lineEnd + (2 * lineEnd * k) / spans, roofTop + INSULATOR_H / 2 - 0.02, 0.3));
