@@ -260,7 +260,8 @@ function spawnS(): number {
     return true;
   };
   if (hidden(homeStartS)) return homeStartS;
-  return bisect(deepest, homeStartS, hidden)[0];
+  // (to a few centimetres: each step's rays cross the whole terrain)
+  return bisect(deepest, homeStartS, hidden, 12)[0];
 }
 
 /** How long the opening run takes, whatever the train and however far it comes. */

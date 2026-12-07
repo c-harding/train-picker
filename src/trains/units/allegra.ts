@@ -111,13 +111,14 @@ function allegraWindscreenFrame(c: NoseCtx) {
   // G: halfway down from the border's bottom to the light line's top; the flat face reaches
   // down to G-G', where the lip slopes down from it at 45° to meet the nose
   const yG = (yB + RAIL_TOP + L.orangeTop) / 2;
+  const xG = X(yG);
   /** Where the lip meets the nose at u: t there (as far below G-G' as the nose is ahead of the flat face; beyond the face, level with G-G'). */
   const lipT = (u: number) => {
     const tG = tAtY(u, yG);
     if (Math.abs(u) >= uAt(yG)) return tG;
     const ahead = (t: number) => {
       const p = surf(t, u);
-      return c.dir * (p.x - X(yG)) - (yG - p.y);
+      return c.dir * (p.x - xG) - (yG - p.y);
     };
     const [lo, hi] = bisect(0, tG, (t) => ahead(t) < 0, 40);
     return (lo + hi) / 2;
@@ -342,10 +343,9 @@ function lampLayout(c: NoseCtx, AWf: AllegraFrame): LampLayout {
 /** The nose below the lip (t from 0 up to top(u)): see faceGrid. */
 function lowerNose(c: NoseCtx, AWf: AllegraFrame, top: (u: number) => number): void {
   const [rows, cols] = [90, 260];
-  faceGrid(c, AWf, rows, cols, (i, j) => {
-    const u = -1 + (2 * j) / cols;
-    return [(top(u) * i) / rows, u];
-  });
+  // (each column's top found once)
+  const tops = Array.from({ length: cols + 1 }, (_, j) => top(-1 + (2 * j) / cols));
+  faceGrid(c, AWf, rows, cols, (i, j) => [(tops[j] * i) / rows, -1 + (2 * j) / cols]);
 }
 /**
  * A stretch of the nose's surface as a fine grid, its points at (t, u) = at(i, j) for i up to rows,

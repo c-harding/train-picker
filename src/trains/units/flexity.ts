@@ -155,14 +155,20 @@ function noseSetback(y: number): number {
  * so it never bulges past them), level at the middle, and at its end running on along the sides as
  * they narrow (see taper), so the two meet without a crease.
  */
+/** The plan's slope at each of its points, for planSetback: level at the middle, at its last point on towards the door's border, between them the harmonic mean of the two sides' (level at a turn). */
+const PLAN_SLOPES = (() => {
+  const pts = FX.noseShape.plan;
+  const n = pts.length;
+  const d = pts.slice(1).map(([z1, s1], k) => (s1 - pts[k][1]) / (z1 - pts[k][0]));
+  const [zc, sc] = pts[n - 1];
+  const along = (FX.doorBorder - sc) / (FLEXITY_SPEC.dim.width / 2 - zc);
+  return pts.map((_, k) => (k === 0 ? 0 : k === n - 1 ? along : d[k - 1] * d[k] <= 0 ? 0 : (2 * d[k - 1] * d[k]) / (d[k - 1] + d[k])));
+})();
 function planSetback(z: number): number {
   const pts = FX.noseShape.plan;
   const n = pts.length;
   const zz = Math.min(Math.max(z, 0), pts[n - 1][0]);
-  const d = pts.slice(1).map(([z1, s1], k) => (s1 - pts[k][1]) / (z1 - pts[k][0]));
-  const [zc, sc] = pts[n - 1];
-  const along = (FX.doorBorder - sc) / (consist.dim.width / 2 - zc);
-  const m = pts.map((_, k) => (k === 0 ? 0 : k === n - 1 ? along : d[k - 1] * d[k] <= 0 ? 0 : (2 * d[k - 1] * d[k]) / (d[k - 1] + d[k])));
+  const m = PLAN_SLOPES;
   const i = Math.min(n - 2, Math.max(0, pts.findIndex(([hw]) => hw >= zz) - 1));
   const [[z0, s0], [z1, s1]] = [pts[i], pts[i + 1]];
   const h = z1 - z0;

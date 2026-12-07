@@ -319,8 +319,25 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
     if ((q.x - cutX) * dir > 0) q.x = cutX - dir * 0.01;
     return q;
   };
+  // (the surface's height at t on the section at u, as surfRaw has it: the plan's rounding and the
+  // cut move it only along and across)
+  const yOf = (py: number, u: number) => {
+    const hu = H0 + rise * roof(u);
+    return nose.lift ? nose.lift(f, py, hu) : bb + ((py - bb) * hu) / H0;
+  };
+  // (the profile's heights at t = i / 2^TABLE_BITS: bisect's first steps land on them exactly)
+  const TABLE_BITS = 12;
+  const pyAt = Float64Array.from({ length: 2 ** TABLE_BITS + 1 }, (_, i) => curveMid.getPoint(i / 2 ** TABLE_BITS).y);
+  const yp = new THREE.Vector2();
+  /** Where the section at u reaches height y: bisect over t as with surf, reading only its height. */
   const tAtYRaw = (u: number, y: number) => {
-    const [lo, hi] = bisect(0, 1, (t) => surfRaw(t, u).y < y);
+    let [lo, hi] = [0, 1];
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      const py = i < TABLE_BITS ? pyAt[mid * 2 ** TABLE_BITS] : curveMid.getPoint(mid, yp).y;
+      if (yOf(py, u) < y) lo = mid;
+      else hi = mid;
+    }
     return (lo + hi) / 2;
   };
   const roof = nose.roof ?? ((u: number) => Math.sqrt(Math.max(0, 1 - u * u)));
@@ -342,10 +359,8 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
     if (nrm.x * dir + nrm.y < 0) nrm.negate();
     return nrm;
   };
-  const tAtY = (u: number, y: number) => {
-    const [lo, hi] = bisect(0, 1, (t) => surf(t, u).y < y);
-    return (lo + hi) / 2;
-  };
+  // (surf moves points only along: their heights are surfRaw's)
+  const tAtY = tAtYRaw;
   const cutY = cutSpec ? RAIL_TOP + cutSpec.y : NaN;
   if (cutSpec) cutX = surfRaw(tAtY(0, cutY), 0).x;
   const patch = (t0: (u: number) => number, t1: (u: number) => number, u0: number, u1: number, out: number, material: THREE.Material) => {
@@ -357,11 +372,15 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
     const pos: number[] = [];
     const idx: number[] = [];
     const cutV: boolean[] = []; // vertices in the cut-off part, behind the cut face
+    // (each column's u and ends found once)
+    const cols = Array.from({ length: nu + 1 }, (_, j) => {
+      const u = Math.cos(th0 + ((th1 - th0) * j) / nu);
+      return { u, tb: t0(u), te: t1(u) };
+    });
     for (let i = 0; i <= nt; i++) {
       for (let j = 0; j <= nu; j++) {
-        const u = Math.cos(th0 + ((th1 - th0) * j) / nu);
-        const tb = t0(u);
-        const t = tb + ((t1(u) - tb) * i) / nt;
+        const { u, tb, te } = cols[j];
+        const t = tb + ((te - tb) * i) / nt;
         const p0 = surf(t, u);
         const isCut = !!cutSpec && Math.abs(p0.x - (cutX - dir * 0.01)) < 1e-6;
         cutV.push(isCut);
