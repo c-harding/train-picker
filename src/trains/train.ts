@@ -8,6 +8,7 @@ import { CARRIAGE_HOOK_REACH, COUPLING_Y, dualLampMaterial, HOOK_REACH, lampMate
 import { type LivePantograph, setPantographs, trainPantographs } from './kit/pantograph';
 import { BUFFER_HEAD, headProud, ROUND_HEAD, setBuffer } from './kit/buffers';
 import { addWheels, driveZ, WHEEL_RADIUS, wheelFaceZ } from './kit/wheels';
+import { facingOut } from './kit/facing';
 import { UNIT_WHEEL_R } from './kit/units';
 import { GANGWAY, gangwayOutline, gangwayShape } from './kit/carriage';
 import { state } from '../state';
@@ -259,6 +260,7 @@ export function buildTrain(): TrainParts {
     };
   }
   measureCars(p.cars);
+  facingOut(p.cars.map((c) => c.obj));
   p.pantographs = trainPantographs(p.cars.map((c) => c.obj));
   return p;
 }
@@ -287,6 +289,7 @@ export function showTrain(): void {
 /** Rebuilds the shown train's branding (its logos and lettering) for the current stock, the rest of it left as it is. */
 export function rebrandTrain(): void {
   for (const o of partObjects(train)) rebrand(o);
+  facingOut(train.cars.map((c) => c.obj));
   redraw();
 }
 
