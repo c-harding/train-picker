@@ -584,8 +584,12 @@ function c800Lamps(c: NoseCtx): void {
   ring.holes.push(new THREE.Path(L.inner));
   const flat = new TessellateModifier(0.015, 10).modify(new THREE.ShapeGeometry(ring, 8).toNonIndexed());
   const p = flat.getAttribute('position') as THREE.BufferAttribute;
+  // (each corner carried onto the nose once, for all the triangles sharing it)
+  const onto = new Map<string, THREE.Vector3>();
   for (let i = 0; i < p.count; i++) {
-    const q = L.onNose(p.getX(i), p.getY(i), 0.012);
+    const key = `${p.getX(i)} ${p.getY(i)}`;
+    let q = onto.get(key);
+    if (!q) onto.set(key, (q = L.onNose(p.getX(i), p.getY(i), 0.012)));
     p.setXYZ(i, q.x, q.y, q.z);
   }
   flat.computeVertexNormals();
@@ -643,7 +647,8 @@ function topLamp(c: NoseCtx) {
     // (level: as high as the middle; upright: as far forward as the middle, across where the nose
     // curves back lower down)
     const u0 = x / hwAt(mid.y);
-    const yUp = bisect(mid.y - 0.6, mid.y, (yy) => (surf(tAtY(u0, yy), u0).x - mid.x) * dir > 0)[0];
+    // (0.6 m halved 20 times: to under a micrometre)
+    const yUp = bisect(mid.y - 0.6, mid.y, (yy) => (surf(tAtY(u0, yy), u0).x - mid.x) * dir > 0, 20)[0];
     const y = mid.y + (yUp - mid.y) * k;
     const u = x / hwAt(y);
     const tt = tAtY(u, y);
