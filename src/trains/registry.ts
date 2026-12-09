@@ -3,9 +3,9 @@ import { RAIL_TOP, STANDARD_GAUGE } from '../railway';
 import { type LocoKind, type RollingStock, stock } from '../stock';
 import { state } from '../state';
 import type { CoachCar, CoachSpec, CoachType, Lead, TrainEntry, TrainType, UnitCar } from './types';
-import { consist, type Consist, setConsist } from './consist';
+import { consist, type Consist, setConsist, withConsist } from './consist';
 import { CARRIAGE_GAP } from './kit/parts';
-import { S423_SPEC, UNIT_GAP, unitDoors, unitLead } from './kit/units';
+import { S423_SPEC, UNIT_GAP, unitLead } from './kit/units';
 import { COACH_ROOF, doorCentre } from './kit/carriage';
 import { FLANGE_T } from './kit/wheels';
 import { lineNeeds } from './needs';
@@ -100,10 +100,22 @@ function setLead(l: Lead): void {
   consist.leadBufferSetback = l.bufferSetback;
 }
 
-/** Recalculate everything that depends on the rolling stock (its train type loaded first). */
+/** Recalculate everything that depends on the rolling stock (its train type loaded first), and make it the current train. */
 export function deriveStock(): void {
-  state.reversed = false; // (a new train faces forwards)
-  setConsist({ unitCars: [] as UnitCar[], coaches: [] as CoachCar[] } as Consist);
+  installConsist(stockConsist());
+}
+/** Makes c the current train, facing forwards, the station signs in its network's style. */
+export function installConsist(c: Consist): void {
+  state.reversed = false;
+  setConsist(c);
+  setSignStyle(c.type.signs ?? 'db');
+}
+/** Everything that depends on the rolling stock (its train type loaded first), worked out without making it the current train. */
+export function stockConsist(): Consist {
+  return withConsist({ unitCars: [] as UnitCar[], coaches: [] as CoachCar[] } as Consist, deriveConsist);
+}
+/** Fills in the current consist (fresh) for the rolling stock. */
+function deriveConsist(): Consist {
   consist.kind = stock.loco;
   const t = loaded.get(consist.kind);
   if (!t) throw new Error(`Train type ${consist.kind} not loaded yet (loadTrainType)`);
@@ -113,7 +125,6 @@ export function deriveStock(): void {
   consist.unit = tr.vehicle === 'loco' ? undefined : tr;
   consist.powerSupply = tr.powerSupply;
   consist.platformHeight = RAIL_TOP + consist.type.platform;
-  setSignStyle(consist.type.signs ?? 'db');
   const u = consist.unit;
   consist.desiro = u?.desiro;
   consist.gauge = consist.type.gauge ?? STANDARD_GAUGE;
@@ -149,7 +160,6 @@ export function deriveStock(): void {
     consist.leadAndCarriage = consist.front + half + consist.leadGap + L;
     consist.length = consist.front + consist.tail;
     consist.leadAhead = (consist.tail - consist.front) / 2;
-    consist.rearDoor = consist.leadAhead + consist.lastCarriage - consist.carriageDoorX;
   } else {
     // The train: its cars front first (middle cars `length` long, end cars longer to fit
     // the cab; a one-car unit is a double-ended railcar). Cars within a unit meet at
@@ -180,13 +190,7 @@ export function deriveStock(): void {
     consist.leadAndCarriage = consist.front + lens[0] / 2 + (lens.length > 1 ? lens[1] : 0);
     consist.length = consist.front + consist.tail;
     consist.leadAhead = (consist.tail - consist.front) / 2;
-    // The waiting figure, failing any other: at the rear door of the rearmost car with doors
-    const withDoors = [
-      ...consist.unitCars.map((c) => ({ offset: c.offset, doors: unitDoors(c) })),
-      ...consist.coaches.map((c) => ({ offset: c.offset, doors: t.coaches!.doors(c) })),
-    ].filter((c) => c.doors.length);
-    const rear = withDoors[withDoors.length - 1];
-    consist.rearDoor = consist.leadAhead + (rear ? rear.offset + rear.doors[0] : last.offset);
   }
   consist.needs = lineNeeds(consist);
+  return consist;
 }

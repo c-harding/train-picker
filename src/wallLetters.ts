@@ -17,8 +17,6 @@ export function loadLetterFont(): Promise<Font> {
   return fontPromise;
 }
 
-export const letterFontLoaded = () => loaded !== null;
-
 /** The letter font, for code that only runs once loadLetterFont has settled. */
 export function letterFont(): Font {
   if (!loaded) throw new Error('The letter font is not loaded yet');

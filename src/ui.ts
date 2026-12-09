@@ -3,7 +3,7 @@ import { getLang, langPicker, t, translatePage } from './i18n';
 import { assignPillColors, loadSignFonts } from './sign';
 import { DEFAULT_NAMES, homeName, ME_KEY, myName, parseNames, randInt, saveNames, setMyName } from './names';
 import { DEFAULT_EMBLEM, DEFAULT_LETTERING, type LocoKind, parseStock, type RollingStock, setStock, stock, stockOptgroups } from './stock';
-import { deriveStock, loadTrainType, TRAINS } from './trains/registry';
+import { installConsist, loadTrainType, stockConsist, TRAINS } from './trains/registry';
 import { consist } from './trains/consist';
 import { trainOnLine } from './trains/place';
 import { state, type TrainPos } from './state';
@@ -17,7 +17,7 @@ import { parseWeather, setWeather, showWeather, weather } from './weather';
 import { drawSign, homeStation, refreshStations, showHomeStation, stations } from './stations';
 import { buildWorld } from './world';
 import { pointsParam, pointsSummary, pointsUnder } from './switches';
-import { canReverse, placeTrain, rebrandTrain, setTrainReversed, showTrain, train, trainReversed } from './trains/train';
+import { canReverse, placeTrain, rebrandTrain, discardTrain, prepareTrain, setTrainReversed, swapTrain, train, trainReversed } from './trains/train';
 import { route } from './network';
 import { banner, bannerText, fitHudUnderBanner, hideBanner, namesInput, pickBtn, removeInput, showBanner } from './hud';
 import { finishRun, pick } from './trip';
@@ -288,13 +288,21 @@ let stockRequest = 0;
 async function applyStock(next: RollingStock): Promise<boolean> {
   const request = ++stockRequest;
   await loadTrainType(next.loco);
-  if (request !== stockRequest || moduleListeners.signal.aborted) return false; // another asked for meanwhile, or hot-swapped out
+  const stale = () => request !== stockRequest || moduleListeners.signal.aborted; // another asked for meanwhile, or hot-swapped out
+  if (stale()) return false;
+  // (the new train built while the old one runs on; then both it and the world for it swapped in at once)
+  setStock(next);
+  const c = stockConsist();
+  const parts = await prepareTrain(c);
+  if (stale()) {
+    discardTrain(parts);
+    return false;
+  }
   if (state.run) finishRun(state.run); // it was planned in the old train's metres
   // (driven from the back, the new train is too if it has a cab there; else from the front)
   const reversed = trainReversed();
-  setStock(next);
-  deriveStock();
-  showTrain();
+  installConsist(c);
+  swapTrain(parts);
   if (reversed && canReverse()) setTrainReversed(true, true);
   if (state.drive) state.drive.dir = trainReversed() ? -1 : 1;
   buildWorld(consist.needs, trainOnLine); // places the train from state.pos; the camera back to its default view if the track moved

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { letterFontLoaded, loadLetterFont } from '../wallLetters';
+import { loadLetterFont } from '../wallLetters';
 import { box, disposeTree, mat, mesh, shared } from '../util';
 import { RAIL_TOP } from '../railway';
 import type { Car, Drawbar } from './types';
-import { consist } from './consist';
+import { type Consist, consist, withConsist } from './consist';
 import { CARRIAGE_HOOK_REACH, COUPLING_Y, dualLampMaterial, HOOK_REACH, lampMaterial } from './kit/parts';
 import { type LivePantograph, setPantographs, trainPantographs } from './kit/pantograph';
 import { BUFFER_HEAD, headProud, ROUND_HEAD, setBuffer } from './kit/buffers';
@@ -13,7 +13,7 @@ import { UNIT_WHEEL_R } from './kit/units';
 import { GANGWAY, gangwayOutline, gangwayShape } from './kit/carriage';
 import { state } from '../state';
 import { trackPose } from '../layout';
-import { redraw, REVERSED, scene, STILL } from '../scene';
+import { camera, redraw, renderer, REVERSED, scene, STILL } from '../scene';
 import { rebrand } from './kit/lettering';
 import { type Chain, layChain } from './chain';
 
@@ -270,15 +270,32 @@ export const partObjects = (p: TrainParts) => [...p.cars.map((c) => c.obj), ...p
 const noParts = (): TrainParts => ({ cars: [], couplings: [], gangwayLinks: [], joints: [], jointCars: [], drawbars: [], talgoSets: [], pantographs: [] });
 /** The train shown on the track. */
 export let train = noParts();
-/** Replaces the shown train with one built for the current rolling stock; none until the letter font (its lettering's) has loaded and deriveStock has run. */
-export function showTrain(): void {
+/**
+ * A train built for c (once its lettering's font has loaded), not yet shown: its shaders compiled
+ * meanwhile without holding up the page (see swapTrain).
+ */
+export async function prepareTrain(c: Consist): Promise<TrainParts> {
+  await loadLetterFont();
+  const p = withConsist(c, buildTrain);
+  // (?reverse: each car and Talgo set mirrored across its centre line, so seen in the mirrored picture it's the right way round)
+  if (REVERSED) for (const o of [...p.cars.map((c) => c.obj), ...p.talgoSets.map((t) => t.obj)]) o.scale.z = -1;
+  const all = new THREE.Group();
+  for (const o of partObjects(p)) all.add(o);
+  await renderer.compileAsync(all, camera, scene);
+  for (const o of partObjects(p)) all.remove(o);
+  return p;
+}
+/** Frees a prepared train that won't be shown. */
+export function discardTrain(p: TrainParts): void {
+  for (const o of partObjects(p)) disposeTree(o);
+}
+/** Shows p (see prepareTrain) in place of the shown train, which is freed. */
+export function swapTrain(p: TrainParts): void {
   for (const o of partObjects(train)) {
     scene.remove(o);
     disposeTree(o);
   }
-  train = letterFontLoaded() && consist ? buildTrain() : noParts();
-  // (?reverse: each car and Talgo set mirrored across its centre line, so seen in the mirrored picture it's the right way round)
-  if (REVERSED) for (const o of [...train.cars.map((c) => c.obj), ...train.talgoSets.map((t) => t.obj)]) o.scale.z = -1;
+  train = p;
   for (const o of partObjects(train)) scene.add(o);
   if (state.reversed) {
     setPantographs(train.pantographs, true, true);
@@ -341,9 +358,6 @@ function measureCars(cars: Car[]): void {
     c.localBox = new THREE.Box3().setFromObject(c.obj);
   }
 }
-loadLetterFont()
-  .then(showTrain)
-  .catch((err) => console.warn('Letter font failed to load', err));
 
 const gangwayPoint = new THREE.Vector3();
 
@@ -391,6 +405,7 @@ const bufferPoint = new THREE.Vector3();
 const [hungA, hungB] = [new THREE.Vector3(), new THREE.Vector3()];
 
 export function placeTrain(p: TrainParts): void {
+  if (!p.cars.length) return; // (not built yet)
   // (the wheels turn with the distance run: from the front vehicle's centre, leadAhead ahead of the middle)
   const s = state.s + consist.leadAhead;
   const chain = layChain(p.cars, state.s);

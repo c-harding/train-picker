@@ -81,8 +81,6 @@ export interface Consist {
   length: number;
   /** How far the lead vehicle's centre sits ahead of the train's midpoint. */
   leadAhead: number;
-  /** Where the last carriage's rear door stops, along the track from the platform's middle (negative: behind). */
-  rearDoor: number;
   /** What the line has to give it (see LineNeeds). */
   needs: LineNeeds;
 }
@@ -91,4 +89,14 @@ export let consist!: Consist;
 export const lastOfTrain = (index: number) => index === consist.unitCars.length - 1 && !consist.coaches.length;
 export function setConsist(v: typeof consist): void {
   consist = v;
+}
+/** f's result with c the current train while it runs (for working on a train not yet shown). */
+export function withConsist<T>(c: Consist, f: () => T): T {
+  const before = consist;
+  consist = c;
+  try {
+    return f();
+  } finally {
+    consist = before;
+  }
 }

@@ -10,7 +10,7 @@ import { driver, driverLook, setDriverLook } from './firstPerson';
 import { animateStations, refreshStations, stations } from './stations';
 import { applyPointsParam, restoreSwitchPicks, switchPicks, updatePoints } from './switches';
 import { buildWorld } from './world';
-import { placeTrain, setTrainReversed, showTrain, train, trainReversed } from './trains/train';
+import { discardTrain, placeTrain, prepareTrain, setTrainReversed, swapTrain, train, trainReversed } from './trains/train';
 import { updatePantographs } from './trains/kit/pantograph';
 import { consist } from './trains/consist';
 import { updateConfetti, updateSteam } from './effects';
@@ -104,7 +104,15 @@ function start(): void {
   if (moduleListeners.signal.aborted) return; // hot-swapped out while loading
   deriveStock();
   buildWorld(consist.needs, trainOnLine);
-  showTrain();
+  // (the world shown first; the train once built, unless another has been asked for meanwhile)
+  const forTrain = consist;
+  prepareTrain(forTrain)
+    .then((p) => {
+      if (consist !== forTrain || moduleListeners.signal.aborted) return discardTrain(p);
+      swapTrain(p);
+      placeTrain(train);
+    })
+    .catch((err) => console.warn('The train failed to build', err));
   if (hot) {
     // (a position saved by an older version, in another form: back at the home station)
     state.pos = hot.pos && 'rev' in hot.pos ? hot.pos : { on: 'lead', track: runTrack(), b: 0, rev: false };
