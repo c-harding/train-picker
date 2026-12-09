@@ -368,40 +368,46 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
   const cutY = cutSpec ? RAIL_TOP + cutSpec.y : NaN;
   if (cutSpec) cutX = surfRaw(tAtY(0, cutY), 0).x;
   const patch = (t0: (u: number) => number, t1: (u: number) => number, u0: number, u1: number, out: number, material: THREE.Material) => {
-    const nt = 24;
+    // (up the outline finely enough that between rows, over the shoulders' tight curve, it sags
+    // inside the flanks' edge by well under a millimetre)
+    const nt = 96;
     // (across as finely as any roof's arch, so the nose's top edge covers the roof's end at the shoulders)
     const nu = 64;
     const th0 = Math.acos(THREE.MathUtils.clamp(u0, -1, 1));
     const th1 = Math.acos(THREE.MathUtils.clamp(u1, -1, 1));
     const pos: number[] = [];
     const idx: number[] = [];
-    const cutV: boolean[] = []; // vertices in the cut-off part, behind the cut face
+    const cutV: boolean[] = []; // vertices in the cut-off part, ahead of the cut face
     // (each column's u and ends found once)
     const cols = Array.from({ length: nu + 1 }, (_, j) => {
       const u = Math.cos(th0 + ((th1 - th0) * j) / nu);
       return { u, tb: t0(u), te: t1(u) };
     });
+    const tAt = (i: number, j: number) => cols[j].tb + ((cols[j].te - cols[j].tb) * i) / nt;
+    const ahead = (t: number, u: number) => (surfCutRaw(t, u).x - cutX) * dir > 0;
+    for (let i = 0; i <= nt; i++) for (let j = 0; j <= nu; j++) cutV.push(!!cutSpec && ahead(tAt(i, j), cols[j].u));
+    const isCutAt = (i: number, j: number) => cutV[i * (nu + 1) + j];
     for (let i = 0; i <= nt; i++) {
       for (let j = 0; j <= nu; j++) {
-        const { u, tb, te } = cols[j];
-        const t = tb + ((te - tb) * i) / nt;
-        const p0 = surf(t, u);
-        const isCut = !!cutSpec && Math.abs(p0.x - (cutX - dir * 0.01)) < 1e-6;
-        cutV.push(isCut);
-        let p = p0;
-        if (isCut) {
-          // trimmed exactly to the cut's edge at its height, on the plane
-          const ue = cutEdgeU(p0.y);
-          if (ue > 0) {
-            const su = Math.sign(u) || 1;
-            p = surfCutRaw(tAtYRaw(su * ue, p0.y), su * ue);
-            p.x = cutX;
-          }
-        } else p = p0.addScaledVector(normal(t, u), out);
+        const [t, u] = [tAt(i, j), cols[j].u];
+        let p: THREE.Vector3;
+        if (isCutAt(i, j)) {
+          // trimmed to where the surface crosses the cut, towards a neighbour that's kept (beside it
+          // first, else diagonally: so within the patch), on the plane; with none, just onto the
+          // plane (its triangles all cut, and dropped)
+          const near = [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1], [i - 1, j - 1], [i - 1, j + 1], [i + 1, j - 1], [i + 1, j + 1]].find(([a, b]) => a >= 0 && a <= nt && b >= 0 && b <= nu && !isCutAt(a, b));
+          if (near) {
+            const [tn, un] = [tAt(near[0], near[1]), cols[near[1]].u];
+            const k = bisect(0, 1, (s) => ahead(t + (tn - t) * s, u + (un - u) * s))[1];
+            p = surfCutRaw(t + (tn - t) * k, u + (un - u) * k);
+          } else p = surfCutRaw(t, u);
+          p.x = cutX;
+        } else p = surf(t, u).addScaledVector(normal(t, u), out);
         pos.push(p.x, p.y, p.z);
         if (i > 0 && j > 0) {
           const a = (i - 1) * (nu + 1) + (j - 1);
-          if (!(cutV[a] && cutV[a + 1] && cutV[a + nu + 1] && cutV[a + nu + 2])) idx.push(a, a + 1, a + nu + 1, a + 1, a + nu + 2, a + nu + 1);
+          // (each triangle kept unless wholly cut off: one lying on the plane would fight the cut face)
+          for (const tri of [[a, a + 1, a + nu + 1], [a + 1, a + nu + 2, a + nu + 1]]) if (!tri.every((v) => cutV[v])) idx.push(...tri);
         }
       }
     }
@@ -506,15 +512,15 @@ export function noseEmblem(c: NoseCtx, y: number, out: number, h: number, color?
   const t = tAtY(0, y);
   addEmblemAt(g, surf(t, 0).addScaledVector(normal(t, 0), out), normal(t, 0), h, color);
 }
-export function noseDbLogo(c: NoseCtx, y: number, out: number, h: number, maxW: number, reversed = false, bent = false): void {
+export function noseDbLogo(c: NoseCtx, y: number, out: number, h: number, maxW: number, reversed = false, bent = false, ink?: number): void {
   const { surf, normal, tAtY } = c;
   const t = tAtY(0, y);
   if (!bent) {
-    addDbLogo(c.g, surf(t, 0).addScaledVector(normal(t, 0), out), normal(t, 0), h, maxW, reversed);
+    addDbLogo(c.g, surf(t, 0).addScaledVector(normal(t, 0), out), normal(t, 0), h, maxW, reversed, ink);
     return;
   }
   const onNose = noseGrid(c, t, y, h, maxW);
-  branded(c.g, (g) => bentDbLogo(g, onNose, y, out, h, maxW, reversed));
+  branded(c.g, (g) => bentDbLogo(g, onNose, y, out, h, maxW, reversed, ink));
 }
 /**
  * Where a point of a logo drawn flat (x across from its middle, at height yy) lies bent round the
@@ -569,10 +575,10 @@ function noseGrid(c: NoseCtx, t: number, y: number, h: number, maxW: number): (x
   };
 }
 /** noseDbLogo's logo bent round the nose (see noseGrid), into g. */
-function bentDbLogo(g: THREE.Group, onNose: ReturnType<typeof noseGrid>, y: number, out: number, h: number, maxW: number, reversed: boolean): void {
+function bentDbLogo(g: THREE.Group, onNose: ReturnType<typeof noseGrid>, y: number, out: number, h: number, maxW: number, reversed: boolean, ink?: number): void {
   // Drawn flat facing +z, then each point carried round onto the surface, standing out along its normal there
   const flat = new THREE.Group();
-  dbLogo(flat, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), h, stock.emblem, maxW, reversed);
+  dbLogo(flat, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), h, stock.emblem, maxW, reversed, ink);
   flat.updateMatrixWorld(true);
   flat.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;

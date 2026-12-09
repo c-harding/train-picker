@@ -207,6 +207,8 @@ export interface UnitType extends TractionBase {
   pairedUnits?: boolean;
   /** Gap between coupled units, and before a hauled coach (default UNIT_GAP). */
   unitGap?: number;
+  /** As endPlan, for where units are coupled, if those ends differ (as cut-off noses do): points [how far back from the end, half-width there]. */
+  coupledPlan?: () => [number, number][];
   /**
    * A car end's outline in plan, if not square (every end alike): points from its middle out to the
    * full-width side, each [how far back from the end's middle, half-width there]. Set back at the

@@ -172,7 +172,8 @@ export function buildSleepers(R: number, leadStart: number, outer: { R2: number;
     }
     for (const t of ts) place(t, turn(t));
     for (const [from, to, square] of [[tL - nearL, tL, true], [tR + nearR, tR, !radialScissors]] as const) {
-      const anchor = ts.reduce((p, t) => (Math.abs(t - from) < Math.abs(p - from) ? t : p));
+      // (from the loop's nearest sleeper; with none left between the junction's ends, from where they'd stop)
+      const anchor = ts.reduce((p, t) => (Math.abs(t - from) < Math.abs(p - from) ? t : p), ts[0] ?? from);
       const n = Math.max(1, Math.round(Math.abs(to - anchor) / step));
       for (let k = 1; k <= n; k++) {
         const t = anchor + ((to - anchor) * k) / n;

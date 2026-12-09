@@ -6,6 +6,7 @@
     "title": "Wer-ist-dran-Express"
   },
   "banner": {
+    "failed": "Etwas ist schiefgegangen: {message}",
     "everyonePicked": "Alle waren schon dran. Klicke auf „{reset}“",
     "needName": "Mindestens einen Namen eingeben",
     "nextStop": "Nächster Halt: {name}!"
@@ -88,6 +89,7 @@
   },
   "stock": {
     "class180": "Class 180 Adelante",
+    "class800": "Class 800 IET",
     "allegra": "RhB Allegra",
     "apply": "Übernehmen",
     "carriages": "Wagen",

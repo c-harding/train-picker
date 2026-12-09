@@ -93,7 +93,11 @@ const hot = import.meta.hot?.data?.state as HotState | undefined;
 // The scene starts once the train type's modules have loaded: the layout is sized to the train
 loadTrainType(stock.loco)
   .then(start)
-  .catch((err) => console.error('Train type failed to load', err));
+  .catch((err) => {
+    // (loading the train type's modules, or building the world for it: shown, not only logged)
+    console.error('The scene failed to start', err);
+    showBanner(() => t('banner.failed', { message: err instanceof Error ? err.message : String(err) }));
+  });
 
 function start(): void {
   if (moduleListeners.signal.aborted) return; // hot-swapped out while loading

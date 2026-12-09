@@ -245,9 +245,11 @@ const MIN_RING_RADIUS = () => {
   const swingRadius = (halfW: number, centreDist: number, gap: number) => (halfW * centreDist) / (gap - 0.1);
   // (a unit's bodies as far apart at the joints as its type has them: within a unit, and between units)
   if (consist.unit) {
-    const [len, gap] = [Math.max(...[...consist.unitCars, ...consist.coaches].map((c) => c.len)), Math.min(consist.dim.jointGap, consist.unit.unitGap ?? UNIT_GAP)];
+    const len = Math.max(...[...consist.unitCars, ...consist.coaches].map((c) => c.len));
     const ends = consist.unit.endPlan?.() ?? [[0, consist.leadWidth / 2]];
-    return Math.max(18.45, ...ends.map(([back, halfW]) => swingRadius(halfW, len, gap + 2 * back)));
+    const coupled = consist.unit.coupledPlan?.() ?? ends;
+    const unitGap = consist.unit.unitGap ?? UNIT_GAP;
+    return Math.max(18.45, ...ends.map(([back, halfW]) => swingRadius(halfW, len, consist.dim.jointGap + 2 * back)), ...coupled.map(([back, halfW]) => swingRadius(halfW, len, unitGap + 2 * back)));
   }
   let r = Math.max(18.45, swingRadius(Math.max(consist.leadWidth, TRAIN_WIDTH) / 2, consist.leadLength / 2 + consist.leadGap + consist.carriageLen / 2, consist.leadGap));
   if (consist.carriageCount > 1) r = Math.max(r, swingRadius(TRAIN_WIDTH / 2, consist.carriageLen + CARRIAGE_GAP, CARRIAGE_GAP));

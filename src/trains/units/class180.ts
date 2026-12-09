@@ -19,7 +19,7 @@ import { buildNose, type NoseCtx, type NoseFrame, type NoseType, plainSkirt, ski
  * coach's section. Heights above the rails; lengths along a car from its body's end (or the nose's
  * tip). Measured off a side diagram where not marked.
  */
-const C180 = {
+export const C180 = {
   blue: 0x003363, pink: 0xff006a, yellow: 0xffdc00, roof: 0x1c1b1a, under: 0x3e3e3e, step: 0x2a2a2a,
   /** The section (unverified: the Mark 3's, measured off a drawing): its top, the roof's arc's radius (centred on the middle), how far the sides lean in above the windows' bottom (radians), the shoulder's fillet between them, how far in the body's bottom edge is from the widest point. */
   top: 3.77, roofR: 1.76, lean: (2.7 * Math.PI) / 180, shoulderR: 0.4, tuck: 0.2,
@@ -75,15 +75,15 @@ const C180 = {
   middle: 23.03,
 };
 
-const yAt = (h: number) => RAIL_TOP + h;
-const HW = 2.73 / 2;
+export const yAt = (h: number) => RAIL_TOP + h;
+export const HW = 2.73 / 2;
 
 /**
  * The section's pieces, heights above the rails: below the widest point an arc (radius lowR,
  * tangent to the leaning side at the windows' bottom, its bottom edge C180.tuck in), the leaning
  * side, the shoulder's fillet (tangent to the side and the roof's arc), the roof's arc.
  */
-const SECTION = (() => {
+export const SECTION = (() => {
   const { lean: a, roofR: Rr, shoulderR: Rs, tuck, top: H } = C180;
   const yWB = C180.win[0];
   const s = Math.sin(a);
@@ -103,7 +103,7 @@ const SECTION = (() => {
 })();
 
 /** The body's half-width at height y (above the rails' top). */
-function hwAt(y: number): number {
+export function hwAt(y: number): number {
   const h = y - RAIL_TOP;
   const S = SECTION;
   if (h <= S.yWB) return HW - S.lowR + Math.sqrt(Math.max(0, S.lowR ** 2 - (h - S.yWide) ** 2));
@@ -114,7 +114,7 @@ function hwAt(y: number): number {
 
 /** The 180's body, cab and cab bogie: its eaves where the shoulder meets the roof's arc. */
 /** The height on the upper body (above the windows' bottom) where it's z across. */
-function heightAt(z: number): number {
+export function heightAt(z: number): number {
   const [lo, hi] = bisect(yAt(SECTION.yWB), yAt(C180.top), (y) => hwAt(y) > z);
   return (lo + hi) / 2;
 }
@@ -125,7 +125,7 @@ const roofBand = () => {
 };
 
 /** The gangways' surrounds, at heights above the rails' top. */
-const gangway = () => ({ ...C180.gangway, bottom: yAt(C180.gangway.bottom), top: yAt(C180.gangway.top) });
+export const gangway = () => ({ ...C180.gangway, bottom: yAt(C180.gangway.bottom), top: yAt(C180.gangway.top) });
 
 const C180_SPEC: UnitSpec = {
   dim: { bodyBottom: yAt(C180.bottom), eaves: yAt(SECTION.yRoof), roofRise: C180.top - SECTION.yRoof, planRound: C180.planRound, nose: C180.profile.at(-1)![0], jointGap: 0.8 /* unverified */, width: 2 * HW },
@@ -134,8 +134,8 @@ const C180_SPEC: UnitSpec = {
   endBogie: 3.83,
 };
 
-/** Heights up the section, from the body's bottom to its top, finer round the curves. */
-function sectionHeights(): number[] {
+/** Heights up the section, from the body's bottom to its top, finer round the curves; and each of `exact` (by default where the roof's black band starts, so it starts there and not at the next height up). */
+function sectionHeights(exact = [roofBand().from]): number[] {
   const ys: number[] = [];
   const add = (h0: number, h1: number, n: number) => {
     for (let i = 0; i < n; i++) ys.push(yAt(h0 + ((h1 - h0) * i) / n));
@@ -146,20 +146,18 @@ function sectionHeights(): number[] {
   add(S.ySide, S.yRoof, 8);
   add(S.yRoof, C180.top, 16);
   ys.push(yAt(C180.top));
-  // (and where the roof's black band starts, so it starts there and not at the next height up)
-  const from = roofBand().from;
-  if (!ys.some((y) => Math.abs(y - from) < 1e-6)) ys.splice(ys.findIndex((y) => y > from), 0, from);
+  for (const y of exact) if (!ys.some((q) => Math.abs(q - y) < 1e-6)) ys.splice(ys.findIndex((q) => q > y), 0, y);
   return ys;
 }
 
-/** The section's outline from its right bottom over the roof to its left bottom: [z, y]. */
-function sectionOutline(): [number, number][] {
-  const ys = sectionHeights();
+/** The section's outline from its right bottom over the roof to its left bottom: [z, y] (each of `exact` among its heights: see sectionHeights). */
+export function sectionOutline(exact?: number[]): [number, number][] {
+  const ys = sectionHeights(exact);
   return [...ys.map((y): [number, number] => [hwAt(y), y]), ...ys.slice(0, -1).reverse().map((y): [number, number] => [-hwAt(y), y])];
 }
 
 /** The outline swept from x0 to x1, from its point i0 to i1 (smooth normals). */
-function sweep(g: THREE.Group, x0: number, x1: number, pts: [number, number][], i0: number, i1: number, m: THREE.Material): void {
+export function sweep(g: THREE.Group, x0: number, x1: number, pts: [number, number][], i0: number, i1: number, m: THREE.Material): void {
   const pos: number[] = [];
   const idx: number[] = [];
   const n = i1 - i0 + 1;
@@ -488,7 +486,7 @@ const wellOutline = (l: { y: number; z: number; well: number }): [number, number
  * A piece of the nose's surface, `out` off it: an outline and holes drawn as (u, height), filled
  * and finely divided, each point then carried onto the surface.
  */
-function nosePiece(c: NoseCtx, outline: [number, number][], holes: [number, number][][], out: number, m: THREE.Material): void {
+export function nosePiece(c: NoseCtx, outline: [number, number][], holes: [number, number][][], out: number, m: THREE.Material): void {
   const { surf, normal, tAtY } = c;
   // (laid out across by asin(u), so its points crowd towards the sides, where the nose wraps round
   // onto the flanks and an even spread in u would leave its triangles' edges short of the surface)

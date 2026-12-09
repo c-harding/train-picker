@@ -159,14 +159,14 @@ function emblemAt(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, scale: num
 }
 
 /** The logo in DB's style: the emblem's text in red in a red-outlined white rounded rectangle, at p facing n, height h (none with no text). */
-export function addDbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h: number, maxW: number, reversed = false): void {
-  branded(g, (b) => dbLogo(b, p, n, h, stock.emblem, maxW, reversed));
+export function addDbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h: number, maxW: number, reversed = false, ink = 0xffffff): void {
+  branded(g, (b) => dbLogo(b, p, n, h, stock.emblem, maxW, reversed, ink));
 }
-/** addDbLogo's logo, with `label` for its text, not branded (for a caller that brands it itself). */
-export function dbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h: number, label: string, maxW: number, reversed = false): void {
+/** addDbLogo's logo, with `label` for its text, not branded (for a caller that brands it itself); reversed, in `ink` alone. */
+export function dbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h: number, label: string, maxW: number, reversed = false, ink = 0xffffff): void {
   if (!label) return;
   const red = mat(DB_RED, { roughness: 0.45, side: THREE.DoubleSide });
-  const white = mat(0xffffff, { roughness: 0.5, side: THREE.DoubleSide });
+  const white = mat(reversed ? ink : 0xffffff, { roughness: 0.5, side: THREE.DoubleSide });
   // Orientation from the normal directly: local +z along n, local +y as upright as possible
   const zAxis = n.clone().normalize();
   const xAxis = new THREE.Vector3(0, 1, 0).cross(zAxis).normalize();
@@ -183,7 +183,7 @@ export function dbLogo(g: THREE.Group, p: THREE.Vector3, n: THREE.Vector3, h: nu
   text.computeBoundingBox();
   const tb = text.boundingBox!;
   const w = THREE.MathUtils.clamp(tb.max.x - tb.min.x + 2 * pad, h * 1.45, maxW);
-  // (reversed: the frame and the letters white, nothing between them, the body showing through)
+  // (reversed: the frame and the letters in the ink, nothing between them, the body showing through)
   if (reversed) {
     const frame = roundedRect(w, h, h * 0.18) as THREE.Shape;
     frame.holes.push(roundedRect(w - h * 0.14, h * 0.86, h * 0.12) as THREE.Path);
