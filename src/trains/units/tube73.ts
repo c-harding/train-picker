@@ -3,7 +3,7 @@ import { box, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
-import { LU_BLUE } from '../liveries';
+import { LU_BLUE } from '../../brands';
 import { curveRoofEnd, dualLampMaterial, lampOn } from '../kit/parts';
 import { addDbLogo } from '../kit/lettering';
 import { bogieInset, rankedUnits, unitBody, unitRun, unitRunningGear, type UnitSpec } from '../kit/units';

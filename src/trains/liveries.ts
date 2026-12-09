@@ -2,8 +2,6 @@ import type { CoachLivery, LocoLivery, RailjetBands } from './types';
 import { BODY_BOTTOM } from './kit/parts';
 import { CARRIAGE_EAVES } from './kit/carriage';
 
-/** London Underground's corporate blue: the 1973 stock's skirt, and its station signs. */
-export const LU_BLUE = 0x10279c;
 /** DB traffic red. */
 export const DB_RED = 0xec0016;
 /** BRB FLIRT livery: light grey body, blue window band and roof curves, yellow doors. */

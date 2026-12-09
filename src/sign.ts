@@ -8,7 +8,7 @@ import '@fontsource/fira-sans/700.css';
 import '@fontsource/atkinson-hyperlegible/700.css';
 import '@fontsource/cabin/600.css';
 import '@fontsource/cabin/700.css';
-import { LU_BLUE } from './trains/liveries';
+import { LU_BLUE } from './brands';
 
 /** An open stand-in for DB's signage typeface, MVG's board font (bold only: its one heavy weight), and London's. */
 const FONTS = { db: 'Fira Sans', mvg: 'Atkinson Hyperlegible', lu: 'Cabin' };
