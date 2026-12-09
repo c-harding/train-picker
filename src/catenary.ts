@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type Terrain } from './terrain';
 import { mat, mod } from './util';
 import { CONTACT_WIRE_Y } from './railway';
-import { needs } from './lineNeeds';
+import { needs, trainLength } from './lineNeeds';
 import { GROUND_Y, loopReach, OUTER_PLATFORM_EDGE, CLEARANCE, HOME_PLATFORM_INNER, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, RAMP_LEN, TUNNEL_BEND } from './layout';
 import { BUILDING, stations } from './stations';
 import { loopLength, loopNearest, loopOut, loopParts, loopPoint, loopRadius, loopTrackLength } from './loop';
@@ -202,8 +202,8 @@ function siting(R: number, terrain: Terrain, homeX: number, two: TwoTracks | nul
   const apart = (d: number, d0: number) => Math.abs(mod(d - d0 + loopLength() / 2, loopLength()) - loopLength() / 2);
   /** Whether level with d, a track o out from the train's has a platform beside it (a station's length along that track: less along the train's, round a curve further out). */
   const onRingPlatform = (d: number, o: number) =>
-    stations.some((st) => apart(d, st.d) < (needs().stations.length / 2 + RAMP_LEN + 1.5) / (1 + (loopRadius(st.d) ? o / loopRadius(st.d) : 0)));
-  const atHome = (x: number) => Math.abs(x - homeX) < needs().stations.length / 2 + RAMP_LEN + 1.5;
+    stations.some((st) => apart(d, st.d) < (trainLength() / 2 + RAMP_LEN + 1.5) / (1 + (loopRadius(st.d) ? o / loopRadius(st.d) : 0)));
+  const atHome = (x: number) => Math.abs(x - homeX) < trainLength() / 2 + RAMP_LEN + 1.5;
   const onHomePlatform = (x: number, z: number) => atHome(x) && z < -R && z > -R - HOME_PLATFORM_INNER - BUILDING.d - 1;
   /** (two tracks) Clear of every track. */
   const clearOfTracks = (x: number, z: number) => !two || two.lines.every((l) => distanceTo(l, x, z) > MAST_OFFSET - 0.4);

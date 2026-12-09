@@ -5,7 +5,7 @@ import { letterGeometry, loadLetterFont } from './wallLetters';
 import { brick, brickWorld, tiles } from './materials';
 import { arcSlab, bias, box, mat, mesh } from './util';
 import { myName } from './names';
-import { needs, platformHeight } from './lineNeeds';
+import { platformHeight, stopsAlong, trainLength } from './lineNeeds';
 import { state, type Station } from './state';
 import { BED_TOP, LEAD_BED_TOP, HOME_PLATFORM_INNER, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, RAMP_LEN } from './layout';
 import { loopPoint } from './loop';
@@ -222,7 +222,7 @@ export function makeStation(name: string, color: number, travelDir: 1 | -1): Sta
   figure.add(mesh(new THREE.CylinderGeometry(0.287, 0.369, 1.025, 12), accentMat, 0, 0.513, 0));
   figure.add(mesh(new THREE.SphereGeometry(0.287, 16, 12), mat(0xf5cba7), 0, 1.312, 0));
   // At figureDoor, near the building (ring stations re-place it along the curve: see buildWorld)
-  figure.position.set(travelDir * figureDoor((w / 2 + needs().stations.length / 2) / 2), platformHeight(), front + FIGURE_FROM_BACK);
+  figure.position.set(travelDir * figureDoor((w / 2 + trainLength() / 2) / 2), platformHeight(), front + FIGURE_FROM_BACK);
   g.add(figure);
 
   // Name board, always facing the camera
@@ -242,7 +242,7 @@ export function makeStation(name: string, color: number, travelDir: 1 | -1): Sta
 
   // DB name boards on posts, halfway between each end of the building and the start
   // of the platform's ramp (ring stations re-place them along the curve: see buildWorld)
-  const boardX = (w / 2 + needs().stations.length / 2) / 2;
+  const boardX = (w / 2 + trainLength() / 2) / 2;
   const boards = [-1, 1].map((e) => {
     const b = new THREE.Group();
     b.name = 'platformBoard';
@@ -280,10 +280,11 @@ export function makeStation(name: string, color: number, travelDir: 1 | -1): Sta
 const FIGURE_FROM_DRIVER = 8;
 /**
  * The waiting figure's door: the frontmost at or behind the front name board (`boardAt` ahead
- * of the platform's middle) and FIGURE_FROM_DRIVER behind the driver; else the rear door.
+ * of the platform's middle) and FIGURE_FROM_DRIVER behind the driver; else the rear door. Along
+ * the track, curving with radius r there (Infinity: straight).
  */
-export function figureDoor(boardAt: number): number {
-  const { doors, driver, rearDoor } = needs().stations;
+export function figureDoor(boardAt: number, r = Infinity): number {
+  const { doors, driver, rearDoor } = stopsAlong(r);
   const limit = Math.min(boardAt, driver - FIGURE_FROM_DRIVER);
   const behind = doors.filter((d) => d <= limit + 1e-6);
   return behind.length ? Math.max(...behind) : rearDoor;
@@ -297,7 +298,7 @@ const edgeMat = () => mat(0xf2c94c, { ...bias(4) });
 
 /** Curved platform on the inside of the ring, centred on ring angle a, one train long at the track. */
 export function addRingPlatform(parent: THREE.Object3D, R: number, a: number): void {
-  const half = needs().stations.length / 2 / R;
+  const half = trainLength() / 2 / R;
   // Front edge follows the track. The back edge follows it too, at R - PLATFORM_INNER,
   // except along the front of the station building, where it runs straight.
   const rOut = R - PLATFORM_OUTER;
@@ -355,7 +356,7 @@ function rampLine(R: number, start: number, dir: 1 | -1, rA: number, rB: number)
  */
 export function addOuterRingPlatform(parent: THREE.Object3D, R: number, rFront: number, a: number, angleR = R): void {
   // (a tram stop's: the same angle round as the inner platform, radius angleR)
-  const half = needs().stations.length / 2 / angleR;
+  const half = trainLength() / 2 / angleR;
   const rBack = rFront + PLATFORM_INNER - PLATFORM_OUTER;
   const shape = new THREE.Shape();
   // (wound the same way round as the inside platform's outline: the larger radius first)
@@ -394,7 +395,7 @@ export function buildingFront(r: number): { half: number; inset: number } {
  */
 export function addLoopPlatform(parent: THREE.Object3D, d: number, side: 1 | -1, front: (u: number) => number, back: number): void {
   const H = platformHeight();
-  const half = needs().stations.length / 2;
+  const half = trainLength() / 2;
   const end = half + RAMP_LEN;
   /** The top's height at u: the platform's, sloping to the bed's top down each ramp. */
   const foot = rampFoot(BED_TOP);
@@ -503,17 +504,17 @@ export function addStraightPlatform(parent: THREE.Object3D, R: number, x: number
   // (front edge `front` from the track, reaching away from it: side -1 towards -z, +1 towards +z)
   const platform = (front: number, side: 1 | -1) => {
     const z = -R + side * (front + depth / 2);
-    out.add(box(needs().stations.length, platformHeight(), depth, platformMat(), x, platformHeight() / 2, z));
-    out.add(box(needs().stations.length, 0.003, 0.246, edgeMat(), x, platformHeight() + 0.0015, -R + side * (front + 0.164))); // safety line, painted flush
-    out.add(platformRamp(x + needs().stations.length / 2, z, 0));
-    out.add(platformRamp(x - needs().stations.length / 2, z, Math.PI));
+    out.add(box(trainLength(), platformHeight(), depth, platformMat(), x, platformHeight() / 2, z));
+    out.add(box(trainLength(), 0.003, 0.246, edgeMat(), x, platformHeight() + 0.0015, -R + side * (front + 0.164))); // safety line, painted flush
+    out.add(platformRamp(x + trainLength() / 2, z, 0));
+    out.add(platformRamp(x - trainLength() / 2, z, Math.PI));
     // (a tram stop's safety line on down its ramps)
     if (tramStops())
       for (const e of [-1, 1]) {
         const lz = -R + side * (front + 0.164);
         const [h0, h1] = [platformHeight(), rampFoot(LEAD_BED_TOP)];
         const len = Math.hypot(RAMP_LEN, h0 - h1);
-        const line = box(len, 0.003, 0.246, edgeMat(), x + e * (needs().stations.length / 2 + RAMP_LEN / 2), (h0 + h1) / 2 + 0.0015, lz);
+        const line = box(len, 0.003, 0.246, edgeMat(), x + e * (trainLength() / 2 + RAMP_LEN / 2), (h0 + h1) / 2 + 0.0015, lz);
         line.rotation.z = -e * Math.atan2(h0 - h1, RAMP_LEN);
         line.castShadow = false;
         out.add(line);

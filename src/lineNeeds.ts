@@ -1,4 +1,7 @@
 import { RAIL_TOP } from './railway';
+import { alongLaid, type Footprint, laidExcess, tightestRing } from './bodies';
+
+export type { Footprint } from './bodies';
 
 /**
  * What the line has to give the train running on it: everything the map is laid out from that
@@ -25,7 +28,7 @@ export interface LineNeeds {
   /** Whether the train runs on the left of two tracks. */
   keepLeft: boolean;
   stations: {
-    /** The train's length, buffer to buffer: a platform's. */
+    /** The train's length, buffer to buffer, on the straight (see trainLength). */
     length: number;
     /** Clear track between neighbouring stations' footprints. */
     gapBetween: number;
@@ -37,35 +40,25 @@ export interface LineNeeds {
     stopBarrier: boolean;
     /** The platforms' height above the rails. */
     height: number;
-    /** Where it stops, measured along the track from the platform's middle (forward positive): every passenger door, */
-    doors: number[];
+    /** Its passenger doors, front to back, */
+    doors: DoorAt[];
     /** the rear door of its rearmost car with doors, */
-    rearDoor: number;
+    rearDoor: DoorAt;
     /** and where its driver leans out. */
-    driver: number;
+    driver: DoorAt;
   };
   clearance: {
-    /** The train's vehicles from above. */
+    /** The train's vehicles from above, front to back. */
     footprints: Footprint[];
-    /** The tightest ring the train can run round, neighbouring bodies clear of each other. */
-    minRadius: number;
     /** Free space between two of it passing on neighbouring tracks, if its own (else by gauge). */
     bodyGap?: number;
   };
 }
 
-/** A vehicle seen from above: body length, its pivots' distances ahead of and behind its centre, and body width. */
-export interface Footprint {
-  len: number;
-  front: number;
-  back: number;
-  width: number;
-  /**
-   * (a body narrowing towards its ends) How much narrower each side is s back from an end (front
-   * or back) than width/2; s may be negative beyond it, as far as `beyond` reaches (a bumper).
-   */
-  narrower?: (front: boolean, s: number) => number;
-  beyond?: [number, number];
+/** A place on the train: its car (as the footprints) and how far ahead of the car's centre. */
+export interface DoorAt {
+  car: number;
+  x: number;
 }
 
 /**
@@ -98,3 +91,37 @@ export function setLineNeeds(v: LineNeeds, train: TrainOnLine): void {
 }
 export const halfGauge = () => needs().track.gauge / 2;
 export const platformHeight = () => RAIL_TOP + needs().stations.height;
+
+/** Worked out once for each LineNeeds. */
+function once<T>(f: (n: LineNeeds) => T): () => T {
+  const memo = new WeakMap<LineNeeds, T>();
+  return () => {
+    const n = needs();
+    if (!memo.has(n)) memo.set(n, f(n));
+    return memo.get(n)!;
+  };
+}
+/** The tightest ring the train can run round, neighbouring bodies clear of each other (see tightestRing). */
+export const minRadius = once((n) => tightestRing(n.clearance.footprints));
+/**
+ * The train's length along the track wherever it stands: as on the straight, or on the tightest
+ * ring if it takes up more there (bodies between pivots do, joints less; see layChainOn).
+ */
+export const trainLength = once((n) => n.stations.length + Math.max(0, laidExcess(n.clearance.footprints, minRadius())));
+
+const stopsMemo = new WeakMap<LineNeeds, Map<number, { doors: number[]; rearDoor: number; driver: number }>>();
+/**
+ * Where the train's doors (and its driver, leaning out) are along a track curving with radius r
+ * (Infinity: straight), its middle at 0: each level with its place on the train laid there.
+ */
+export function stopsAlong(r: number): { doors: number[]; rearDoor: number; driver: number } {
+  const n = needs();
+  const byR = stopsMemo.get(n) ?? new Map();
+  stopsMemo.set(n, byR);
+  if (!byR.has(r)) {
+    const along = alongLaid(n.clearance.footprints, r);
+    const at = (d: DoorAt) => along(d.car, d.x);
+    byR.set(r, { doors: n.stations.doors.map(at), rearDoor: at(n.stations.rearDoor), driver: at(n.stations.driver) });
+  }
+  return byR.get(r)!;
+}

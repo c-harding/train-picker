@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { REVERSED } from './scene';
 import { bisect, mod, TAU } from './util';
-import { halfGauge, needs } from './lineNeeds';
+import { halfGauge, minRadius, needs, trainLength } from './lineNeeds';
+import { beyondEnd, type EndOutline, halfWidthAt } from './bodies';
 import { FLANGEWAY, RAIL_TOP, RAIL_W, STANDARD_GAUGE, TUNNEL_BEND, WALL_DEPTH } from './railway';
 import { state, type Station, type TrainPos } from './state';
 import { apothem, loopLength, loopParts, loopPoint, loopShape, setLoop, STRAIGHT_STATIONS } from './loop';
@@ -157,7 +158,7 @@ export function startMid(stationS: number[]): number {
   // further back; the junction's curve behind the points is the loop's corner)
   const r = loopShape().corner;
   const crossover = crossoverAt(r);
-  let rightFoot = crossover ? crossover.from - SLEEPER_PITCH - JUNCTION_MARGIN : Math.min(junctionZoneStart(r), slipAt(r)?.from ?? 0) - SLEEPER_PITCH - needs().stations.length;
+  let rightFoot = crossover ? crossover.from - SLEEPER_PITCH - JUNCTION_MARGIN : Math.min(junctionZoneStart(r), slipAt(r)?.from ?? 0) - SLEEPER_PITCH - trainLength();
   for (const sc of stationS) {
     if (Math.cos(loopPoint(sc).psi) < 0.7) continue; // only stations on the back of the loop
     const minX = Math.min(loopPoint(sc - STATION_HALF()).x, loopPoint(sc + STATION_HALF()).x);
@@ -220,7 +221,7 @@ export function setHomePlatformEdge(out: number): void {
  * so the junction gets a gap of its own, and the stations are spread evenly
  * round the rest of the ring.
  */
-export const STATION_HALF = () => needs().stations.length / 2 + RAMP_LEN;
+export const STATION_HALF = () => trainLength() / 2 + RAMP_LEN;
 /** Spare room between neighbouring stations' footprints, over the lead vehicle and carriage. */
 const STATION_SPARE = 0.615;
 const STATION_PITCH = () => 2 * STATION_HALF() + needs().stations.gapBetween + STATION_SPARE;
@@ -230,7 +231,7 @@ const JUNCTION_MARGIN = 1.64;
 /** Track length (ring distance from the toe at s = 0, backwards) taken up by the junction. */
 const junctionBack = (R: number) => R * Math.asin(-junctionZoneStart(R) / R) + SLEEPER_PITCH;
 
-const MIN_RING_RADIUS = () => needs().clearance.minRadius;
+const MIN_RING_RADIUS = minRadius;
 
 /** (two tracks) How many metres more ring radius are worth one metre less between the tracks. */
 const SPACING_WORTH = 5;
@@ -284,24 +285,27 @@ interface OutlinePiece {
   /** 0: the middle, between them; else an end, reaching this far past the pivot ahead. */
   end: number;
   width: number;
-  /** (an end narrowing) How much narrower each side is s back from the end's tip (see Footprint.narrower). */
-  narrower?: (s: number) => number;
+  /** (an end not square) Its outline (see EndOutline), and how far that reaches beyond the body's end. */
+  outline?: EndOutline;
+  over?: number;
 }
 export function outlinePieces(): OutlinePiece[] {
   const middles = new Map<string, OutlinePiece>();
   const ends: OutlinePiece[] = [];
-  for (const { len, front, back, width, narrower, beyond } of footprints()) {
+  for (const { len, front, back, width, ends: outlines } of footprints()) {
     const spacing = front + back;
     const key = spacing.toFixed(6);
     if ((middles.get(key)?.width ?? -1) < width) middles.set(key, { spacing, end: 0, width });
-    for (const [isFront, end] of [[true, len / 2 - front + (beyond?.[0] ?? 0)], [false, len / 2 - back + (beyond?.[1] ?? 0)]] as const) {
+    for (const [pivot, outline] of [[front, outlines?.front], [back, outlines?.back]] as const) {
+      const over = beyondEnd(outline);
+      const end = len / 2 - pivot + over;
       if (end <= 1e-6) continue;
-      const over = isFront ? (beyond?.[0] ?? 0) : (beyond?.[1] ?? 0);
-      ends.push({ spacing, end, width, ...(narrower ? { narrower: (s: number) => narrower(isFront, s - over) } : {}) });
+      ends.push({ spacing, end, width, ...(outline?.length ? { outline, over } : {}) });
     }
   }
-  // (a narrowing end covers nothing, nor is covered: their outlines differ)
-  const covers = (b: OutlinePiece, a: OutlinePiece) => !a.narrower && !b.narrower && Math.abs(a.spacing - b.spacing) < 1e-6 && b.end >= a.end && b.width >= a.width;
+  // (an end not square covers, and is covered by, only one with the same outline)
+  const same = (a: OutlinePiece, b: OutlinePiece) => JSON.stringify(a.outline ?? null) === JSON.stringify(b.outline ?? null);
+  const covers = (b: OutlinePiece, a: OutlinePiece) => same(a, b) && Math.abs(a.spacing - b.spacing) < 1e-6 && (a.outline ? Math.abs(b.end - a.end) < 1e-9 : b.end >= a.end) && b.width >= a.width;
   // (of ends covering each other both ways, identical, the first stays)
   return [...middles.values(), ...ends.filter((a, i) => !ends.some((b, j) => j !== i && covers(b, a) && (!covers(a, b) || j < i)))];
 }
@@ -317,7 +321,7 @@ export function pieceSide(piece: OutlinePiece, a: [number, number], b: [number, 
   const n = Math.max(1, Math.ceil((t1 - t0) / step));
   for (let i = 0; i <= n; i++) {
     const t = t0 + ((t1 - t0) * i) / n;
-    const w = side * (piece.width / 2 - (piece.end && piece.narrower ? piece.narrower(t1 - t) : 0));
+    const w = side * (piece.end && piece.outline ? halfWidthAt(piece.outline, t1 - t - (piece.over ?? 0), piece.width / 2) : piece.width / 2);
     visit(a[0] + ux * t - uz * w, a[1] + uz * t + ux * w);
   }
 }
@@ -332,20 +336,22 @@ function clearanceFor(R: number) {
   let inner = 0;
   let outer = 0;
   let straight = 0;
-  for (const { len, front, back, width, narrower, beyond } of footprints()) {
+  for (const { len, front, back, width, ends } of footprints()) {
     const end = len / 2;
     straight = Math.max(straight, width / 2);
     inner = Math.max(inner, width / 2 + ((front + back) / 2) ** 2 / (2 * R));
-    if (!narrower) {
-      outer = Math.max(outer, width / 2 + Math.max(0, (end - front) * (end + back), (end - back) * (end + front)) / (2 * R));
-      continue;
-    }
-    // (narrowing ends: each point beyond its pivot, as far out as it swings less as much narrower)
-    for (const [isFront, p, q, over] of [[true, front, back, beyond?.[0] ?? 0], [false, back, front, beyond?.[1] ?? 0]] as const) {
+    // (each end: square, its corners swinging out furthest; else each point beyond its pivot, as far
+    // out as it swings at its half-width there)
+    for (const [p, q, outline] of [[front, back, ends?.front], [back, front, ends?.back]] as const) {
+      if (!outline?.length) {
+        outer = Math.max(outer, width / 2 + Math.max(0, (end - p) * (end + q)) / (2 * R));
+        continue;
+      }
+      const over = beyondEnd(outline);
       const n = 60;
       for (let i = 0; i <= n; i++) {
         const x = p + ((end + over - p) * i) / n;
-        outer = Math.max(outer, width / 2 - narrower(isFront, end - x) + ((x - p) * (x + q)) / (2 * R));
+        outer = Math.max(outer, halfWidthAt(outline, end - x, width / 2) + ((x - p) * (x + q)) / (2 * R));
       }
     }
   }

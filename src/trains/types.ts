@@ -1,3 +1,4 @@
+import type { EndOutline } from '../bodies';
 import * as THREE from 'three';
 import type { BrakeKind } from './brakes';
 import type { SideBuffer } from './kit/buffers';
@@ -207,14 +208,13 @@ export interface UnitType extends TractionBase {
   pairedUnits?: boolean;
   /** Gap between coupled units, and before a hauled coach (default UNIT_GAP). */
   unitGap?: number;
-  /** As endPlan, for where units are coupled, if those ends differ (as cut-off noses do): points [how far back from the end, half-width there]. */
-  coupledPlan?: () => [number, number][];
+  /** As endPlan, for a cab's end where units are coupled, if those ends differ (as cut-off noses do). */
+  coupledPlan?: () => EndOutline;
   /**
-   * A car end's outline in plan, if not square (every end alike): points from its middle out to the
-   * full-width side, each [how far back from the end's middle, half-width there]. Set back at the
-   * corners, the cars' ends clear each other round tighter curves.
+   * A car end's outline in plan where it meets the next car, if not square (every such end alike;
+   * see EndOutline). Set back at the corners, the cars' ends clear each other round tighter curves.
    */
-  endPlan?: () => [number, number][];
+  endPlan?: () => EndOutline;
   build: (c: UnitCar, index: number) => Car;
   doors?: (c: DoorCar) => number[];
   /** A bogie's centre in from the car's end (default the type's endBogie). */
@@ -242,12 +242,8 @@ export interface UnitType extends TractionBase {
   stopBarrier?: boolean;
   /** How far in from the body's sides (halfWidth) the bellows' widest folds stand (default 0.1: their ends meeting the body inside its edge). */
   jointInset?: number;
-  /**
-   * (a body narrowing towards its ends) A car's plan: how much narrower each side is s back from its
-   * front or back end than its full width, s negative beyond it as far as `beyond` reaches; for the
-   * track's clearances (see layout's footprints).
-   */
-  plan?: (c: UnitCar) => { narrower: (front: boolean, s: number) => number; beyond: [number, number] };
+  /** (a body narrowing towards its ends) A car's ends' outlines in plan, for the track's clearances (see EndOutline). */
+  plan?: (c: UnitCar) => { front: EndOutline; back: EndOutline };
   /** The gap left between two of it passing on neighbouring tracks (default by gauge: see layout's bodyGap). */
   bodyGap?: number;
   /** Single-ended: a cab at its front only, so it can't be driven back the other way. */

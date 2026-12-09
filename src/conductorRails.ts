@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { tunnelFog } from './terrain';
 import { arcSlabGeometry, box, mat, mesh, mod } from './util';
 import { CENTRE_RAIL, POSITIVE_RAIL, FLANGEWAY, RAIL_TOP, RAIL_W, THIRD_RAIL } from './railway';
-import { halfGauge, needs } from './lineNeeds';
+import { halfGauge, trainLength } from './lineNeeds';
 import { state } from './state';
 import { RAMP_LEN, SLEEPER, SLEEPER_PITCH, tangentYaw, TUNNEL_BEND } from './layout';
 import { stations } from './stations';
@@ -97,7 +97,7 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
   const MIN_RUN = 5;
   // Each side's rail where it's clear; where the usual side's isn't, the other side's, if that is
   // and no platform is beside the track there (stations keep theirs on the usual side)
-  const station = needs().stations.length / 2 + RAMP_LEN + 1;
+  const station = trainLength() / 2 + RAMP_LEN + 1;
   // Round the loop (this track o out from the train's), and along the lead-in from the tunnel's
   // curve to the junction (straight)
   const o = R - state.radius;

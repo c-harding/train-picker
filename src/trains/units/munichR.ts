@@ -730,6 +730,18 @@ function rPlanHalfWidth(nose: boolean, s: number): number {
   return Math.max(0, (bz / 2) * solve(front, out + s));
 }
 
+/** A section's end in plan (see EndOutline): a nose from its bumper's front, else a gangway end, sampled every 5 cm until full width. */
+function rOutline(nose: boolean, len: number): [number, number][] {
+  const full = consist.dim.width / 2;
+  const pts: [number, number][] = [];
+  for (let s = nose ? -R22.bumper.out : 0; s <= len / 2; s += 0.05) {
+    const h = Math.min(full, rPlanHalfWidth(nose, s));
+    pts.push([s, h]);
+    if (h >= full - 1e-9) break;
+  }
+  return pts;
+}
+
 export const MUNICH_R: UnitType = {
   powerSupply: 'overhead',
   nose: R_NOSE,
@@ -744,10 +756,7 @@ export const MUNICH_R: UnitType = {
   singleEnded: true,
   singleSided: true,
   // (for the track's clearances: its noses, bumpers and gangway ends narrower than its full width)
-  plan: (c) => ({
-    narrower: (front, s) => consist.dim.width / 2 - rPlanHalfWidth(front ? c.cabFront : c.cabRear, s),
-    beyond: [c.cabFront ? R22.bumper.out : 0, c.cabRear ? R22.bumper.out : 0],
-  }),
+  plan: (c) => ({ front: rOutline(c.cabFront, c.len), back: rOutline(c.cabRear, c.len) }),
   // (Munich's existing network: track centres at least 2.75 m for its 2.30 m trams)
   bodyGap: 2.75 - 2.3,
   driverEye: R22.floor + 1.5,
