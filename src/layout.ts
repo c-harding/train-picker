@@ -5,7 +5,7 @@ import { halfGauge, minRadius, needs, trainLength } from './lineNeeds';
 import { beyondEnd, type EndOutline, halfWidthAt } from './bodies';
 import { FLANGEWAY, RAIL_TOP, RAIL_W, STANDARD_GAUGE, TUNNEL_BEND, WALL_DEPTH } from './railway';
 import { state, type Station, type TrainPos } from './state';
-import { apothem, loopLength, loopParts, loopPoint, loopShape, setLoop, STRAIGHT_STATIONS } from './loop';
+import { apothem, loopLength, loopParts, loopPoint, loopRadius, loopShape, setLoop, STRAIGHT_STATIONS } from './loop';
 
 /**
  * How far the gravel bed reaches from the track's centre line (the platform edges stand at
@@ -161,7 +161,8 @@ export function startMid(stationS: number[]): number {
   let rightFoot = crossover ? crossover.from - SLEEPER_PITCH - JUNCTION_MARGIN : Math.min(junctionZoneStart(r), slipAt(r)?.from ?? 0) - SLEEPER_PITCH - trainLength();
   for (const sc of stationS) {
     if (Math.cos(loopPoint(sc).psi) < 0.7) continue; // only stations on the back of the loop
-    const minX = Math.min(loopPoint(sc - STATION_HALF()).x, loopPoint(sc + STATION_HALF()).x);
+    const half = STATION_HALF(loopRadius(sc));
+    const minX = Math.min(loopPoint(sc - half).x, loopPoint(sc + half).x);
     rightFoot = Math.min(rightFoot, minX - 3.075);
   }
   return rightFoot - STATION_HALF();
@@ -221,10 +222,16 @@ export function setHomePlatformEdge(out: number): void {
  * so the junction gets a gap of its own, and the stations are spread evenly
  * round the rest of the ring.
  */
-export const STATION_HALF = () => trainLength() / 2 + RAMP_LEN;
+/**
+ * A station's platforms' length, at a train's track curving with radius r there (0: straight): the
+ * train's laid along each track beside them, the longest.
+ */
+export const stationLength = (r = 0): number => (r ? Math.max(...(TRACKS === 2 ? [r, r + TRACK_SPACING] : [r]).map((q) => trainLength(q))) : trainLength());
+/** Half a station's length, ramps and all (see stationLength). */
+export const STATION_HALF = (r = 0) => stationLength(r) / 2 + RAMP_LEN;
 /** Spare room between neighbouring stations' footprints, over the lead vehicle and carriage. */
 const STATION_SPARE = 0.615;
-const STATION_PITCH = () => 2 * STATION_HALF() + needs().stations.gapBetween + STATION_SPARE;
+const STATION_PITCH = (r = 0) => 2 * STATION_HALF(r) + needs().stations.gapBetween + STATION_SPARE;
 /** Clear ground between a ramp foot and the first/last sleeper of the junction. */
 const JUNCTION_MARGIN = 1.64;
 
@@ -482,9 +489,9 @@ function circleLayout(n: number): RingLayout {
       MIN_RING_RADIUS(),
       scissorsRing(),
       scissorsLink ? ahead / SCISSORS_MAX_TURN : 0, // the double crossover, no further round than that
-      STATION_PITCH() / slot, // station to station
-      (ahead + STATION_HALF() + JUNCTION_MARGIN) / slot, // first station, after the points
-      (junctionBack(R) + STATION_HALF() + JUNCTION_MARGIN) / slot, // last station, before the junction
+      STATION_PITCH(R) / slot, // station to station
+      (ahead + STATION_HALF(R) + JUNCTION_MARGIN) / slot, // first station, after the points
+      (junctionBack(R) + STATION_HALF(R) + JUNCTION_MARGIN) / slot, // last station, before the junction
     );
   };
   let R = Math.max(MIN_RING_RADIUS(), scissorsRing());

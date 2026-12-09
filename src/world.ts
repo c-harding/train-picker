@@ -5,7 +5,7 @@ import { box, disposeTree, indexedGeo, mat } from './util';
 import { homeName } from './names';
 import { halfGauge, type LineNeeds, needs, platformHeight, setLineNeeds, trainLength, type TrainOnLine } from './lineNeeds';
 import { state, type Station } from './state';
-import { scissorsBladeLength, trackReach, BED_TOP, GROUND_Y, grassTrack, LEAD_BED_TOP, platformEdge, ROAD_Y, setTrack, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, scissorsOffset, setPlatformEdges, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToMid, RAMP_LEN, ringLayout, runTrack, setBranchMarks, setHomePlatformEdge, setHomeMid, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startMid, STATION_HALF, TUNNEL_BEND } from './layout';
+import { scissorsBladeLength, trackReach, BED_TOP, GROUND_Y, grassTrack, LEAD_BED_TOP, platformEdge, ROAD_Y, setTrack, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, scissorsOffset, setPlatformEdges, stationLength, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToMid, RAMP_LEN, ringLayout, runTrack, setBranchMarks, setHomePlatformEdge, setHomeMid, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startMid, STATION_HALF, TUNNEL_BEND } from './layout';
 import { camera, groundMat, scene, sun } from './scene';
 import { resetCamera, updateFog } from './camera';
 import { scenery } from './cameraState';
@@ -235,10 +235,12 @@ function placeLoopStation(g: THREE.Group, name: string, i: number, d: number, R:
   st.group.position.set(q.x, 0, q.z);
   st.group.rotation.y = loopYaw(st.d) + Math.PI;
   g.add(st.group);
-  if (r) addRingPlatform(g, R, JOIN_ANGLE + st.d / R);
+  // (one length for the station's platforms, as long as the train laid along either track)
+  const len = stationLength(r);
+  if (r) addRingPlatform(g, R, JOIN_ANGLE + st.d / R, len);
   else addLoopPlatform(g, st.d, -1, (u) => platformEdge(loopReach(st.d + u).inner), PLATFORM_INNER);
   if (TRACKS === 2) {
-    if (r) addOuterRingPlatform(g, R2, R2 + OUTER_PLATFORM_EDGE, JOIN_ANGLE + st.d / R, tramStops() ? R : R2);
+    if (r) addOuterRingPlatform(g, R2, R2 + OUTER_PLATFORM_EDGE, JOIN_ANGLE + st.d / R, len, tramStops() ? R : R2);
     else addLoopPlatform(g, st.d, 1, (u) => TRACK_SPACING + platformEdge(loopReach(st.d + u).outer), TRACK_SPACING + OUTER_PLATFORM_EDGE + PLATFORM_INNER - PLATFORM_OUTER);
   }
   // (a tram stop: the road surface between the platforms, guard rails and crossings)
@@ -251,12 +253,12 @@ function placeLoopStation(g: THREE.Group, name: string, i: number, d: number, R:
           { front: (u: number) => TRACK_SPACING + loopReach(st.d + u).outer, back: TRACK_SPACING + loopReach(st.d).outer };
     // (the middle of the space between the trams: the train's track's reach outwards, the outer one's inwards)
     const between = (u: number) => (trackReach(st.d + u, 0).outer + TRACK_SPACING - trackReach(st.d + u, TRACK_SPACING).inner) / 2;
-    addTramStop(g, { at: (u, o) => { const q = loopPoint(st.d + u, o); return new THREE.Vector3(q.x, 0, q.z); }, tracks: TRACKS === 2 ? [0, TRACK_SPACING] : [0], low, high, half: trainLength() / 2, building: 'low', between });
+    addTramStop(g, { at: (u, o) => { const q = loopPoint(st.d + u, o); return new THREE.Vector3(q.x, 0, q.z); }, tracks: TRACKS === 2 ? [0, TRACK_SPACING] : [0], low, high, half: len / 2, building: 'low', between });
   }
   // Name boards: just behind the platform's back edge, facing the track, halfway (along it)
   // between the building's ends and the platform's ends
   const boardO = -(PLATFORM_INNER + BOARD.behind);
-  const boardU = (front.half + trainLength() / 2) / 2;
+  const boardU = (front.half + len / 2) / 2;
   st.group.updateMatrixWorld();
   st.boards.forEach((b, i) => {
     // (local −x is ahead: the group faces back along the loop)
@@ -270,7 +272,7 @@ function placeLoopStation(g: THREE.Group, name: string, i: number, d: number, R:
     const o = TRACK_SPACING + OUTER_PLATFORM_EDGE + (PLATFORM_INNER - PLATFORM_OUTER) + BOARD.behind;
     st.oppositeBoards.forEach((b, i) => {
       // (a third of a platform along the outer track: less along the train's)
-      const u = -((i - 1) * trainLength()) / 3 / (1 + TRACK_SPACING * k);
+      const u = -((i - 1) * len) / 3 / (1 + TRACK_SPACING * k);
       b.position.copy(at(u, o));
       b.rotation.y = -u * k + Math.PI;
       b.visible = true;
@@ -282,7 +284,7 @@ function placeLoopStation(g: THREE.Group, name: string, i: number, d: number, R:
   // platform along it, and in d by the ratio of the radii.)
   if (runTrack() === 2) {
     const back = TRACK_SPACING + OUTER_PLATFORM_EDGE + (PLATFORM_INNER - PLATFORM_OUTER);
-    st.figure.position.copy(at(figureDoor(trainLength() / 3, r ? r + TRACK_SPACING : Infinity) / (1 + TRACK_SPACING * k), back - FIGURE_FROM_BACK));
+    st.figure.position.copy(at(figureDoor(len / 3, r ? r + TRACK_SPACING : Infinity) / (1 + TRACK_SPACING * k), back - FIGURE_FROM_BACK));
   } else st.figure.position.copy(at(figureDoor(boardU, r || Infinity), -(PLATFORM_INNER - FIGURE_FROM_BACK)));
   st.figure.position.y = platformHeight();
   return st;

@@ -296,9 +296,9 @@ const platformMat = () => mat(0xd8d2c4);
 // Biased towards the camera: 3 mm proud of the platform is too little depth to resolve from far off
 const edgeMat = () => mat(0xf2c94c, { ...bias(4) });
 
-/** Curved platform on the inside of the ring, centred on ring angle a, one train long at the track. */
-export function addRingPlatform(parent: THREE.Object3D, R: number, a: number): void {
-  const half = trainLength() / 2 / R;
+/** Curved platform on the inside of the ring, centred on ring angle a, len long at the track. */
+export function addRingPlatform(parent: THREE.Object3D, R: number, a: number, len: number): void {
+  const half = len / 2 / R;
   // Front edge follows the track. The back edge follows it too, at R - PLATFORM_INNER,
   // except along the front of the station building, where it runs straight.
   const rOut = R - PLATFORM_OUTER;
@@ -352,11 +352,11 @@ function rampLine(R: number, start: number, dir: 1 | -1, rA: number, rB: number)
 
 /**
  * Curved platform outside a second track of radius R (two tracks), its front edge at radius
- * rFront, centred on ring angle a: one train long on that track.
+ * rFront, centred on ring angle a: len long on that track.
  */
-export function addOuterRingPlatform(parent: THREE.Object3D, R: number, rFront: number, a: number, angleR = R): void {
+export function addOuterRingPlatform(parent: THREE.Object3D, R: number, rFront: number, a: number, len: number, angleR = R): void {
   // (a tram stop's: the same angle round as the inner platform, radius angleR)
-  const half = trainLength() / 2 / angleR;
+  const half = len / 2 / angleR;
   const rBack = rFront + PLATFORM_INNER - PLATFORM_OUTER;
   const shape = new THREE.Shape();
   // (wound the same way round as the inside platform's outline: the larger radius first)

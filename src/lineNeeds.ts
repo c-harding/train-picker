@@ -1,5 +1,5 @@
 import { RAIL_TOP } from './railway';
-import { alongLaid, type Footprint, laidExcess, tightestRing } from './bodies';
+import { alongLaid, type Footprint, laidLength, tightestRing } from './bodies';
 
 export type { Footprint } from './bodies';
 
@@ -103,11 +103,23 @@ function once<T>(f: (n: LineNeeds) => T): () => T {
 }
 /** The tightest ring the train can run round, neighbouring bodies clear of each other (see tightestRing). */
 export const minRadius = once((n) => tightestRing(n.clearance.footprints));
+const lengthMemo = new WeakMap<LineNeeds, Map<number, number>>();
 /**
- * The train's length along the track wherever it stands: as on the straight, or on the tightest
- * ring if it takes up more there (bodies between pivots do, joints less; see layChainOn).
+ * The train's length along a track curving with radius r (0 or Infinity: straight), laid there:
+ * longer or shorter than on the straight, as its bodies between pivots take up more and its
+ * joints less (see layChainOn).
  */
-export const trainLength = once((n) => n.stations.length + Math.max(0, laidExcess(n.clearance.footprints, minRadius())));
+export function trainLength(r = Infinity): number {
+  const n = needs();
+  const byR = lengthMemo.get(n) ?? new Map<number, number>();
+  lengthMemo.set(n, byR);
+  const R = r || Infinity;
+  if (!byR.has(R)) {
+    const fs = n.clearance.footprints;
+    byR.set(R, R === Infinity ? n.stations.length : n.stations.length + laidLength(fs, R) - laidLength(fs, Infinity));
+  }
+  return byR.get(R)!;
+}
 
 const stopsMemo = new WeakMap<LineNeeds, Map<number, { doors: number[]; rearDoor: number; driver: number }>>();
 /**

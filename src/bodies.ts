@@ -178,13 +178,6 @@ export function layFootprints(track: Track, fs: Footprint[], u: number): Laid[] 
   return layChainOn(track, fs.map(chainBody), footprintJoints(fs), { k, x: -fs[k].offset, u });
 }
 
-/** How much longer (negative: shorter) the train's pivots reach along a circle of radius r than as built. */
-export function laidExcess(fs: Footprint[], r: number): number {
-  const laid = layFootprints(circle(r), fs, 0);
-  const [first, last] = [fs[0], fs[fs.length - 1]];
-  return laid[0].uf - laid[fs.length - 1].ub - (first.offset + first.front - (last.offset - last.back));
-}
-
 /** The train laid along a circle of radius r, its middle at 0: where along it each place on it (x ahead of footprint k's centre) is level with. */
 export function alongLaid(fs: Footprint[], r: number): (k: number, x: number) => number {
   const track = circle(r);
@@ -194,6 +187,17 @@ export function alongLaid(fs: Footprint[], r: number): (k: number, x: number) =>
     const e = ends[k];
     return alongCircle(r, { x: e.centre.x + e.dx * x, z: e.centre.z + e.dz * x });
   };
+}
+
+/**
+ * The train's length along a circle of radius r (Infinity: straight), from its front end's middle
+ * to its rear's. (Not their corners: the train's own ends are square here, for clearance, where a
+ * cab's nose narrows.)
+ */
+export function laidLength(fs: Footprint[], r: number): number {
+  const along = alongLaid(fs, r);
+  const last = fs.length - 1;
+  return along(0, fs[0].len / 2) - along(last, -fs[last].len / 2);
 }
 
 // ---------------------------------------------------------------------------

@@ -3,9 +3,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { tunnelFog } from './terrain';
 import { arcSlabGeometry, box, mat, mesh, mod } from './util';
 import { CENTRE_RAIL, POSITIVE_RAIL, FLANGEWAY, RAIL_TOP, RAIL_W, THIRD_RAIL } from './railway';
-import { halfGauge, trainLength } from './lineNeeds';
+import { halfGauge } from './lineNeeds';
 import { state } from './state';
-import { RAMP_LEN, SLEEPER, SLEEPER_PITCH, tangentYaw, TUNNEL_BEND } from './layout';
+import { RAMP_LEN, SLEEPER, SLEEPER_PITCH, stationLength, tangentYaw, TUNNEL_BEND } from './layout';
 import { stations } from './stations';
 import { loopLength, loopOut, loopPoint, loopRadius, loopShape, loopSlabGeometry, loopTrackLength } from './loop';
 import { type CentreLine, distanceTo } from './trackLines';
@@ -97,7 +97,8 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
   const MIN_RUN = 5;
   // Each side's rail where it's clear; where the usual side's isn't, the other side's, if that is
   // and no platform is beside the track there (stations keep theirs on the usual side)
-  const station = trainLength() / 2 + RAMP_LEN + 1;
+  /** How far either side of a station's middle its platforms (and ramps) reach, the track curving with radius r there (0: straight). */
+  const station = (r = 0) => stationLength(r) / 2 + RAMP_LEN + 1;
   // Round the loop (this track o out from the train's), and along the lead-in from the tunnel's
   // curve to the junction (straight)
   const o = R - state.radius;
@@ -112,7 +113,7 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
     stations.some((st) => {
       // (a station's length along this track: less along the train's, round a curve further out)
       const r = loopRadius(st.d);
-      return Math.abs(mod(d - st.d + loopLength() / 2, loopLength()) - loopLength() / 2) < station / (1 + (r ? o / r : 0));
+      return Math.abs(mod(d - st.d + loopLength() / 2, loopLength()) - loopLength() / 2) < station(r) / (1 + (r ? o / r : 0));
     });
   // Each side's rail where it's clear; where the usual side's isn't, the other side's, if that is and
   // no platform is beside the track there. (Bare, London's: the other side's starts and ends far
@@ -121,7 +122,7 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
   const swap = covered ? 0 : (2 * (POSITIVE_RAIL.top - RAIL_TOP + 0.03)) / RAMP_SLOPE + 0.5;
   const blockedNear = (clearAt: (t: number) => boolean) => (t: number) => !clearAt(t) || [-1, -0.5, 0.5, 1].some((k) => swap > 0 && !clearAt(t + k * swap));
   const ringOk = (s: number) => (s === ringSide ? ringClear(s) : (d: number) => blockedNear(ringClear(ringSide))(d) && ringClear(s)(d) && !atStation(d));
-  const leadOk = (s: number) => (s === leadSide ? leadClear(s) : (x: number) => blockedNear(leadClear(leadSide))(x) && leadClear(s)(x) && Math.abs(x - homeX) > station);
+  const leadOk = (s: number) => (s === leadSide ? leadClear(s) : (x: number) => blockedNear(leadClear(leadSide))(x) && leadClear(s)(x) && Math.abs(x - homeX) > station());
   /**
    * (bare, London's) Each side's lengths along a track from t0 to t1 (sampled every step): the usual
    * side's where it's clear; but near anywhere it isn't (within BRANCH: a junction), the other
@@ -158,7 +159,7 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
     };
   };
   const ringBare = covered ? null : bareRuns(0, loopLength(), 0.25, ringClear(ringSide), (d) => ringClear(-ringSide)(d) && !atStation(d));
-  const leadBare = covered ? null : bareRuns(x0, 0, 0.25, leadClear(leadSide), (x) => leadClear(-leadSide)(x) && Math.abs(x - homeX) > station);
+  const leadBare = covered ? null : bareRuns(x0, 0, 0.25, leadClear(leadSide), (x) => leadClear(-leadSide)(x) && Math.abs(x - homeX) > station());
   /** (bare) A side's lengths: the usual or the other. */
   const bareOf = (b: NonNullable<typeof ringBare>, s: number, usual: number) => (s === usual ? b.usual : b.other);
   // (at the toe the lead-in runs straight on into the loop: its −z side is the loop's outside, so a
