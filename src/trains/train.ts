@@ -15,6 +15,7 @@ import { state } from '../state';
 import { trackPose } from '../layout';
 import { redraw, REVERSED, scene, STILL } from '../scene';
 import { rebrand } from './kit/lettering';
+import { type Chain, layChain } from './chain';
 
 /** A built train: its cars and what joins them, placed on the track every frame by placeTrain. */
 export interface TrainParts {
@@ -120,9 +121,9 @@ function makeTalgoSet(at: number, color: number): TalgoSet {
   g.add(box(0.3, 0.1, 2 * frameZ + 0.14, dark, 0, top - 0.05, 0));
   return { obj: g, wheels, at };
 }
-function placeTalgoSets(p: TrainParts): void {
+function placeTalgoSets(p: TrainParts, chain: Chain): void {
   for (const t of p.talgoSets) {
-    const q = trackPose(state.s + consist.leadAhead + t.at);
+    const q = trackPose(chain.at(t.at));
     t.obj.position.set(q.x, 0, q.z);
     t.obj.rotation.y = q.yaw;
     for (const w of t.wheels) w.rotation.z = -(state.s + consist.leadAhead) / UNIT_WHEEL_R;
@@ -390,16 +391,18 @@ const bufferPoint = new THREE.Vector3();
 const [hungA, hungB] = [new THREE.Vector3(), new THREE.Vector3()];
 
 export function placeTrain(p: TrainParts): void {
-  // (the cars' offsets are from the front vehicle's centre, leadAhead ahead of the middle)
+  // (the wheels turn with the distance run: from the front vehicle's centre, leadAhead ahead of the middle)
   const s = state.s + consist.leadAhead;
+  const chain = layChain(p.cars, state.s);
   for (const [ci, c] of p.cars.entries()) {
-    if (!isCoach(ci) && consist.unitCars[ci]?.hung) continue; // (carried by its neighbours: below)
-    // The body rests on its two pivots, each on the track: it sits at their midpoint,
-    // pointing from one to the other (on a curve that's slightly inside the track)
+    const at = chain.cars[ci];
+    if (!at) continue; // (carried by its neighbours: below)
+    // The body rests on its two pivots, each on the track (see layChain): it lies along the
+    // straight line between them (on a curve slightly inside the track)
     const pf = c.pivotFront ?? c.pivot;
     const pb = c.pivotBack ?? c.pivot;
-    const fwd = trackPose(s + c.offset + pf);
-    const back = trackPose(s + c.offset - pb);
+    const fwd = trackPose(at.uf);
+    const back = trackPose(at.ub);
     const p = { yaw: Math.atan2(-(fwd.z - back.z), fwd.x - back.x) };
     // The centre lies on the chord between the pivots, pb from the back one
     const k = pb / (pf + pb);
@@ -412,7 +415,8 @@ export function placeTrain(p: TrainParts): void {
       // locomotive's short wheelbase stays fixed, which keeps its coupling rods lined up
       if (!w.userData.follow) continue;
       const { axleX, side, offZ } = w.userData as { axleX: number; side: number; offZ?: number };
-      const q = trackPose(s + c.offset + axleX);
+      // (off the pivot it's nearest, as far along the track as along the body: a bogie's short)
+      const q = trackPose(Math.abs(axleX - pf) <= Math.abs(axleX + pb) ? at.uf + axleX - pf : at.ub + axleX + pb);
       const z = offZ ?? side * consist.wheelZ; // offZ: bogie frames and the like sit further out, or on the centre line
       // Local +Z of a heading q.yaw points along (sin yaw, 0, cos yaw)
       wheelWorld.set(q.x + z * Math.sin(q.yaw), w.position.y, q.z + z * Math.cos(q.yaw));
@@ -456,7 +460,7 @@ export function placeTrain(p: TrainParts): void {
   placeGangways(p);
   placeJoints(p);
   placeDrawbars(p);
-  placeTalgoSets(p);
+  placeTalgoSets(p, chain);
   // Sprung buffers: each car's front buffers pushed in as far as the rear buffers of the
   // vehicle ahead reach into them, tried at points across its heads, each face's dome allowed
   // for; never out past full reach, so on curves the inside pair compresses
