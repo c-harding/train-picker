@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import { REVERSED } from './scene';
 import { bisect, mod, TAU } from './util';
-import { consist } from './trains/consist';
-import { CARRIAGE_GAP, TRAIN_WIDTH } from './trains/kit/parts';
-import { carriageAxles } from './trains/kit/carriage';
-import { bogieInset, UNIT_GAP } from './trains/kit/units';
+import { halfGauge, needs } from './lineNeeds';
 import { FLANGEWAY, RAIL_TOP, RAIL_W, STANDARD_GAUGE, TUNNEL_BEND, WALL_DEPTH } from './railway';
 import { state, type Station, type TrainPos } from './state';
 import { apothem, loopLength, loopParts, loopPoint, loopShape, setLoop, STRAIGHT_STATIONS } from './loop';
@@ -24,7 +21,7 @@ export const TRACKS = new URLSearchParams(location.search).get('tracks') === '2'
  * wide trains); on narrower gauges as Swiss metre gauge has it (3.20 m, for stock 2.65 m wide); or
  * the train type's own (see UnitType.bodyGap).
  */
-const bodyGap = () => consist.unit?.bodyGap ?? (consist.gauge < STANDARD_GAUGE ? 3.2 - 2.65 : 4.0 - 3.0);
+const bodyGap = () => needs().clearance.bodyGap ?? (needs().track.gauge < STANDARD_GAUGE ? 3.2 - 2.65 : 4.0 - 3.0);
 /**
  * Distance between the two tracks' centre lines (0 with one track): room for a train on the
  * inner track swinging out and one on the outer track sagging in, with bodyGap between them.
@@ -32,10 +29,10 @@ const bodyGap = () => consist.unit?.bodyGap ?? (consist.gauge < STANDARD_GAUGE ?
  */
 export let TRACK_SPACING = 0;
 
-/** Set by buildWorld: the train's resting spot at the home station, and the tunnel mouth. */
-export let homeStartS = 0;
-export function setHomeStartS(v: typeof homeStartS): void {
-  homeStartS = v;
+/** Set by buildWorld: where the train's middle rests at the home station, and the tunnel mouth. */
+export let homeMid = 0;
+export function setHomeMid(v: typeof homeMid): void {
+  homeMid = v;
 }
 /** The hill, portal and bore (set by buildWorld): what hides a train inside the tunnel. */
 export let tunnelOccluder: THREE.Object3D | null = null;
@@ -75,7 +72,7 @@ export function setTunnelCurveX(v: typeof tunnelCurveX): void {
  * it goes round the other way, so the other way round: the outer for stock that keeps right. The
  * usual path is on it.
  */
-export const runTrack = (): 1 | 2 => (TRACKS === 2 && !!consist.type.keepLeft !== REVERSED ? 2 : 1);
+export const runTrack = (): 1 | 2 => (TRACKS === 2 && needs().keepLeft !== REVERSED ? 2 : 1);
 /** The run track's radius round a circle (and round its tunnel's bend). */
 const runRadius = () => state.radius + (runTrack() === 2 ? TRACK_SPACING : 0);
 /** How much longer than the train's own track the run track is along a stretch of the loop: by the ratio of the radii round corners. */
@@ -142,33 +139,31 @@ export function ringDist(at: number, n: number): number {
 /** A station's ring position: k, the k-th. */
 export const stationAt = (st: Station) => Math.round(ringAt(st.d));
 
-/** On the usual path (the run track's lead-in, then round the loop): the track distance of the lead vehicle's centre for a position there. */
-export function posToS(p: TrainPos): number {
-  const mid = p.on === 'ring' ? alongRun(ringDist(p.at, p.n)) : p.on === 'lead' ? leadDist(p.b, leadMarks(runRadius())) : 0;
-  return mid + consist.leadAhead;
+/** On the usual path (the run track's lead-in, then round the loop): the track distance of the train's middle for a position there. */
+export function posToMid(p: TrainPos): number {
+  return p.on === 'ring' ? alongRun(ringDist(p.at, p.n)) : p.on === 'lead' ? leadDist(p.b, leadMarks(runRadius())) : 0;
 }
-/** On the usual path: the position for a track distance of the lead vehicle's centre. */
-export function sToPos(s: number): TrainPos {
-  const mid = s - consist.leadAhead;
+/** On the usual path: the position for a track distance of the train's middle. */
+export function midToPos(mid: number): TrainPos {
   if (mid >= 0) return { on: 'ring', track: runTrack(), at: ringAt(levelWithRun(mid)), n: state.names.length, rev: false };
   return { on: 'lead', track: runTrack(), b: leadAt(mid, leadMarks(runRadius())), rev: false };
 }
 /**
- * Where the train waits before its first run: alongside the home station, which sits a
+ * Where the train's middle waits before its first run: alongside the home station, which sits a
  * train length back from the junction and clear, from the camera, of the ring stations behind.
  */
-export function startS(stationS: number[]): number {
+export function startMid(stationS: number[]): number {
   // (two tracks: clear of the crossover, which is longer than that gap, or of the slip, which starts
   // further back; the junction's curve behind the points is the loop's corner)
   const r = loopShape().corner;
   const crossover = crossoverAt(r);
-  let rightFoot = crossover ? crossover.from - SLEEPER_PITCH - JUNCTION_MARGIN : Math.min(junctionZoneStart(r), slipAt(r)?.from ?? 0) - SLEEPER_PITCH - consist.length;
+  let rightFoot = crossover ? crossover.from - SLEEPER_PITCH - JUNCTION_MARGIN : Math.min(junctionZoneStart(r), slipAt(r)?.from ?? 0) - SLEEPER_PITCH - needs().stations.length;
   for (const sc of stationS) {
     if (Math.cos(loopPoint(sc).psi) < 0.7) continue; // only stations on the back of the loop
     const minX = Math.min(loopPoint(sc - STATION_HALF()).x, loopPoint(sc + STATION_HALF()).x);
     rightFoot = Math.min(rightFoot, minX - 3.075);
   }
-  return rightFoot - STATION_HALF() + consist.leadAhead;
+  return rightFoot - STATION_HALF();
 }
 /** Ring angle of the junction with the lead-in (the point furthest from the camera). */
 export const JOIN_ANGLE = -Math.PI / 2;
@@ -225,36 +220,17 @@ export function setHomePlatformEdge(out: number): void {
  * so the junction gets a gap of its own, and the stations are spread evenly
  * round the rest of the ring.
  */
-export const STATION_HALF = () => consist.length / 2 + RAMP_LEN;
+export const STATION_HALF = () => needs().stations.length / 2 + RAMP_LEN;
 /** Spare room between neighbouring stations' footprints, over the lead vehicle and carriage. */
 const STATION_SPARE = 0.615;
-const STATION_PITCH = () => 2 * STATION_HALF() + consist.leadAndCarriage + STATION_SPARE;
+const STATION_PITCH = () => 2 * STATION_HALF() + needs().stations.gapBetween + STATION_SPARE;
 /** Clear ground between a ramp foot and the first/last sleeper of the junction. */
 const JUNCTION_MARGIN = 1.64;
 
 /** Track length (ring distance from the toe at s = 0, backwards) taken up by the junction. */
 const junctionBack = (R: number) => R * Math.asin(-junctionZoneStart(R) / R) + SLEEPER_PITCH;
 
-/**
- * Smallest ring the train can run round without neighbouring vehicles' inside
- * corners meeting: their swing (half-width × centre distance / radius) must stay
- * 0.1 m short of the gap between them. Ends set back towards their corners (a unit's
- * endPlan) have that much more room there, both ends facing each other alike.
- */
-const MIN_RING_RADIUS = () => {
-  const swingRadius = (halfW: number, centreDist: number, gap: number) => (halfW * centreDist) / (gap - 0.1);
-  // (a unit's bodies as far apart at the joints as its type has them: within a unit, and between units)
-  if (consist.unit) {
-    const len = Math.max(...[...consist.unitCars, ...consist.coaches].map((c) => c.len));
-    const ends = consist.unit.endPlan?.() ?? [[0, consist.leadWidth / 2]];
-    const coupled = consist.unit.coupledPlan?.() ?? ends;
-    const unitGap = consist.unit.unitGap ?? UNIT_GAP;
-    return Math.max(18.45, ...ends.map(([back, halfW]) => swingRadius(halfW, len, consist.dim.jointGap + 2 * back)), ...coupled.map(([back, halfW]) => swingRadius(halfW, len, unitGap + 2 * back)));
-  }
-  let r = Math.max(18.45, swingRadius(Math.max(consist.leadWidth, TRAIN_WIDTH) / 2, consist.leadLength / 2 + consist.leadGap + consist.carriageLen / 2, consist.leadGap));
-  if (consist.carriageCount > 1) r = Math.max(r, swingRadius(TRAIN_WIDTH / 2, consist.carriageLen + CARRIAGE_GAP, CARRIAGE_GAP));
-  return r;
-};
+const MIN_RING_RADIUS = () => needs().clearance.minRadius;
 
 /** (two tracks) How many metres more ring radius are worth one metre less between the tracks. */
 const SPACING_WORTH = 5;
@@ -287,46 +263,10 @@ export const CLEARANCE_MARGIN = 0.15;
 /** Room left between a tram's body (its doors' steps) and a platform's edge: a tram stop's platforms come close. */
 const TRAM_PLATFORM_GAP = 0.05;
 /** A platform's front edge, for the bed's reach there (with its margin): as far out, or at a tram stop closer in. */
-export const platformEdge = (reach: number) => reach - CLEARANCE_MARGIN + (consist.unit?.tramStops ? TRAM_PLATFORM_GAP : CLEARANCE_MARGIN);
+export const platformEdge = (reach: number) => reach - CLEARANCE_MARGIN + (needs().stations.tramStops ? TRAM_PLATFORM_GAP : CLEARANCE_MARGIN);
 
-/** A vehicle seen from above: body length, its pivots' distances ahead of and behind its centre, and body width. */
-interface Footprint {
-  len: number;
-  front: number;
-  back: number;
-  width: number;
-  /**
-   * (a body narrowing towards its ends) How much narrower each side is s back from an end (front
-   * or back) than width/2; s may be negative beyond it, as far as `beyond` reaches (a bumper).
-   */
-  narrower?: (front: boolean, s: number) => number;
-  beyond?: [number, number];
-}
-/** The train's vehicles from above, from the consist (the world is built before the train). */
-export function footprints(): Footprint[] {
-  const coachType = consist.type.coaches;
-  const coach = (len: number): Footprint => {
-    const axles = carriageAxles(len).xs;
-    const pivot = coachType?.pivot?.(len) ?? (axles.length === 4 ? (axles[0] + axles[1]) / 2 : axles[0]);
-    return { len, front: pivot, back: pivot, width: coachType?.width ?? TRAIN_WIDTH };
-  };
-  const coaches = consist.coaches.map((c) => coach(c.len));
-  const u = consist.unit;
-  if (!u) return [{ len: consist.leadLength, front: consist.leadBogieSpacing / 2, back: consist.leadBogieSpacing / 2, width: consist.leadWidth }, ...coaches];
-  // (a multiple unit's car without bogies of its own at an end rests on the bogie it shares at the joint)
-  const pivot = (c: (typeof consist.unitCars)[number], front: boolean) =>
-    c.len / 2 - ((front ? c.cabFront : c.cabRear) || u.ownBogies ? bogieInset(c, front) : 0);
-  return [
-    ...consist.unitCars.map((c): Footprint => {
-      const plan = u.plan?.(c);
-      // (a type placing its own bogies: on the pivots it gives, as the train is placed on them)
-      const gear = u.bogies?.(c, () => {});
-      const [front, back] = gear ? [gear.front, gear.back] : [pivot(c, true), pivot(c, false)];
-      return { len: c.len, front, back, width: consist.dim.width, ...(plan ? { narrower: plan.narrower, beyond: plan.beyond } : {}) };
-    }),
-    ...coaches,
-  ];
-}
+/** The train's vehicles from above. */
+export const footprints = () => needs().clearance.footprints;
 
 /**
  * The train's bodies in pieces, as far as they can stand out: each body's middle, between its
@@ -619,7 +559,7 @@ export const SLEEPER_PITCH = 1.128;
 export const SLEEPER_GAP = 0.205;
 
 /** x where a ring track of radius r comes within a sleeper's length (and a gap) of a straight one at z = −zLine: from there on they share timbers. */
-export const sharedTimbersFrom = (r: number, zLine: number) => -Math.sqrt(Math.max(0, r * r - (zLine - consist.sleeperLen - SLEEPER_GAP) ** 2));
+export const sharedTimbersFrom = (r: number, zLine: number) => -Math.sqrt(Math.max(0, r * r - (zLine - needs().track.sleeperLen - SLEEPER_GAP) ** 2));
 /** x where the train's ring track and its lead-in are far enough apart for separate sleepers. */
 export const junctionStart = (R: number) => sharedTimbersFrom(R, R);
 /**
@@ -640,7 +580,7 @@ export const JUNCTION_END = 0.82;
  */
 export const JUNCTION_LINK = 'scissors' as 'crossover' | 'slip' | 'scissors';
 /** Whether the two tracks are linked by the double crossover: not for stock with doors on one side only (see UnitType.singleSided). */
-const hasScissors = () => TRACKS === 2 && JUNCTION_LINK === 'scissors' && !consist.unit?.singleSided;
+const hasScissors = () => TRACKS === 2 && JUNCTION_LINK === 'scissors' && !needs().stations.singleSided;
 /**
  * (two tracks) Length of the double crossover past the points, along the train's track: each
  * diagonal two curves of radius r reversing halfway across tracks s apart (in how far out it is for
@@ -698,7 +638,7 @@ const BLADE_LEN = 4.92;
  * trams' points are that short: their heels where the guard rail begins.)
  */
 export const bladeLength = (R: number) => {
-  const r = R + consist.halfGauge;
+  const r = R + halfGauge();
   return Math.max(grassTrack() ? 0 : BLADE_LEN, Math.sqrt(r * r - (r - RAIL_W - FLANGEWAY) ** 2));
 };
 /**
@@ -706,7 +646,7 @@ export const bladeLength = (R: number) => {
  * from a track's rail as far along that track's centre line, which a rail further out spans in more x:
  * as long as the outermost rail's need, so every heel is where its rails have parted.
  */
-export const scissorsBladeLength = (R: number) => bladeLength(R) * (STRAIGHT_STATIONS ? 1 : 1 + (TRACK_SPACING + consist.halfGauge) / loopShape().corner);
+export const scissorsBladeLength = (R: number) => bladeLength(R) * (STRAIGHT_STATIONS ? 1 : 1 + (TRACK_SPACING + halfGauge()) / loopShape().corner);
 
 /** Diverging radius of the crossover's turnouts: a standard 1:9 turnout's. */
 export const CROSSOVER_RADIUS = 190;
@@ -744,7 +684,7 @@ const SLIP_CLEAR = 0.5;
  * lead-in's for another switch's blades (its crossing: where the ring's rails have parted from the
  * lead-in's by a gauge).
  */
-const mainPointsClear = (R: number) => -Math.sqrt(4 * R * consist.halfGauge) - SLIP_CLEAR;
+const mainPointsClear = (R: number) => -Math.sqrt(4 * R * halfGauge()) - SLIP_CLEAR;
 
 /** A rail near the junction, in plan: a straight at z = c, or half a circle; the x it runs over, and its blades' spans. */
 type PlanRail = ({ c: number } | { cx: number; cz: number; r: number; up: boolean }) & { x0: number; x1: number; blades: number[][] };
@@ -786,7 +726,7 @@ function bladesClear(rails: PlanRail[]): boolean {
 
 /** The rails near the junction for tracks s apart, with the slips given (the outer one first). */
 function junctionPlan(R: number, s: number, first: Slip | null, second: Slip | null): PlanRail[] {
-  const hg = consist.halfGauge;
+  const hg = halfGauge();
   const R2 = R + s;
   const [b1, b2] = [bladeLength(R), bladeLength(R2)];
   const far = -R2 - 2;
@@ -858,7 +798,7 @@ function slipSpacing(R: number, least: number): number {
  */
 const remembered = new Map<string, unknown>();
 function remember<T>(key: string, find: () => T): T {
-  const k = `${key} ${consist.halfGauge} ${MIN_RING_RADIUS()}`;
+  const k = `${key} ${halfGauge()} ${MIN_RING_RADIUS()}`;
   if (!remembered.has(k)) remembered.set(k, find());
   return remembered.get(k) as T;
 }
@@ -895,7 +835,7 @@ function outerSlip(R: number, s: number): Slip | null {
  */
 function innerSlip(R: number, s: number, outer: Slip | null): Slip | null {
   const R2 = R + s;
-  const hg = consist.halfGauge;
+  const hg = halfGauge();
   const half = (R + R2) / 2; // (under halfway between the rings: else it would meet the lead-in at the points)
   const slipOf = (rho: number): Slip => {
     // its centre, ρ above the lead-in, is R2 − ρ from the ring's; they touch R2 along the way from it

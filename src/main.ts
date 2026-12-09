@@ -20,7 +20,8 @@ import { alignSwitches, resumeDriving, updateDriving } from './drive';
 import { layAt, posAt, route } from './network';
 import { FLEET, fleetUI, startFleet } from './fleet';
 import { type Drive, state, type TrainPos } from './state';
-import { posToS, runTrack } from './layout';
+import { posToMid, runTrack } from './layout';
+import { trainOnLine } from './trains/place';
 import './ui';
 import { recordFrame } from './recording';
 import { deriveStock, loadTrainType } from './trains/registry';
@@ -64,7 +65,7 @@ if (import.meta.hot) {
       winner: state.winner?.name ?? null,
       switches: switchPicks(),
       offRoute: state.offRoute,
-      mid: state.s - consist.leadAhead,
+      mid: state.s,
       drive: state.drive,
       reversed: trainReversed(),
       look: driverLook(),
@@ -102,7 +103,7 @@ loadTrainType(stock.loco)
 function start(): void {
   if (moduleListeners.signal.aborted) return; // hot-swapped out while loading
   deriveStock();
-  buildWorld();
+  buildWorld(consist.needs, trainOnLine);
   showTrain();
   if (hot) {
     // (a position saved by an older version, in another form: back at the home station)
@@ -114,11 +115,11 @@ function start(): void {
     // (where it was, as a rebuild puts it back; off the usual path, its route's s carrying on as before)
     state.offRoute = !!hot.offRoute;
     const laid = layAt(state.pos, hot.mid ?? 0);
-    if (laid !== null) state.s = laid + consist.leadAhead;
+    if (laid !== null) state.s = laid;
     else {
       state.offRoute = false;
       state.pos = { on: 'lead', track: runTrack(), b: 0, rev: false };
-      state.s = posToS(state.pos);
+      state.s = posToMid(state.pos);
     }
     alignSwitches();
     if (hot.reversed) setTrainReversed(true, true);
@@ -158,7 +159,7 @@ function start(): void {
 
     if (state.run) updateRun(state.run, dt);
     else updateDriving(dt);
-    if (route) state.pos = posAt(state.s - consist.leadAhead);
+    if (route) state.pos = posAt(state.s);
 
     placeTrain(train);
     updatePantographs(train.pantographs, dt);

@@ -3,9 +3,10 @@ import { parseLabel } from './sign';
 import { bisect, mod } from './util';
 import { neverPicked, randInt } from './names';
 import { consist, driverLeanX } from './trains/consist';
+
 import { type Run, state, type Station, type Trip } from './state';
 import * as THREE from 'three';
-import { alongRun, circumference, homeStartS, posToS, runTrack, stationAt, sToPos, trackPose, tunnelCurveX, tunnelHiddenAngle, tunnelOccluder } from './layout';
+import { alongRun, circumference, homeMid, midToPos, posToMid, runTrack, stationAt, trackPose, tunnelCurveX, tunnelHiddenAngle, tunnelOccluder } from './layout';
 import { camera } from './scene';
 import { RAIL_TOP } from './railway';
 import { flyCamera, frameCamera } from './camera';
@@ -73,7 +74,7 @@ function tripDistance(st: Station, laps: number): number {
   const onRing = Math.max(state.s, 0);
   const leadIn = onRing - state.s; // distance still to go on the straight, if any
   // Stop with the train's midpoint level with the station, so it fills the platform.
-  const target = alongRun(st.d) + consist.leadAhead;
+  const target = alongRun(st.d);
   return leadIn + mod(target - onRing, C) + laps * C;
 }
 
@@ -184,7 +185,7 @@ export function finishRun(run: Run): void {
   // Opening run: the train has pulled in at the home station
   state.run = null;
   state.pos = { on: 'lead', track: runTrack(), b: 0, rev: false };
-  state.s = posToS(state.pos);
+  state.s = posToMid(state.pos);
   pickBtn.disabled = false;
   if (runListener?.home()) return;
   if (queuedTrip) {
@@ -199,7 +200,7 @@ function arrive(winner: Station): void {
   // (off the usual path, the train stays where the trip brought it: s means nothing as a position)
   if (!state.offRoute) {
     state.pos = { on: 'ring', track: runTrack(), at: stationAt(winner), n: state.names.length, rev: false };
-    state.s = posToS(state.pos);
+    state.s = posToMid(state.pos);
   }
   state.winner = winner;
   state.picked.add(winner.name);
@@ -223,9 +224,10 @@ function arrive(winner: Station): void {
  * too, so it can't see out (sight lines go both ways), a metre to spare.
  */
 export function tunnelStartS(): number {
-  // (s grows out of the tunnel: the eye, driverLeanX() ahead of s, a metre deeper than the angle)
+  // (s grows out of the tunnel: the eye, driverLeanX() ahead of the front vehicle's centre, a metre
+  // deeper than the angle; the front vehicle's centre leadAhead ahead of the middle)
   const lead = view.mode === 'driver' ? driverLeanX() + 1 : consist.front;
-  return tunnelCurveX - tunnelHiddenAngle() * state.radius - lead;
+  return tunnelCurveX - tunnelHiddenAngle() * state.radius - lead - consist.leadAhead;
 }
 
 /**
@@ -245,7 +247,7 @@ function spawnS(): number {
   const tops = [RAIL_TOP + 0.4, consist.dim.eaves, consist.dim.eaves + consist.dim.roofRise];
   const hidden = (s: number) => {
     for (const back of [0, 3]) {
-      const { x, z, yaw } = trackPose(s + consist.front - back);
+      const { x, z, yaw } = trackPose(s + consist.length / 2 - back);
       // (across the track: square to its heading)
       const [ax, az] = [Math.sin(yaw), Math.cos(yaw)];
       for (const side of [-1, 1])
@@ -259,9 +261,9 @@ function spawnS(): number {
     }
     return true;
   };
-  if (hidden(homeStartS)) return homeStartS;
+  if (hidden(homeMid)) return homeMid;
   // (to a few centimetres: each step's rays cross the whole terrain)
-  return bisect(deepest, homeStartS, hidden, 12)[0];
+  return bisect(deepest, homeMid, hidden, 12)[0];
 }
 
 /** How long the opening run takes, whatever the train and however far it comes. */
@@ -269,9 +271,9 @@ const OPENING_RUN = 8;
 /** The train comes out of the tunnel and brakes to a stop at the home station (not after a hot reload). */
 export function startOpeningRun(): void {
   const from = spawnS();
-  const delta = homeStartS - from;
+  const delta = homeMid - from;
   state.s = from;
-  state.pos = sToPos(from);
+  state.pos = midToPos(from);
   state.run = { from, delta, duration: OPENING_RUN, t: 0, winner: null, profile: 'brake' };
   // The pick button stays enabled: pressing it now queues a departure for when the train stops.
 }

@@ -122,10 +122,10 @@ function makeTalgoSet(at: number, color: number): TalgoSet {
 }
 function placeTalgoSets(p: TrainParts): void {
   for (const t of p.talgoSets) {
-    const q = trackPose(state.s + t.at);
+    const q = trackPose(state.s + consist.leadAhead + t.at);
     t.obj.position.set(q.x, 0, q.z);
     t.obj.rotation.y = q.yaw;
-    for (const w of t.wheels) w.rotation.z = -state.s / UNIT_WHEEL_R;
+    for (const w of t.wheels) w.rotation.z = -(state.s + consist.leadAhead) / UNIT_WHEEL_R;
   }
 }
 const drawbarA = new THREE.Vector3();
@@ -390,14 +390,16 @@ const bufferPoint = new THREE.Vector3();
 const [hungA, hungB] = [new THREE.Vector3(), new THREE.Vector3()];
 
 export function placeTrain(p: TrainParts): void {
+  // (the cars' offsets are from the front vehicle's centre, leadAhead ahead of the middle)
+  const s = state.s + consist.leadAhead;
   for (const [ci, c] of p.cars.entries()) {
     if (!isCoach(ci) && consist.unitCars[ci]?.hung) continue; // (carried by its neighbours: below)
     // The body rests on its two pivots, each on the track: it sits at their midpoint,
     // pointing from one to the other (on a curve that's slightly inside the track)
     const pf = c.pivotFront ?? c.pivot;
     const pb = c.pivotBack ?? c.pivot;
-    const fwd = trackPose(state.s + c.offset + pf);
-    const back = trackPose(state.s + c.offset - pb);
+    const fwd = trackPose(s + c.offset + pf);
+    const back = trackPose(s + c.offset - pb);
     const p = { yaw: Math.atan2(-(fwd.z - back.z), fwd.x - back.x) };
     // The centre lies on the chord between the pivots, pb from the back one
     const k = pb / (pf + pb);
@@ -405,12 +407,12 @@ export function placeTrain(p: TrainParts): void {
     c.obj.rotation.y = p.yaw;
     c.obj.updateMatrixWorld();
     for (const w of c.wheels) {
-      w.rotation.z = -state.s / (w.userData.radius ?? WHEEL_RADIUS);
+      w.rotation.z = -s / (w.userData.radius ?? WHEEL_RADIUS);
       // Bogie axles sit on the rails at their own point along the track, turned to match it; the
       // locomotive's short wheelbase stays fixed, which keeps its coupling rods lined up
       if (!w.userData.follow) continue;
       const { axleX, side, offZ } = w.userData as { axleX: number; side: number; offZ?: number };
-      const q = trackPose(state.s + c.offset + axleX);
+      const q = trackPose(s + c.offset + axleX);
       const z = offZ ?? side * consist.wheelZ; // offZ: bogie frames and the like sit further out, or on the centre line
       // Local +Z of a heading q.yaw points along (sin yaw, 0, cos yaw)
       wheelWorld.set(q.x + z * Math.sin(q.yaw), w.position.y, q.z + z * Math.cos(q.yaw));
@@ -419,13 +421,13 @@ export function placeTrain(p: TrainParts): void {
     }
     // Rods don't rotate: they stay level and follow the crank pins round in a circle.
     for (const r of c.rods) {
-      const a = -state.s / r.radius + r.phase; // the wheels' angle
+      const a = -s / r.radius + r.phase; // the wheels' angle
       r.mesh.position.set(r.midX + r.crank * Math.cos(a), r.y + r.crank * Math.sin(a), r.z);
     }
     // Piston and connecting rod: the crosshead slides level with the axle; the
     // connecting rod links its pin to the main crank pin as the wheel turns.
     for (const d of c.drive ?? []) {
-      const a = -state.s / d.radius + d.phase;
+      const a = -s / d.radius + d.phase;
       const pinX = d.axleX + d.crank * Math.cos(a);
       const pinY = d.axleY + d.crank * Math.sin(a);
       const headX = pinX + Math.sqrt(d.conRod * d.conRod - (pinY - d.axleY) ** 2);

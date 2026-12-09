@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { arcSlabGeometry, mod, TAU } from './util';
 import { FLANGEWAY, RAIL_TOP, RAIL_W } from './railway';
-import { consist } from './trains/consist';
+import { halfGauge } from './lineNeeds';
 import { bladeLength, TUNNEL_BEND } from './layout';
 import { loopLength, loopShape, loopSlabGeometry, STRAIGHT_STATIONS } from './loop';
 import { type JunctionRail } from './junction';
@@ -79,7 +79,7 @@ export function buildRedRails(R: number, leadStart: number, outer: { R2: number;
   const W = FLANGEWAY; // (from the rail's face across the whole flangeway)
   const H = RED_H;
   const bottom = RED_BOTTOM;
-  const d = consist.halfGauge - RAIL_W / 2 - W / 2; // each red rail's centre from the track's
+  const d = halfGauge() - RAIL_W / 2 - W / 2; // each red rail's centre from the track's
   /** A mesh of both red rails round an arc about (cx, cz) of radius r, between angles a0 < a1. */
   const arc = (cx: number, cz: number, r: number, a0: number, a1: number) =>
     new THREE.Mesh(
@@ -101,7 +101,7 @@ export function buildRedRails(R: number, leadStart: number, outer: { R2: number;
   const ring = (r: number, x0: number, x1: number, side?: 0 | 1) =>
     new THREE.Mesh(
       mergeGeometries((side === undefined ? [-d, d] : [side ? d : -d]).flatMap((o) => {
-        const rr = rc + r - R + Math.sign(o) * consist.halfGauge;
+        const rr = rc + r - R + Math.sign(o) * halfGauge();
         const at = (x: number) => mod(x > 0 && STRAIGHT_STATIONS ? x : rc * Math.asin(x / rr), loopLength());
         // (run on a little into the next red at each end, so no crack shows between them: see JOIN_OVERLAP)
         const d0 = at(x0);

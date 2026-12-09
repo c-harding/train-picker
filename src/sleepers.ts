@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mat, mod, TAU } from './util';
-import { consist } from './trains/consist';
+import { needs } from './lineNeeds';
 import { scissorsOffset, JUNCTION_END, junctionStart, sharedTimbersFrom, SLEEPER, SLEEPER_GAP, SLEEPER_PITCH } from './layout';
 import { loopDAt, loopLength, loopPoint, loopTrackLength, STRAIGHT_STATIONS } from './loop';
 import { type Link } from './track';
@@ -21,7 +21,7 @@ export const SLEEPER_W = 0.451;
  * that come within a sleeper's length of each other share one long timber.
  */
 export function buildSleepers(R: number, leadStart: number, outer: { R2: number; links: Link[]; scissors?: { length: number; radius: number } | null } | null): { mesh: THREE.InstancedMesh; yawAt: (x: number, z: number) => number; nearest: SleeperAt } {
-  const L = consist.sleeperLen;
+  const L = needs().track.sleeperLen;
   const links = outer?.links ?? [];
   const dummy = new THREE.Object3D();
   const matrices: THREE.Matrix4[] = [];

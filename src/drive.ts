@@ -1,5 +1,6 @@
 import { t } from './i18n';
-import { boreRadii, sToPos, tunnelHiddenAngle, TUNNEL_BEND } from './layout';
+import { boreRadii, midToPos, tunnelHiddenAngle, TUNNEL_BEND } from './layout';
+import { trainEnds } from './trains/place';
 import { route } from './network';
 import { loopLength } from './loop';
 import { moduleListeners, setReservedRight } from './scene';
@@ -71,7 +72,7 @@ function acceleration(v: number, notch: number): number {
 
 /** Which way along the route the train is driven, and its leading end that way (its front, or driving from the back its back). */
 const dirOf = () => (trainReversed() ? -1 : 1);
-const leadingEnd = (dir = dirOf()) => (dir > 0 ? state.s + consist.front : state.s - consist.tail);
+const leadingEnd = (dir = dirOf()) => (dir > 0 ? trainEnds().front : trainEnds().rear);
 
 // ---------------------------------------------------------------------------
 // The controls: a strip at the window's right, hidden until driving
@@ -317,7 +318,7 @@ function locked(ids: SwitchId[]): boolean {
   const d = state.drive;
   const reach = (d?.v ?? 0) * 0.6 + 0.3;
   const dir = d?.dir ?? 1;
-  const [rear, front] = [state.s - consist.tail, state.s + consist.front];
+  const { rear, front } = trainEnds();
   // (where the train is and will be by then)
   const [t0, t1] = dir > 0 ? [rear, front + reach] : [rear - reach, front];
   return route
@@ -337,7 +338,7 @@ setSwitchLock(locked);
  */
 export function alignSwitches(): void {
   if (!route) return;
-  const [rear, front] = [state.s - consist.tail, state.s + consist.front];
+  const { rear, front } = trainEnds();
   for (const g of route.span(rear - SWITCH_REACH, front + SWITCH_REACH)) {
     if (!g.passage) continue;
     const [z0, z1] = g.passage.facing ? [g.s0, g.s0 + SWITCH_REACH] : [g.s0 - SWITCH_REACH, g.s0];
@@ -413,7 +414,7 @@ function respawn(then: () => void): void {
     setTrainReversed(false, true);
     // (in the tunnel on the starting track, standing; the lever left where it was)
     state.s = tunnelStartS();
-    state.pos = sToPos(state.s);
+    state.pos = midToPos(state.s);
     if (state.drive) Object.assign(state.drive, { v: 0, dir: 1 });
     state.run = null; // (a trip into the tunnel ends here: the next starts from the start)
     setDriverLook(null); // (looking straight ahead again)
@@ -465,7 +466,7 @@ function pickWhileDriving(choose: () => Trip | null): void {
   const trip0 = (delta: number, duration: number) => ({ from: state.s, delta, duration: v0 > 0 ? Math.min(duration, (4 * Math.abs(delta)) / v0) : duration, t: 0, profile: 'trip' as const, v0 });
   if (!route) return;
   const dir = dirOf();
-  const mid = state.s - consist.leadAhead; // the train's midpoint
+  const mid = state.s;
   // The ring it's on, or the first it comes to
   const ahead = route.span(Math.min(mid, mid + dir * 3000), Math.max(mid, mid + dir * 3000)).sort((g, h) => dir * (g.s0 - h.s0));
   const onRing = ahead.find((g) => /^r[12]/.test(g.id) && (dir > 0 ? g.s1 > mid : g.s0 < mid));
@@ -509,7 +510,7 @@ function pickWhileDriving(choose: () => Trip | null): void {
   stops.sort((u, w) => dir * (u - w));
   const stop = stops[Math.min(trip.laps, stops.length - 1)];
   if (stop === undefined) return;
-  const delta = stop + consist.leadAhead - state.s;
+  const delta = stop - state.s;
   state.winner = null;
   refreshStations();
   state.run = { ...trip0(delta, tripDuration(delta, C, trip.laps, trip.pace)), winner: trip.winner };

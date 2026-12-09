@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { bias, bisect, mat, mesh } from './util';
 import { FLANGEWAY, RAIL_H, RAIL_TOP, RAIL_W, RAIL_Y } from './railway';
-import { consist } from './trains/consist';
+import { halfGauge, needs, platformHeight } from './lineNeeds';
 import { grassTrack, GROUND_Y, RAMP_LEN } from './layout';
 
 /**
@@ -49,11 +49,11 @@ interface StopFrame {
 }
 
 /** True when the current train's stations are tram stops. */
-export const tramStops = (): boolean => !!consist.unit?.tramStops;
+export const tramStops = (): boolean => needs().stations.tramStops;
 
 /** Builds a stop's road surface, guard rails and crossings (see StopFrame). */
 export function addTramStop(parent: THREE.Object3D, f: StopFrame): void {
-  const hg = consist.halfGauge;
+  const hg = halfGauge();
   const E = f.half + RAMP_LEN;
   const C = CROSSING.w;
   /** The road's bands across between offsets lo(u) and hi(u): all but the rails, their flangeways and guard rails. */
@@ -126,7 +126,7 @@ export function addTramStop(parent: THREE.Object3D, f: StopFrame): void {
     const side = f.building === 'low' ? -1 : 1;
     const o0 = side < 0 ? f.low.back : f.high.back;
     const rise = RAIL_TOP - GROUND_Y;
-    const run = (rise * RAMP_LEN) / (consist.platformHeight - RAIL_TOP);
+    const run = (rise * RAMP_LEN) / (platformHeight() - RAIL_TOP);
     const o1 = o0 + side * run;
     for (const [k, P] of crossings.entries()) {
       const [u0, u1] = k === 0 ? [C, 0] : [0, C];
@@ -197,7 +197,7 @@ export function addTramStop(parent: THREE.Object3D, f: StopFrame): void {
   }
   // The railing down the middle between the tracks, from one crossing to the other
   const barrier: number[] = [];
-  if (consist.unit?.stopBarrier && f.tracks.length > 1) {
+  if (needs().stations.stopBarrier && f.tracks.length > 1) {
     const B = STOP_BARRIER;
     const mid = f.between ?? (() => (Math.min(...f.tracks) + Math.max(...f.tracks)) / 2);
     const end = E - B.short;

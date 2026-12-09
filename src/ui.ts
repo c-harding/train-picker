@@ -4,6 +4,8 @@ import { assignPillColors, loadSignFonts } from './sign';
 import { DEFAULT_NAMES, homeName, ME_KEY, myName, parseNames, randInt, saveNames, setMyName } from './names';
 import { DEFAULT_EMBLEM, DEFAULT_LETTERING, type LocoKind, parseStock, type RollingStock, setStock, stock, stockOptgroups } from './stock';
 import { deriveStock, loadTrainType, TRAINS } from './trains/registry';
+import { consist } from './trains/consist';
+import { trainOnLine } from './trains/place';
 import { state, type TrainPos } from './state';
 import { CROSSOVER_RADIUS, crossoverAt, scissors, slip2At, slipAt, TRACK_SPACING, TRACKS } from './layout';
 import { loopShape, STRAIGHT_STATIONS } from './loop';
@@ -134,7 +136,7 @@ if (DEBUG_PANEL) {
       const url = new URL(location.href);
       url.searchParams.set('debug', [...DEBUG].join(' '));
       history.replaceState(null, '', url);
-      buildWorld();
+      buildWorld(consist.needs, trainOnLine);
     });
     label.append(box, flag);
     section.append(label);
@@ -253,7 +255,7 @@ document.getElementById('apply')!.addEventListener('click', () => {
   state.picked = new Set([...state.picked].filter((n) => names.includes(n)));
   namesInput.value = names.join('\n');
   saveNames(names);
-  buildWorld();
+  buildWorld(consist.needs, trainOnLine);
   hideBanner();
 });
 
@@ -295,7 +297,7 @@ async function applyStock(next: RollingStock): Promise<boolean> {
   showTrain();
   if (reversed && canReverse()) setTrainReversed(true, true);
   if (state.drive) state.drive.dir = trainReversed() ? -1 : 1;
-  buildWorld(); // places the train from state.pos; the camera back to its default view if the track moved
+  buildWorld(consist.needs, trainOnLine); // places the train from state.pos; the camera back to its default view if the track moved
   placeTrain(train);
   syncStockUrl();
   return true;

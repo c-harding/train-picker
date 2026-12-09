@@ -169,7 +169,7 @@ export function startFleet(): void {
           setStock({ ...stock, loco, carriages, length });
           deriveStock();
           const parts = buildTrain();
-          state.s = -consist.front; // the front of the train at x = 0
+          state.s = -consist.length / 2; // the front of the train at x = 0
           placeTrain(parts);
           const row = new THREE.Group();
           row.position.y = -i * FLEET_ROW;

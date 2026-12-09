@@ -3,9 +3,9 @@ import { assignPillColors } from './sign';
 import { hillClearance, makeTerrain, type Terrain } from './terrain';
 import { box, disposeTree, indexedGeo, mat } from './util';
 import { homeName } from './names';
-import { consist } from './trains/consist';
+import { halfGauge, type LineNeeds, needs, platformHeight, setLineNeeds, type TrainOnLine } from './lineNeeds';
 import { state, type Station } from './state';
-import { scissorsBladeLength, trackReach, BED_TOP, GROUND_Y, grassTrack, LEAD_BED_TOP, platformEdge, ROAD_Y, setTrack, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, scissorsOffset, setPlatformEdges, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToS, RAMP_LEN, ringLayout, runTrack, setBranchMarks, setHomePlatformEdge, setHomeStartS, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startS, STATION_HALF, TUNNEL_BEND } from './layout';
+import { scissorsBladeLength, trackReach, BED_TOP, GROUND_Y, grassTrack, LEAD_BED_TOP, platformEdge, ROAD_Y, setTrack, bladeLength, footprints, CROSSOVER_RADIUS, crossoverAt, loopReach, OUTER_PLATFORM_EDGE, runOffReach, scissors as scissorsAt, scissorsOffset, setPlatformEdges, type Slip, slipAt, slip2At, slipZ, HOME_PLATFORM_INNER, TRACK_SPACING, TRACKS, HOME_PLATFORM_OUTER, JOIN_ANGLE, PLATFORM_INNER, PLATFORM_OUTER, posToMid, RAMP_LEN, ringLayout, runTrack, setBranchMarks, setHomePlatformEdge, setHomeMid, setTrackClearance, setTunnelCurveX, setTunnelMouthX, setTunnelOccluder, startMid, STATION_HALF, TUNNEL_BEND } from './layout';
 import { camera, groundMat, scene, sun } from './scene';
 import { resetCamera, updateFog } from './camera';
 import { scenery } from './cameraState';
@@ -32,8 +32,6 @@ let world: THREE.Group | null = null;
 const track = <T extends THREE.Object3D>(o: T): T => ((o.userData.walkThrough = true), o);
 /** The track's geometry when the world was last built (see buildWorld's end). */
 let builtTrack = '';
-/** How far the train's front car was ahead of its middle when the world was last built. */
-let builtLeadAhead = 0;
 
 /**
  * The bed's reach either side of the lead-ins at x (inner: towards +z of the train's, outer: beyond
@@ -53,8 +51,8 @@ function leadReach(x: number, leadStart: number): { inner: number; outer: number
  */
 const TUBE_HEADROOM = 0.3;
 function tubeBore(reach: number, two: boolean): { spring: number; twin: number | null } | null {
-  if (consist.powerSupply !== 'fourRail') return null;
-  const D = consist.dim;
+  if (needs().power.kind !== 'fourRail') return null;
+  const D = needs().section;
   const hw = D.width / 2;
   // (the springing that lets the arch clear the body's top at every place across it)
   let spring = 0;
@@ -100,7 +98,7 @@ function addBeds(g: THREE.Group, R: number, leadStart: number, tunnelReach: { in
   if (grassTrack()) {
     const [z0, z1] = [-(R + TRACK_SPACING) - tunnelReach.outer, -R + tunnelReach.inner];
     // (on to the home stop's crossing, if it's a tram stop: its outer edge, see addTramStop)
-    const roadEnd = tramStops() ? Math.max(slopeStart, homeX - consist.length / 2 - RAMP_LEN - CROSSING.w) : slopeStart;
+    const roadEnd = tramStops() ? Math.max(slopeStart, homeX - needs().stations.length / 2 - RAMP_LEN - CROSSING.w) : slopeStart;
     const road = box(roadEnd - leadStart, ROAD_Y - GROUND_Y, z1 - z0, mat(0xd8d2c4), (leadStart + roadEnd) / 2, (GROUND_Y + ROAD_Y) / 2, (z0 + z1) / 2);
     road.castShadow = false;
     road.receiveShadow = true;
@@ -142,7 +140,7 @@ function junctionLinks(R: number, rc: number, two: boolean) {
   const slip2 = two ? slip2At(R) : null;
   // (where a slip meets the outer ring, its switch's blades on the ring's rails are a little along
   // from its centre line's toe: half a gauge out along the line to the ring's centre)
-  const hg = consist.halfGauge;
+  const hg = halfGauge();
   const slipLink = (sl: Slip, ends: [LinkEnd, LinkEnd]): Link => {
     const [b0, b1] = sl.blades;
     const spans: Link['spans'] = ends[0] === 'ring2'
@@ -167,7 +165,7 @@ function junctionLinks(R: number, rc: number, two: boolean) {
     const x = (d: number, o: number) => loopPoint(d, o).x;
     // (the far end: on each rail of the track it joins from where that rail meets the diagonal's,
     // round the curve apart along x)
-    const hg = consist.halfGauge;
+    const hg = halfGauge();
     const oFar = mirrored ? 0 : s;
     const farRails = [x(length, oFar - hg), x(length, oFar + hg)].map((t): [number, number] => [t - b, t]) as [[number, number], [number, number]];
     // (each blade b along x from its toe, as the junction lays it: see buildJunction's scBlades)
@@ -195,7 +193,7 @@ function placeHomeStation(g: THREE.Group, R: number, homeX: number, homeNear: nu
     const depth = HOME_PLATFORM_INNER - HOME_PLATFORM_OUTER;
     // (one track: out to the ballast's edge on the near side)
     const near = homeNear === null ? { front: (u: number) => -leadReach(homeX + u, leadStart).inner, back: -leadReach(homeX, leadStart).inner } : { front: () => -homeNear, back: -(homeNear + depth) };
-    addTramStop(homePlatform, { at: (u, o) => new THREE.Vector3(homeX + u, 0, -R - o), tracks: TRACKS === 2 ? [0, TRACK_SPACING] : [0], low: near, high: { front: () => HOME_PLATFORM_OUTER, back: HOME_PLATFORM_INNER }, half: consist.length / 2, building: 'high' });
+    addTramStop(homePlatform, { at: (u, o) => new THREE.Vector3(homeX + u, 0, -R - o), tracks: TRACKS === 2 ? [0, TRACK_SPACING] : [0], low: near, high: { front: () => HOME_PLATFORM_OUTER, back: HOME_PLATFORM_INNER }, half: needs().stations.length / 2, building: 'high' });
   }
   // (two tracks) The home station's three boards on the near platform: just beyond its back edge,
   // facing the track
@@ -203,7 +201,7 @@ function placeHomeStation(g: THREE.Group, R: number, homeX: number, homeNear: nu
     const zBack = -R + homeNear + (HOME_PLATFORM_INNER - HOME_PLATFORM_OUTER) + BOARD.behind;
     home.group.updateMatrixWorld();
     home.oppositeBoards.forEach((b, i) => {
-      b.position.copy(home.group.worldToLocal(new THREE.Vector3(homeX + ((i - 1) * consist.length) / 3, 0, zBack)));
+      b.position.copy(home.group.worldToLocal(new THREE.Vector3(homeX + ((i - 1) * needs().stations.length) / 3, 0, zBack)));
       b.rotation.y = Math.PI;
       b.visible = true;
     });
@@ -253,12 +251,12 @@ function placeLoopStation(g: THREE.Group, name: string, i: number, d: number, R:
           { front: (u: number) => TRACK_SPACING + loopReach(st.d + u).outer, back: TRACK_SPACING + loopReach(st.d).outer };
     // (the middle of the space between the trams: the train's track's reach outwards, the outer one's inwards)
     const between = (u: number) => (trackReach(st.d + u, 0).outer + TRACK_SPACING - trackReach(st.d + u, TRACK_SPACING).inner) / 2;
-    addTramStop(g, { at: (u, o) => { const q = loopPoint(st.d + u, o); return new THREE.Vector3(q.x, 0, q.z); }, tracks: TRACKS === 2 ? [0, TRACK_SPACING] : [0], low, high, half: consist.length / 2, building: 'low', between });
+    addTramStop(g, { at: (u, o) => { const q = loopPoint(st.d + u, o); return new THREE.Vector3(q.x, 0, q.z); }, tracks: TRACKS === 2 ? [0, TRACK_SPACING] : [0], low, high, half: needs().stations.length / 2, building: 'low', between });
   }
   // Name boards: just behind the platform's back edge, facing the track, halfway (along it)
   // between the building's ends and the platform's ends
   const boardO = -(PLATFORM_INNER + BOARD.behind);
-  const boardU = (front.half + consist.length / 2) / 2;
+  const boardU = (front.half + needs().stations.length / 2) / 2;
   st.group.updateMatrixWorld();
   st.boards.forEach((b, i) => {
     // (local −x is ahead: the group faces back along the loop)
@@ -272,7 +270,7 @@ function placeLoopStation(g: THREE.Group, name: string, i: number, d: number, R:
     const o = TRACK_SPACING + OUTER_PLATFORM_EDGE + (PLATFORM_INNER - PLATFORM_OUTER) + BOARD.behind;
     st.oppositeBoards.forEach((b, i) => {
       // (a third of a platform along the outer track: less along the train's)
-      const u = -((i - 1) * consist.length) / 3 / (1 + TRACK_SPACING * k);
+      const u = -((i - 1) * needs().stations.length) / 3 / (1 + TRACK_SPACING * k);
       b.position.copy(at(u, o));
       b.rotation.y = -u * k + Math.PI;
       b.visible = true;
@@ -284,9 +282,9 @@ function placeLoopStation(g: THREE.Group, name: string, i: number, d: number, R:
   // platform along it, and in d by the ratio of the radii.)
   if (runTrack() === 2) {
     const back = TRACK_SPACING + OUTER_PLATFORM_EDGE + (PLATFORM_INNER - PLATFORM_OUTER);
-    st.figure.position.copy(at(figureDoor(consist.length / 3) / (1 + TRACK_SPACING * k), back - FIGURE_FROM_BACK));
+    st.figure.position.copy(at(figureDoor(needs().stations.length / 3) / (1 + TRACK_SPACING * k), back - FIGURE_FROM_BACK));
   } else st.figure.position.copy(at(figureDoor(boardU), -(PLATFORM_INNER - FIGURE_FROM_BACK)));
-  st.figure.position.y = consist.platformHeight;
+  st.figure.position.y = platformHeight();
   return st;
 }
 
@@ -299,17 +297,17 @@ function addPower(g: THREE.Group, R: number, rc: number, leadStart: number, link
   if (two) lines.push({ loop: TRACK_SPACING }, { lead: -R2 });
   // (the links' centre lines in the junction's frame: moved to the loop)
   for (const l of links) lines.push({ pts: Array.from({ length: Math.ceil(l.to - l.from) + 1 }, (_, i) => Math.min(l.to, l.from + i)).map((x) => [x, l.z(x) + rc - R] as [number, number]) });
-  if (consist.powerSupply === 'overhead') g.add(buildCatenary(R, terrain, homeX, two && homeNear !== null ? { s: TRACK_SPACING, lines, homeNear } : null));
-  if (consist.powerSupply === 'thirdRail' || consist.powerSupply === 'fourRail') {
+  if (needs().power.kind === 'overhead') g.add(buildCatenary(R, terrain, homeX, two && homeNear !== null ? { s: TRACK_SPACING, lines, homeNear } : null));
+  if (needs().power.kind === 'thirdRail' || needs().power.kind === 'fourRail') {
     // Each track's rail (London's positive one: contact on top) on the side away from its platforms:
     // with one track outside the ring and inside the lead-in (the home platform beyond it); with
     // two, both between the tracks. London's negative rail runs down each track's middle.
-    const contact = consist.powerSupply === 'fourRail' ? 'top' : 'under';
+    const contact = needs().power.kind === 'fourRail' ? 'top' : 'under';
     if (two) {
       g.add(track(buildThirdRail(R, leadStart, 1, -1, lines, homeX, contact, sleeper)));
       g.add(track(buildThirdRail(R2, leadStart, -1, 1, lines, homeX, contact, sleeper)));
     } else g.add(track(buildThirdRail(R, leadStart, 1, 1, lines, homeX, contact, sleeper)));
-    if (consist.powerSupply === 'fourRail') g.add(track(buildCentreRail(lines, leadStart, two ? [R, R2] : [R], sleeper)));
+    if (needs().power.kind === 'fourRail') g.add(track(buildCentreRail(lines, leadStart, two ? [R, R2] : [R], sleeper)));
   }
 }
 
@@ -322,7 +320,7 @@ function fitShadowsAndView(R: number, homeX: number, terrain: Terrain): void {
 
   // Default view: from just past the tunnel portal on the left, and just past the
   // front and back of the ring (including the signs of the stations at the back).
-  const left = Math.min(homeX - consist.length / 2 - RAMP_LEN - 0.82, terrain.portalX - 3.075);
+  const left = Math.min(homeX - needs().stations.length / 2 - RAMP_LEN - 0.82, terrain.portalX - 3.075);
   const signTop = signCentreY() + signHeight() / 2 + 0.205;
   scenery.fitPoints = [
     new THREE.Vector3(left, 0, -R),
@@ -336,11 +334,13 @@ function fitShadowsAndView(R: number, homeX: number, terrain: Terrain): void {
   ];
 }
 
-export function buildWorld(): void {
-  setTrack(consist.type.track === 'grass' ? 'grass' : tramStops() ? 'tram' : 'rail');
+/** The world, for a train needing lineNeeds; the train put back where it was on it (see TrainOnLine). */
+export function buildWorld(lineNeeds: LineNeeds, train: TrainOnLine): void {
+  setLineNeeds(lineNeeds, train);
+  setTrack(needs().track.grass ? 'grass' : tramStops() ? 'tram' : 'rail');
   // (where the train's middle is, read against the layout as it was built: rebuilt, it goes back
   // there, whatever the train now; the switches stay as they were set)
-  const trainMid = state.s - builtLeadAhead;
+  const trainMid = train.mid();
   if (route) state.pos = posAt(trainMid);
   const picks = switchPicks();
   if (world) {
@@ -358,17 +358,16 @@ export function buildWorld(): void {
   setTrackClearance(loopShape().corner);
   setPlatformEdges(layout.stationS);
 
-  const start = startS(layout.stationS);
-  setHomeStartS(start);
+  const homeX = startMid(layout.stationS);
+  setHomeMid(homeX);
 
   // Straight lead-in along z = -R, from the tunnel to the junction at x = 0.
   // The train starts at the home station, its whole length alongside the platform.
-  const homeX = start - consist.leadAhead;
   // Left of the home station the ground rises into a hill; the line carries on
   // through a cutting and into a tunnel. It starts far enough beyond the loop for a station
   // close-up from that side to see the train over it: clear of sight lines from the train's
   // outer side (on the run track) at the close-up's lowest angle, and of the outer platforms.
-  const outside = (runTrack() === 2 ? TRACK_SPACING : 0) + consist.leadWidth / 2;
+  const outside = (runTrack() === 2 ? TRACK_SPACING : 0) + needs().leadWidth / 2;
   const westmost = Math.min(...Array.from({ length: 360 }, (_, i) => loopPoint((i / 360) * loopLength(), outside).x));
   const platforms = TRACKS === 2 ? TRACK_SPACING + OUTER_PLATFORM_EDGE + (PLATFORM_INNER - PLATFORM_OUTER) + 4.1 - outside : 0;
   const slopeStart = Math.min(homeX - STATION_HALF() - 4.1, westmost - Math.max(hillClearance(STATION_VIEW_LOWEST), platforms));
@@ -437,15 +436,14 @@ export function buildWorld(): void {
     world.add(m);
   }
   const laid = layAt(state.pos, trainMid);
-  if (laid !== null) state.s = laid + consist.leadAhead;
+  if (laid !== null) train.setMid(laid);
   else {
     // (on a piece this layout lacks: back at the home station on the usual path)
     layoutRebuilt();
     state.pos = { on: 'lead', track: runTrack(), b: 0, rev: false };
-    state.s = posToS(state.pos);
+    train.setMid(posToMid(state.pos));
   }
   alignSwitches();
-  builtLeadAhead = consist.leadAhead;
   if (DEBUG.has('red-rail')) world.add(track(buildRedRails(R, leadStart, two ? { R2, links } : null)));
 
   placeHomeStation(world, R, homeX, homeNear, leadStart);

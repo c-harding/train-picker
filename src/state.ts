@@ -50,7 +50,7 @@ export const state = {
   removeAfterPick: false,
   radius: 20.5,
   /**
-   * Lead vehicle's centre as distance along the track. Negative values are on the
+   * The train's middle as distance along the track. Negative values are on the
    * straight lead-in, which joins the ring at s = 0 (the far point, z = -R);
    * from there the train runs anticlockwise round the ring.
    */

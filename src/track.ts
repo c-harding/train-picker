@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { tunnelFog } from './terrain';
 import { arcSlabGeometry, box, mat, mesh } from './util';
 import { FLANGEWAY, RAIL_H, RAIL_TOP, RAIL_W, RAIL_Y } from './railway';
-import { consist } from './trains/consist';
+import { halfGauge, needs } from './lineNeeds';
 import { bladeLength, scissorsBladeLength, grassTrack, LEAD_BED_TOP, ROAD_Y, scissorsOffset, type Slip, slipZ, TRACKS, SLEEPER, SLEEPER_PITCH, tangentYaw, CROSSOVER_RADIUS, TUNNEL_BEND } from './layout';
 import { DEBUG } from './debug';
 import { loopLength, loopPoint, loopSlabGeometry, STRAIGHT_STATIONS } from './loop';
@@ -23,7 +23,7 @@ const railArc = (r: number, a0: number, a1: number) =>
   arcSlabGeometry(r - RAIL_W / 2, r + RAIL_W / 2, a0, a1, RAIL_H, RAIL_Y - RAIL_H / 2);
 
 /** x of a turnout's crossing behind its toe at x = 0, for a diverging curve of radius r. */
-const crossingX = (r: number) => -Math.sqrt((r + consist.halfGauge) ** 2 - (r - consist.halfGauge) ** 2);
+const crossingX = (r: number) => -Math.sqrt((r + halfGauge()) ** 2 - (r - halfGauge()) ** 2);
 
 /**
  * All the rails round the junction: the train's track (ring radius R, lead-in along z = −R from
@@ -33,7 +33,7 @@ const crossingX = (r: number) => -Math.sqrt((r + consist.halfGauge) ** 2 - (r - 
  * as plain rails.
  */
 export function buildJunction(R: number, leadStart: number, outer: { R2: number; crossover: { from: number; to: number } | null; slip: Slip | null; slip2: Slip | null; scissors: { length: number; radius: number } | null } | null, yawAt: (x: number, z: number) => number = () => 0): THREE.Group {
-  const hg = consist.halfGauge;
+  const hg = halfGauge();
   const g = new THREE.Group();
   const railMat = railMatOnce();
   const rails: JunctionRail[] = [];
@@ -78,8 +78,8 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
   const bx = scissorsBladeLength(Rd);
   /** (the double crossover) x level with d round the loop, on a rail o out from the train's track. */
   const ringX = (d: number, o: number) => loopPoint(d, o).x;
-  const xEnd1 = mirror ? Math.max(xEnd, -crossingX(R) + margin) : sc ? ringX(sc, consist.halfGauge) + xEnd : xEnd;
-  const xEnd2 = mirror ? mirror.ring[1] + xEnd : sc ? ringX(sc, R2 - R + consist.halfGauge) + xEnd : xEnd;
+  const xEnd1 = mirror ? Math.max(xEnd, -crossingX(R) + margin) : sc ? ringX(sc, halfGauge()) + xEnd : xEnd;
+  const xEnd2 = mirror ? mirror.ring[1] + xEnd : sc ? ringX(sc, R2 - R + halfGauge()) + xEnd : xEnd;
   /**
    * The scissors' blades on a ring's rail o out from the train's track, facing the other track: at
    * its toes, and where the diagonals join. Each bx along x from its toe, as buildSwitch lays the
@@ -106,7 +106,7 @@ export function buildJunction(R: number, leadStart: number, outer: { R2: number;
     const x = toeX + back * BAR_FROM_TOE;
     const zc = (a.z(x) + b.z(x)) / 2;
     const yaw = yawAt(x, zc);
-    const room = consist.sleeperLen / 2 + MOTOR_D / 2 + 0.1; // (a motor clear of a track's sleepers)
+    const room = needs().track.sleeperLen / 2 + MOTOR_D / 2 + 0.1; // (a motor clear of a track's sleepers)
     const reach = (side: number) => {
       let r = hg + MOTOR_REACH;
       for (const dz of centres(x).map((z) => (z - zc) * side * Math.cos(yaw)).filter((dz) => dz > 0.5).sort((u, v) => u - v)) if (Math.abs(dz - r) < room) r = dz + hg + MOTOR_REACH;
@@ -318,7 +318,7 @@ export function buildTunnelTrack(R: number, x0: number, bed: [number, number] | 
   }
 
   const count = Math.floor((TUNNEL_BEND * R) / SLEEPER_PITCH);
-  const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(SLEEPER_W, SLEEPER.h, consist.sleeperLen), tunnelFog(mat(0x6b4a2f)), count);
+  const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(SLEEPER_W, SLEEPER.h, needs().track.sleeperLen), tunnelFog(mat(0x6b4a2f)), count);
   const dummy = new THREE.Object3D();
   const shade = new THREE.Color();
   for (let k = 0; k < count; k++) {
@@ -337,7 +337,7 @@ export function buildTunnelTrack(R: number, x0: number, bed: [number, number] | 
   // The same steel as outside (unlit grey would show the dark rail sides light), faded with depth
   const railMat = tunnelFog(polishedTops(plainRailMat()));
   railMat.vertexColors = true;
-  for (const [r, inward] of [[R - consist.halfGauge, 1], [R + consist.halfGauge, -1]] as const) {
+  for (const [r, inward] of [[R - halfGauge(), 1], [R + halfGauge(), -1]] as const) {
     const rail = railArc(r, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2).translate(x0, 0, 0);
     g.add(mesh(darkenInTunnel(rail, x0, R), railMat));
     // (grass track: its guard rail too, on its flange side)

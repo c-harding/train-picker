@@ -8,6 +8,7 @@ import { CARRIAGE_GAP } from './kit/parts';
 import { S423_SPEC, UNIT_GAP, unitDoors, unitLead } from './kit/units';
 import { COACH_ROOF, doorCentre } from './kit/carriage';
 import { FLANGE_T } from './kit/wheels';
+import { lineNeeds } from './needs';
 import { DB_LOCO, EC_COACHES, RJ_COACHES, RJ_LOCO } from './liveries';
 
 /** Carriage length: as given, or the train type's default (TRAINS). */
@@ -187,4 +188,5 @@ export function deriveStock(): void {
     const rear = withDoors[withDoors.length - 1];
     consist.rearDoor = consist.leadAhead + (rear ? rear.offset + rear.doors[0] : last.offset);
   }
+  consist.needs = lineNeeds(consist);
 }

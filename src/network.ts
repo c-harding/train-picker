@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { CROSSOVER_RADIUS, JOIN_ANGLE, scissorsOffset, leadAt, leadDist, leadMarks, posToS, ringAt, ringDist, runTrack, setTrackPath, type Slip, slipZ, TRACK_SPACING, TUNNEL_BEND } from './layout';
+import { trainOnLine } from './lineNeeds';
+import { CROSSOVER_RADIUS, JOIN_ANGLE, scissorsOffset, leadAt, leadDist, leadMarks, posToMid, ringAt, ringDist, runTrack, setTrackPath, type Slip, slipZ, TRACK_SPACING, TUNNEL_BEND } from './layout';
 import { loopLength, loopParts, loopPoint } from './loop';
 import { onSwitchChange, type SwitchId, switchRoute } from './switches';
 import { state, type TrainPos } from './state';
-import { consist } from './trains/consist';
 import { mod } from './util';
 
 /**
@@ -408,10 +408,11 @@ export function posAt(s: number): TrainPos {
   return { on: 'piece', id: p.id, u: p.len ? u / p.len : 0, rev };
 }
 /**
- * Lays the route afresh with s at a position, on the layout as it's built now; returns that s. On the
- * usual path (not off it), it's the usual route (on the run track) with its own s; else a
- * route through that piece at the given s (an outer track's place on the train's own if this layout
- * has only that). Null if there's no such place (a junction piece this layout lacks).
+ * Lays the route afresh with the train's middle at a position, on the layout as it's built now, s
+ * along it; returns that s. On the usual path (not off it), it's the usual route (on the run track)
+ * with its own s; else a route through that piece at the given s (an outer track's place on the
+ * train's own if this layout has only that). Null if there's no such place (a junction piece this
+ * layout lacks).
  */
 export function layAt(pos: TrainPos, s: number): number | null {
   const r = route!;
@@ -419,7 +420,7 @@ export function layAt(pos: TrainPos, s: number): number | null {
   // (on the usual path whichever track it recorded: a change of stock may have moved that path)
   if (!state.offRoute && pos.on !== 'piece') {
     r.reset();
-    return posToS(pos) - consist.leadAhead;
+    return posToMid(pos);
   }
   const pieces = [...net.pieces.values()];
   if (pos.on === 'ring') {
@@ -453,4 +454,4 @@ export function layAt(pos: TrainPos, s: number): number | null {
 }
 
 // A switch set a new way: the route is laid again beyond the train (it can't be thrown under it)
-onSwitchChange(() => route?.forgetBeyond(state.s - consist.tail - 1, state.s + consist.front + 1));
+onSwitchChange(() => route?.forgetBeyond(trainOnLine().rear() - 1, trainOnLine().front() + 1));

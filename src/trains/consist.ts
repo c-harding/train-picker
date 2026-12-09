@@ -1,3 +1,4 @@
+import type { LineNeeds } from '../lineNeeds';
 import { RAIL_TOP } from '../railway';
 import type { LocoKind } from '../stock';
 import type { CoachCar, LocoType, PowerSupply, TrainType, UnitCar, UnitType } from './types';
@@ -82,6 +83,8 @@ export interface Consist {
   leadAhead: number;
   /** Where the last carriage's rear door stops, along the track from the platform's middle (negative: behind). */
   rearDoor: number;
+  /** What the line has to give it (see LineNeeds). */
+  needs: LineNeeds;
 }
 export let consist!: Consist;
 /** Whether the multiple unit's car `index` is the train's last vehicle: its last car, with no coaches behind. */

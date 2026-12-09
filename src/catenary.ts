@@ -3,8 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type Terrain } from './terrain';
 import { mat, mod } from './util';
 import { CONTACT_WIRE_Y } from './railway';
-import { wireStagger } from './trains/kit/pantograph';
-import { consist } from './trains/consist';
+import { needs } from './lineNeeds';
 import { GROUND_Y, loopReach, OUTER_PLATFORM_EDGE, CLEARANCE, HOME_PLATFORM_INNER, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, RAMP_LEN, TUNNEL_BEND } from './layout';
 import { BUILDING, stations } from './stations';
 import { loopLength, loopNearest, loopOut, loopParts, loopPoint, loopRadius, loopTrackLength } from './loop';
@@ -33,7 +32,7 @@ const POST_TOP = MESS_Y + 0.6;
  * so mid-span it drifts inwards by span² / 8R. Pulled the stagger outwards at the
  * supports, it may drift to the stagger inside the centre, so span² / 8R ≤ 2·stagger.
  */
-const curveSpan = (R: number) => Math.min(MAX_SPAN, Math.sqrt(16 * R * wireStagger()));
+const curveSpan = (R: number) => Math.min(MAX_SPAN, Math.sqrt(16 * R * needs().power.stagger));
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -203,8 +202,8 @@ function siting(R: number, terrain: Terrain, homeX: number, two: TwoTracks | nul
   const apart = (d: number, d0: number) => Math.abs(mod(d - d0 + loopLength() / 2, loopLength()) - loopLength() / 2);
   /** Whether level with d, a track o out from the train's has a platform beside it (a station's length along that track: less along the train's, round a curve further out). */
   const onRingPlatform = (d: number, o: number) =>
-    stations.some((st) => apart(d, st.d) < (consist.length / 2 + RAMP_LEN + 1.5) / (1 + (loopRadius(st.d) ? o / loopRadius(st.d) : 0)));
-  const atHome = (x: number) => Math.abs(x - homeX) < consist.length / 2 + RAMP_LEN + 1.5;
+    stations.some((st) => apart(d, st.d) < (needs().stations.length / 2 + RAMP_LEN + 1.5) / (1 + (loopRadius(st.d) ? o / loopRadius(st.d) : 0)));
+  const atHome = (x: number) => Math.abs(x - homeX) < needs().stations.length / 2 + RAMP_LEN + 1.5;
   const onHomePlatform = (x: number, z: number) => atHome(x) && z < -R && z > -R - HOME_PLATFORM_INNER - BUILDING.d - 1;
   /** (two tracks) Clear of every track. */
   const clearOfTracks = (x: number, z: number) => !two || two.lines.every((l) => distanceTo(l, x, z) > MAST_OFFSET - 0.4);
@@ -303,7 +302,7 @@ function ringWire(ctx: Overhead, r: number, side: 1 | -1 | null, shared: Support
   // only bends at a support), else is carried by a portal
   const ringPts: THREE.Vector3[] = [];
   const wireAt = (d: number, out: number) => {
-    const q = loopPoint(d, o + out * wireStagger());
+    const q = loopPoint(d, o + out * needs().power.stagger);
     return v(q.x, CONTACT_WIRE_Y, q.z);
   };
   if (shared)
@@ -346,7 +345,7 @@ function leadWire(ctx: Overhead, r: number, side: 1 | -1 | null, shared: Support
   };
   if (shared)
     shared.lead.forEach(({ x, mast: m }, k) => {
-      const w = v(x, CONTACT_WIRE_Y, -r + (k % 2 ? 1 : -1) * wireStagger());
+      const w = v(x, CONTACT_WIRE_Y, -r + (k % 2 ? 1 : -1) * needs().power.stagger);
       leadPts.push(w);
       m[2].push(w);
     });
@@ -356,7 +355,7 @@ function leadWire(ctx: Overhead, r: number, side: 1 | -1 | null, shared: Support
       const x0 = leadFrom + (-leadFrom * k) / leadN;
       const x = [0, 1, -1, 2, -2, 3, -3].map((j) => x0 + j * 0.1 * MAX_SPAN).find((x) => leadMast(x) !== null);
       if (x === undefined) continue;
-      const w = v(x, CONTACT_WIRE_Y, -r + (k % 2 ? 1 : -1) * wireStagger());
+      const w = v(x, CONTACT_WIRE_Y, -r + (k % 2 ? 1 : -1) * needs().power.stagger);
       leadPts.push(w);
       used.push({ x, mast: mast(ctx, x, leadMast(x)!, w) });
     }

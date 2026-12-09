@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { tunnelFog } from './terrain';
 import { arcSlabGeometry, box, mat, mesh, mod } from './util';
 import { CENTRE_RAIL, POSITIVE_RAIL, FLANGEWAY, RAIL_TOP, RAIL_W, THIRD_RAIL } from './railway';
-import { consist } from './trains/consist';
+import { halfGauge, needs } from './lineNeeds';
 import { state } from './state';
 import { RAMP_LEN, SLEEPER, SLEEPER_PITCH, tangentYaw, TUNNEL_BEND } from './layout';
 import { stations } from './stations';
@@ -75,7 +75,7 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
   // track it's T.off from the centre, so nearer than that means it would be in another's way)
   // (bare, London's: only clear of the other tracks' running rails and their flangeways, so through
   // points it carries on along the side away from the other route)
-  const room = covered ? T.off + 0.5 : consist.halfGauge + RAIL_W / 2 + FLANGEWAY + T.w / 2 + 0.1;
+  const room = covered ? T.off + 0.5 : halfGauge() + RAIL_W / 2 + FLANGEWAY + T.w / 2 + 0.1;
   const clear = (x: number, z: number, own: (l: CentreLine) => boolean) => others.every((l) => own(l) || distanceTo(l, x, z) > room);
   /** The runs of parameter t in [t0, t1] (sampled every `step`) where `ok(t)`. */
   const runs = (t0: number, t1: number, step: number, ok: (t: number) => boolean) => {
@@ -97,7 +97,7 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
   const MIN_RUN = 5;
   // Each side's rail where it's clear; where the usual side's isn't, the other side's, if that is
   // and no platform is beside the track there (stations keep theirs on the usual side)
-  const station = consist.length / 2 + RAMP_LEN + 1;
+  const station = needs().stations.length / 2 + RAMP_LEN + 1;
   // Round the loop (this track o out from the train's), and along the lead-in from the tunnel's
   // curve to the junction (straight)
   const o = R - state.radius;
@@ -316,7 +316,7 @@ function rampedRail(pts: [number, number][], rail: { top: number; h: number; w: 
 export function buildCentreRail(lines: CentreLine[], x0: number, tunnels: number[], sleeper: SleeperAt): THREE.Group {
   const g = new THREE.Group();
   const C = CENTRE_RAIL;
-  const hg = consist.halfGauge;
+  const hg = halfGauge();
   // (its top worn bright by the shoes, as the running rails' are by the wheels)
   const steel = polishedTops(plainRailMat());
   const potMat = mat(0x6e5a48, { roughness: 0.6 });

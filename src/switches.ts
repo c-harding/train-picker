@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { bisect, box, mat, mesh } from './util';
 import { FLANGEWAY, RAIL_H, RAIL_W, RAIL_Y } from './railway';
-import { consist } from './trains/consist';
+import { halfGauge, trainOnLine } from './lineNeeds';
 import { state } from './state';
 import { STILL } from './scene';
 import { grassTrack, JUNCTION_LINK, runTrack } from './layout';
@@ -252,7 +252,7 @@ export function setSwitch(id: SwitchId, k: 0 | 1, now = false): void {
  * motorReach from the track's centre.
  * Returns it with the plan the blades sweep through.
  */
-export function buildSwitch(a: JunctionRail, b: JunctionRail, toeX: number, back: 1 | -1, motorSide: 1 | -1, bladeLen: number, railMat: THREE.Material, motorReach = consist.halfGauge + MOTOR_REACH, toeB = toeX, gearYaw = 0): { group: THREE.Group; motor: THREE.Mesh; points: Points; sweep: V[][] } {
+export function buildSwitch(a: JunctionRail, b: JunctionRail, toeX: number, back: 1 | -1, motorSide: 1 | -1, bladeLen: number, railMat: THREE.Material, motorReach = halfGauge() + MOTOR_REACH, toeB = toeX, gearYaw = 0): { group: THREE.Group; motor: THREE.Mesh; points: Points; sweep: V[][] } {
   const g = new THREE.Group();
   // (each blade from its own toe: where its rail meets its stock rail, which on a curve is a
   // little along from the other's)
@@ -324,7 +324,7 @@ export function installSwitches(g: THREE.Group, built: (ReturnType<typeof buildS
 /** How far past the toe the train's tail must be before the points behind it change. */
 const TAIL_CLEAR = 0.615;
 /** The run track's main points are set for the lead-in until the whole train has passed the toe (by TAIL_CLEAR); the other's rest set for the ring. */
-const pointsTarget = () => (state.offRoute || state.s - consist.tail > TAIL_CLEAR ? 1 : 0);
+const pointsTarget = () => (state.offRoute || trainOnLine().rear() > TAIL_CLEAR ? 1 : 0);
 export const mainRest = (track: 1 | 2) => () => (runTrack() === track ? pointsTarget() : 1);
 /** Whether a switch is the run track's main points, whose rest follows the train. */
 const followsTrain = (id: SwitchId) => id === (runTrack() === 2 ? 'main2' : 'main');
