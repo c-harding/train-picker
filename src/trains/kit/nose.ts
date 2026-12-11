@@ -368,10 +368,12 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
   const cutY = cutSpec ? RAIL_TOP + cutSpec.y : NaN;
   if (cutSpec) cutX = surfRaw(tAtY(0, cutY), 0).x;
   const patch = (t0: (u: number) => number, t1: (u: number) => number, u0: number, u1: number, out: number, material: THREE.Material) => {
-    // (up the outline finely enough that between rows, over the shoulders' tight curve, it sags
-    // inside the flanks' edge by well under a millimetre)
-    const nt = 96;
-    // (across as finely as any roof's arch, so the nose's top edge covers the roof's end at the shoulders)
+    // (rows up the outline at most 1/ROWS of all of it apart: finely enough that between them, over
+    // the shoulders' tight curve, it sags inside the flanks' edge by well under a millimetre; each
+    // column's ends exact however few)
+    const ROWS = 96;
+    // (across as finely as any roof's arch, so the nose's top edge covers the roof's end at the
+    // shoulders; and however narrow, as many columns: its ends, found on each, follow its outline)
     const nu = 64;
     const th0 = Math.acos(THREE.MathUtils.clamp(u0, -1, 1));
     const th1 = Math.acos(THREE.MathUtils.clamp(u1, -1, 1));
@@ -383,10 +385,35 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
       const u = Math.cos(th0 + ((th1 - th0) * j) / nu);
       return { u, tb: t0(u), te: t1(u) };
     });
+    const nt = Math.max(1, Math.ceil(ROWS * Math.max(...cols.map((c) => Math.abs(c.te - c.tb))) - 1e-9));
     const tAt = (i: number, j: number) => cols[j].tb + ((cols[j].te - cols[j].tb) * i) / nt;
     const ahead = (t: number, u: number) => (surfCutRaw(t, u).x - cutX) * dir > 0;
     for (let i = 0; i <= nt; i++) for (let j = 0; j <= nu; j++) cutV.push(!!cutSpec && ahead(tAt(i, j), cols[j].u));
     const isCutAt = (i: number, j: number) => cutV[i * (nu + 1) + j];
+    // (the surface at each point; set `out` off it along its outward normal: from its neighbours up
+    // and across where the surface is smooth there, the normals of the four cells round it within
+    // SMOOTH of each other; else, at a crease, a patch's edge or where neighbours coincide, as
+    // normal has it)
+    const at = Array.from({ length: (nt + 1) * (nu + 1) }, (_, k) => surf(tAt(Math.floor(k / (nu + 1)), k % (nu + 1)), cols[k % (nu + 1)].u));
+    const grid = (i: number, j: number) => at[i * (nu + 1) + j];
+    const SMOOTH = Math.cos(THREE.MathUtils.degToRad(0.25));
+    const [dt, du] = [new THREE.Vector3(), new THREE.Vector3()];
+    /** The unit normal of the grid's cell from (i, j) by di up and dj across (null if it's degenerate). */
+    const cellNormal = (i: number, j: number, di: number, dj: number) => {
+      dt.subVectors(grid(i + di, j), grid(i, j)).multiplyScalar(di);
+      du.subVectors(grid(i, j + dj), grid(i, j)).multiplyScalar(dj);
+      const nrm = new THREE.Vector3().crossVectors(dt, du);
+      return nrm.lengthSq() < 1e-18 ? null : nrm.normalize();
+    };
+    const outward = (i: number, j: number) => {
+      const inside = i > 0 && i < nt && j > 0 && j < nu;
+      const cells = inside ? [cellNormal(i, j, -1, -1), cellNormal(i, j, 1, -1), cellNormal(i, j, 1, 1), cellNormal(i, j, -1, 1)] : [];
+      const ok = cells.filter((c): c is THREE.Vector3 => !!c);
+      if (ok.length < 4 || ok.some((c, k) => ok.some((d, l) => l > k && c.dot(d) < SMOOTH))) return normal(tAt(i, j), cols[j].u);
+      const nrm = ok.reduce((sum, c) => sum.add(c), new THREE.Vector3()).normalize();
+      if (nrm.x * dir + nrm.y < 0) nrm.negate();
+      return nrm;
+    };
     for (let i = 0; i <= nt; i++) {
       for (let j = 0; j <= nu; j++) {
         const [t, u] = [tAt(i, j), cols[j].u];
@@ -402,7 +429,7 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
             p = surfCutRaw(t + (tn - t) * k, u + (un - u) * k);
           } else p = surfCutRaw(t, u);
           p.x = cutX;
-        } else p = surf(t, u).addScaledVector(normal(t, u), out);
+        } else p = out ? grid(i, j).clone().addScaledVector(outward(i, j), out) : grid(i, j);
         pos.push(p.x, p.y, p.z);
         if (i > 0 && j > 0) {
           const a = (i - 1) * (nu + 1) + (j - 1);
