@@ -1,34 +1,35 @@
 // Station name boards in the style of DB station signs: a dark blue board with
 // the name in white and the lines serving it as coloured pills on the right (or, for
 // the U-Bahn, MVG's: white, the name in dark grey; for the London Underground, its blue,
-// the name in white capitals).
+// the name in white capitals; for Great Western, its dark green, the name in white).
 
 import '@fontsource/fira-sans/600.css';
 import '@fontsource/fira-sans/700.css';
 import '@fontsource/atkinson-hyperlegible/700.css';
 import '@fontsource/cabin/600.css';
 import '@fontsource/cabin/700.css';
-import { LU_BLUE } from './brands';
+import { GWR_GREEN, LU_BLUE } from './brands';
 
-/** An open stand-in for DB's signage typeface, MVG's board font (bold only: its one heavy weight), and London's. */
-const FONTS = { db: 'Fira Sans', mvg: 'Atkinson Hyperlegible', lu: 'Cabin' };
+/** An open stand-in for DB's signage typeface (Great Western's too), MVG's board font (bold only: its one heavy weight), and London's. */
+const FONTS = { db: 'Fira Sans', mvg: 'Atkinson Hyperlegible', lu: 'Cabin', gwr: 'Fira Sans' };
 let FONT_FAMILY = FONTS.db;
 
 export async function loadSignFonts(): Promise<void> {
   // The fonts are split by script; load the Latin ranges names will use.
   const sample = 'AaZzÄäÖöÜüßÉéŁłŚśČčĞğ0123456789';
   await Promise.all(
-    Object.values(FONTS).flatMap((f) => [document.fonts.load(`600 92px "${f}"`, sample), document.fonts.load(`700 40px "${f}"`, sample)]),
+    [...new Set(Object.values(FONTS))].flatMap((f) => [document.fonts.load(`600 92px "${f}"`, sample), document.fonts.load(`700 40px "${f}"`, sample)]),
   );
 }
 
 const font = (weight: number, px: number) => `${FONT_FAMILY === FONTS.mvg ? 700 : weight} ${px}px "${FONT_FAMILY}", system-ui, sans-serif`;
 
-/** The boards' colours: DB's dark blue with white lettering, or MVG's (the U-Bahn) white with dark grey. */
+/** The boards' colours: DB's dark blue with white lettering, MVG's (the U-Bahn) white with dark grey, London's blue and Great Western's green with white. */
 const PALETTES = {
   db: { board: '#0c1a63', text: '#f2f2f2', doneBoard: '#4b5263', doneText: '#aab0bc', highlight: '#ffd800' },
   mvg: { board: '#eceeee', text: '#2b2d30', doneBoard: '#b9bdc2', doneText: '#7b8088', highlight: '#ffd800' },
   lu: { board: `#${LU_BLUE.toString(16).padStart(6, '0')}`, text: '#f2f2f2', doneBoard: '#4b5470', doneText: '#aab0bc', highlight: '#ffd800' },
+  gwr: { board: `#${GWR_GREEN.toString(16).padStart(6, '0')}`, text: '#f2f2f2', doneBoard: '#4b5a55', doneText: '#aab6b1', highlight: '#ffd800' },
 };
 let COLORS = PALETTES.db;
 /** Whether names are in capitals (London's). */
@@ -41,7 +42,7 @@ export function setSignStyle(style: keyof typeof PALETTES): void {
 }
 
 // Pill colours: well separated hues that all carry white text and stand out
-// against the dark blue board.
+// against the dark boards.
 const C = {
   green: '#1f9d3a',
   red: '#d0142c',

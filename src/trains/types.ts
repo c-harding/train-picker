@@ -297,7 +297,7 @@ export interface TrainType extends TrainVehicles {
   /** Platform height above the rails (rounded to 5 cm). */
   platform: number;
   /** The station boards' style (default DB's). */
-  signs?: 'mvg' | 'lu';
+  signs?: 'mvg' | 'lu' | 'gwr';
   /** Whether it keeps left on double track (London's, Switzerland's), running round the loop on the outer track (the inner, ?reverse). */
   keepLeft?: boolean;
   /** Track gauge and sleeper length, if not standard. */

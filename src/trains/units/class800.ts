@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GWR_GREEN } from '../../brands';
 import { letterFont, letterGeometry } from '../../wallLetters';
 import { stock } from '../../stock';
 import { bias, bisect, box, flatOn, mat, mesh, meshFrom } from '../../util';
@@ -21,7 +22,7 @@ import { C180, gangway, heightAt, HW, hwAt, nosePiece, SECTION, sectionOutline, 
  * (unverified).
  */
 const C800 = {
-  green: 0x0b2e22, orange: 0xc8641c, yellow: C180.yellow, black: 0x141515, screen: 0x56636f, well: 0x2b2d2e, boxes: 0x4a4d50, under: 0x3a3b3c, doorGrey: 0x6a6f74, silver: 0xc4c8cc,
+  green: GWR_GREEN, orange: 0xc8641c, yellow: C180.yellow, black: 0x141515, screen: 0x56636f, well: 0x2b2d2e, boxes: 0x4a4d50, under: 0x3a3b3c, doorGrey: 0x6a6f74, silver: 0xc4c8cc,
   /** The roof: a flat well down the middle as wide as the black band over the nose (its half-width), boxes standing in it up to the section's own curve, their ends upright. */
   roofBand: 0.9,
   /** How far below the track's middle (rail top) the line the nose's band's edge planes meet in lies. */
