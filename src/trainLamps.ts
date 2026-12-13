@@ -15,7 +15,7 @@ import { train, trainReversed } from './trains/train';
 const HEAD_Y = 1.5;
 const TAIL_Y = 1.3;
 /** The beam: its strength (candela-like: what it gives a surface facing it 1 m off), half its angle, its soft edge's share, how much it points down (radians). */
-const BEAM = { color: 0xfff0d0, intensity: 60, angle: 0.45, penumbra: 0.6, dip: 0.04 };
+const BEAM = { color: 0xfff0d0, intensity: 60, angle: 0.7, penumbra: 0.6, dip: 0.04 };
 /** The tail lamps' glow: back from the train's end (never onto it), its strength, half its angle, its soft edge's share, how far it reaches, how much it points down. */
 const GLOW = { color: 0xff1a10, intensity: 3, angle: 0.7, penumbra: 0.8, distance: 8, dip: 0.15 };
 
