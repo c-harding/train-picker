@@ -10,7 +10,7 @@ const STOCK_GROUPS = [
   ['ubahn', ['ubahna', 'ubahn']],
   ['austria', ['railjet', 'rjkiss', 'kiss', 'desiro']],
   ['swiss', ['allegra']],
-  ['britain', ['class165', 'class180', 'class800']],
+  ['britain', ['class165', 'class180', 'class387', 'class800']],
   ['london', ['tube73']],
   ['tram', ['flexity', 'munichr']],
 ] as const;

@@ -978,3 +978,6 @@ export const CLASS_165: UnitType = {
   gangway: gangway(),
   doors: (c) => c165Layout(c).doors.filter((d) => !d.driver).map((d) => d.x),
 };
+
+// (shared with the Class 387, which has the same section and livery)
+export { C165, SECTION_165, gangway as gangway165 };

@@ -72,6 +72,8 @@ export const TRAINS: Record<LocoKind, TrainEntry> = {
   icel: { length: 13.72, carriages: 6, brakes: 'intercity', performance: { pull: 0.68, power: 14.5 }, topSpeed: 230, platform: 0.76, load: () => import('./units/icel').then((m) => ({ traction: m.ICEL })) },
   // The Class 165/1 (three cars, 3 × 261 kW at the engines over about 112 t: four fifths of it at the rails; its weight and pull unverified; 90 mph)
   class165: { length: 23.5, carriages: 3, brakes: 'regional', performance: { pull: 0.8, power: (0.8 * 3 * 261e3) / 112e3 }, topSpeed: 145, platform: 0.915, keepLeft: true, signs: 'gwr', load: () => import('./units/class165').then((m) => ({ traction: m.CLASS_165 })) },
+  // The Class 387/1 (four cars, 1.68 MW over about 175 t: its weight unverified; 110 mph)
+  class387: { length: 19.7, carriages: 4, brakes: 'regional', performance: { pull: 1.0, power: 1.68e6 / 175e3 }, topSpeed: 177, platform: 0.915, keepLeft: true, signs: 'gwr', load: () => import('./units/class387').then((m) => ({ traction: m.CLASS_387 })) },
   // The Class 180 (five cars, 2,796 kW at the engines over 252.5 t: four fifths of it at the rails; its pull and its platforms' height, Britain's standard, unverified)
   class180: { length: 23.03, carriages: 5, brakes: 'intercity', performance: { pull: 0.6, power: (0.8 * 2796e3) / 252.5e3 }, topSpeed: 201, platform: 0.915, keepLeft: true, load: () => import('./units/class180').then((m) => ({ traction: m.CLASS_180 })) },
   // The Class 800 under the wires (five cars, about 2.6 MW at the rails over 243 t; its pull unverified; its service speed 125 mph)
