@@ -19,7 +19,10 @@ export function setWeather(v: typeof weather): void {
 /** Each weather's sky (and fog: at dusk, the horizon's colour), ground, sky light (its colour from overhead and from the ground, its strength) and sun (colour, strength). */
 const LOOK: Record<Weather, { sky: number; ground: number; hemiSky: number; hemiGround: number; hemi: number; sunColor: number; sun: number }> = {
   clear: { sky: 0xbfe3ff, ground: 0x7cc56b, hemiSky: 0xffffff, hemiGround: 0x5a7d3a, hemi: 1.4, sunColor: 0xfff4e0, sun: 2.4 },
-  snow: { sky: 0xd5dce3, ground: 0xe9eef3, hemiSky: 0xffffff, hemiGround: 0xc9d2da, hemi: 1.5, sunColor: 0xfff4e0, sun: 1.5 },
+  // (overcast: a cool, weak sun, most of the light from the whole sky, so the snow stays as blue-grey as the
+  // sky; the snow, white and lit by all of the sky, throwing back nearly as much as the sky gives, so what
+  // faces down (the tunnel's roof by its mouth, under the arch) isn't left dark)
+  snow: { sky: 0xd5dce3, ground: 0xe9eef3, hemiSky: 0xf4f8ff, hemiGround: 0xe9eef3, hemi: 2.1, sunColor: 0xeef3ff, sun: 0.8 },
   rain: { sky: 0x9fa9b3, ground: 0x5a8f4e, hemiSky: 0xffffff, hemiGround: 0x46603a, hemi: 1.25, sunColor: 0xfff4e0, sun: 0.9 },
   dusk: { sky: 0x8a7186, ground: 0x7cc56b, hemiSky: 0x8a86b0, hemiGround: 0x3a3a2c, hemi: 0.45, sunColor: 0xff8040, sun: 0.7 },
 };
