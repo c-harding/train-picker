@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { box, mat, mesh } from '../../util';
+import { bias, box, mat, mesh } from '../../util';
 import { RAIL_TOP } from '../../railway';
 
 /** The 423's passenger doors: total width (two leaves) and each leaf's window width. */
@@ -149,12 +149,18 @@ export function curveRoofEnd(geo: THREE.BufferGeometry, endX: number, back: numb
   geo.computeVertexNormals();
 }
 
-/** Lamp materials: lit, or off (10% of the light, so they still read as lamps); tagged with their kind (see setEndLamps). */
+/**
+ * Lamp materials: lit, or off (dim, so they still read as lamps); tagged with their kind (see setEndLamps).
+ * Lit, far brighter than any lit surface (as a lamp is), so fog dims them only once it's thick
+ * enough to hide them, rather than greying them as it greys the white paint round them. Biased as far
+ * forward as the decals they sit on (rings, panels: up to bias(4)), so seen from afar, where a decal's
+ * bias pulls it forward by more than a lamp stands proud, the decal doesn't cover the lamp.
+ */
 export const lampMaterial = (kind: 'white' | 'red', lit: boolean, dual = false) => {
   const m =
     kind === 'white'
-      ? mat(lit ? 0xfff6d8 : 0x3a3936, { emissive: 0xfff0c0, emissiveIntensity: lit ? 1.2 : 0.12 })
-      : mat(lit ? 0xb5121b : 0x2a0c0e, { emissive: 0x5a0000, emissiveIntensity: lit ? 0.8 : 0.08 });
+      ? mat(lit ? 0xfff6d8 : 0x3a3936, { emissive: 0xfff0c0, emissiveIntensity: lit ? 12 : 0.12, ...bias(4) })
+      : mat(lit ? 0xb5121b : 0x2a0c0e, { emissive: 0x5a0000, emissiveIntensity: lit ? 8 : 0.08, ...bias(4) });
   m.userData.lamp = kind;
   m.userData.dual = dual;
   return m;

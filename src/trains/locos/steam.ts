@@ -63,7 +63,8 @@ function makeLoco(): Car {
   const red = mat(0xb3202a, { roughness: 0.5 });
   const coal = mat(0x0e0e0f, { roughness: 1 });
   const glassMat = mat(0x1b2631, { roughness: 0.2 });
-  const lamp = mat(0xfff6d8, { emissive: 0xfff0c0, emissiveIntensity: 1.2 });
+  // (as bright as the units' lit lamps: see lampMaterial)
+  const lamp = mat(0xfff6d8, { emissive: 0xfff0c0, emissiveIntensity: 12 });
   const W = L.width;
   const deckH = L.deckTop - L.deckBottom;
 
