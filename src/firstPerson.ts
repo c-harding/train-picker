@@ -246,8 +246,14 @@ export function driverView(dt: number): void {
     const inward = -(ox * side.x + oz * side.z);
     leanSide = Math.sign(inward) * (onTrack.track === 2 ? -1 : 1) || 1;
   }
-  // Near plane close in, so a steam cab's boiler and the train's side beside a leaning head aren't sliced
-  setCameraNear(0.25);
+  // Near plane close in, so a steam cab's boiler and the train's side beside a leaning head aren't
+  // sliced; closer still as the view widens, so the cab's side just beside the eye (0.2 m off, say)
+  // isn't sliced off in the frame's corners (but no closer than it needs: the depth buffer's
+  // precision in the distance goes with it)
+  {
+    const corner = Math.atan(Math.tan(THREE.MathUtils.degToRad(driverFov) / 2) * Math.hypot(1, camera.aspect));
+    setCameraNear(Math.min(0.25, 0.2 / Math.tan(corner)));
+  }
   // Leaning out (on the platform's side, leanSide): the head swings out on a circle facing
   // sideways, so it rounds the cab's corner rather than passing through its wall, then turns
   // on the spot to look back. The downward tilt blends over the whole move.
