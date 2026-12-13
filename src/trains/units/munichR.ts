@@ -743,6 +743,8 @@ function rOutline(nose: boolean, len: number): [number, number][] {
 }
 
 export const MUNICH_R: UnitType = {
+  // (the driver's window behind the windscreen's pillar: its front part, where the driver sits; about)
+  driverWindow: () => R22.cab.screenRear + R22.cab.toWindow + 0.6,
   powerSupply: 'overhead',
   nose: R_NOSE,
   spec: MUNICH_R_SPEC,

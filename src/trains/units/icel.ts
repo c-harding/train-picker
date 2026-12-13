@@ -1172,6 +1172,7 @@ function iclDrawbars(): Drawbar[] {
 }
 
 export const ICEL: UnitType = {
+  driverWindow: () => (ICL.door[0] + ICL.door[1]) / 2,
   powerSupply: 'overhead', nose: ICEL_NOSE, spec: ICEL_SPEC, form: icelFormation, cabBody: () => 2.0, endWheelbase: 2.6, unitGap: 0.48, bogies: iclBogies, drawbars: iclDrawbars, gangwayAxles: ICL.dark,
   joint: () => [RAIL_TOP + ICL.cab.greyTop, RAIL_TOP + ICL.cab.lowEaves + 0.1], build: (c, i) => (c.role === 'power' ? makeIceLLoco(c, i) : makeIceLCar(c, i)), doors: iclDoors,
 };

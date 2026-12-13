@@ -963,6 +963,7 @@ const C165_NOSE: NoseType = {
 };
 
 export const CLASS_165: UnitType = {
+  driverWindow: () => C165.cab.door,
   powerSupply: null,
   nose: C165_NOSE,
   spec: C165_SPEC,

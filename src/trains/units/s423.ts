@@ -220,4 +220,4 @@ function s423Cab(c: NoseCtx): void {
   driverDoorWindow(c, dx, bb + S423_WIN.centre, y1 - S423_TOP_STRIPE.h);
 }
 
-export const S423: UnitType = { powerSupply: 'overhead', nose: S423_NOSE, spec: S423_SPEC, form: unitRun(unitsOfFour), pantos: MIDDLE_PANTOS, build: make423Car };
+export const S423: UnitType = { driverWindow: () => S423_LAYOUT.cabDoorX, powerSupply: 'overhead', nose: S423_NOSE, spec: S423_SPEC, form: unitRun(unitsOfFour), pantos: MIDDLE_PANTOS, build: make423Car };

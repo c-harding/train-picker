@@ -300,4 +300,7 @@ function lintSkirt(c: NoseCtx): void {
   skirtStrip(c, LINT_FRONT.blackU, bb - 0.5, mat(0x141517, { roughness: 0.6, side: THREE.DoubleSide }), false);
 }
 
-export const LINT: UnitType = { powerSupply: null, nose: LINT_NOSE, spec: LINT_SPEC, form: unitRun(lintUnits), build: makeLintCar, doors: (c) => lintLayout(c).doors, inset: (c, front) => lintLayout(c)[front ? 'insetFront' : 'insetRear'] };
+export const LINT: UnitType = {
+  // (the cab's side window ends square where the nose's slope reaches the top: near that back edge; about)
+  driverWindow: () => LINT_SPEC.dim.nose - 0.3,
+  powerSupply: null, nose: LINT_NOSE, spec: LINT_SPEC, form: unitRun(lintUnits), build: makeLintCar, doors: (c) => lintLayout(c).doors, inset: (c, front) => lintLayout(c)[front ? 'insetFront' : 'insetRear'] };

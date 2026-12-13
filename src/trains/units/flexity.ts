@@ -771,6 +771,8 @@ const TRAM_NOSE: NoseType = {
 };
 
 export const FLEXITY: UnitType = {
+  // (the driver's window: from the nose's top back to the cab door's border)
+  driverWindow: () => (consist.dim.nose + FX.doorBorder) / 2,
   powerSupply: 'overhead',
   nose: TRAM_NOSE,
   spec: FLEXITY_SPEC,

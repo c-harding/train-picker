@@ -350,6 +350,7 @@ function s481Lamps(c: NoseCtx): void {
 }
 
 export const S481: UnitType = {
+  driverWindow: () => consist.dim.nose + noseRound() + S81.cabDoor.front + S81.cabDoor.w / 2,
   powerSupply: 'thirdRail', nose: S481_NOSE, spec: S481_SPEC, shuntingEnds: true, build: make481Car, doors: (c) => s481Layout(c).doors,
   form: unitRun((n) => rankedUnits(n, { 2: 0, 3: 1, 1: 2 })), // an odd count puts a three-car unit in front, not a lone car at the back
   cabBody: () => noseRound() + S81.cabDoor.front + S81.cabDoor.w + 0.15,

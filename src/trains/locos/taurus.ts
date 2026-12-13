@@ -211,5 +211,7 @@ function addTaurusBogies(g: THREE.Group, dark: THREE.Material, darker: THREE.Mat
 /** The Taurus, drawing its power from the overhead line. */
 export const TAURUS_LOCO: LocoType = {
   vehicle: 'loco', build: makeTaurus, powerSupply: 'overhead', form: () => [],
+  // (the cab's side window, just behind the nose's slope; about)
+  driverWindow: () => CAB_NOSE_LEN - 0.2,
   lead: () => ({ width: TAURUS.width, length: 2 * TAURUS.half, bogieSpacing: 2 * TAURUS.bogieX, bufferSetback: ELECTRIC_BUFFER_SHORTEN }),
 };

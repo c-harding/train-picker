@@ -10,25 +10,37 @@ import type { DESIRO_ML } from './kit/desiroCar';
  * height `eye`, `r` ahead of a pivot in the cab, and leant out `r` to the pivot's right, beside the body.
  * Steam looks through the cab's right front window; otherwise the pivot is 1.4 m behind the nose tip.
  */
-export function driverPose(): { x0: number; z0: number; r: number; eye: number } {
+/**
+ * The driver's eye, along the front vehicle from its centre (forward positive) and across it: seated
+ * (x0, z0), and leaning out at a station, beside the body at the side window (xLean, zOut).
+ */
+export function driverPose(): { x0: number; z0: number; xLean: number; zOut: number; eye: number } {
   const zOut = consist.leadWidth / 2 + 0.35; // head out beside the body
   const steam = consist.loco?.spec;
   if (steam) {
+    // (leaning out of the cab's side as far behind the seat as it's in from the side)
     const z0 = steam.width / 2 - 0.5 + 0.22;
-    return { x0: steam.cabX + steam.cabL / 2 + 0.05, z0, r: zOut - z0, eye: steam.cabShoulder - 0.164 + 0.15 };
+    const x0 = steam.cabX + steam.cabL / 2 + 0.05;
+    return { x0, z0, xLean: x0 - (zOut - z0), zOut, eye: steam.cabShoulder - 0.164 + 0.15 };
   }
   const tip = consist.leadLength / 2;
   const eye = RAIL_TOP + (consist.unit?.driverEye ?? 2.7);
-  // (in a seat off the middle: leaning out to the side beside it, as far behind it as it's off the side)
+  const xLean = tip - ((consist.unit ?? consist.loco)?.driverWindow?.() ?? 1.4);
+  // (in a seat off the middle, or on it a little ahead of the tip)
   const seat = consist.unit?.driverSeat;
-  if (seat) return { x0: tip - seat.back, z0: seat.side, r: zOut - seat.side, eye };
-  return { x0: tip - 1.4 + zOut, z0: 0, r: zOut, eye };
+  if (seat) return { x0: tip - seat.back, z0: seat.side, xLean, zOut, eye };
+  return { x0: tip - 1.4 + zOut, z0: 0, xLean, zOut, eye };
 }
 
 /** Where the driver leans out of the side window, along the front vehicle from its centre (forward positive). */
 export function driverLeanX(): number {
-  const { x0, r } = driverPose();
-  return x0 - r; // the pivot's x
+  return driverPose().xLean;
+}
+
+/** How far ahead of the front vehicle's centre the driver's eye ever is: seated, or leaning out if that's further forward. */
+export function driverEyeX(): number {
+  const { x0, xLean } = driverPose();
+  return Math.max(x0, xLean);
 }
 
 /** The current train: its type and everything deriveStock derives from its stock. */

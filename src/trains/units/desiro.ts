@@ -184,7 +184,7 @@ function desiroSkirt(c: NoseCtx): void {
   plainSkirt(c, c.bb - (RAIL_TOP + consist.desiro!.noseSkirt), consist.desiro!.black);
 }
 
-const desiroFamily = (spec: UnitType['spec'], form: UnitType['form'], L: typeof DESIRO_ML): UnitType => ({ ...DESIRO_UNIT, powerSupply: 'overhead', nose: DESIRO_NOSE, spec, form, desiro: L, endWheelbase: L.wheelbase });
+const desiroFamily = (spec: UnitType['spec'], form: UnitType['form'], L: typeof DESIRO_ML): UnitType => ({ ...DESIRO_UNIT, powerSupply: 'overhead', nose: DESIRO_NOSE, spec, form, desiro: L, endWheelbase: L.wheelbase, driverWindow: () => (L.driverWin.x[0] + L.driverWin.x[1]) / 2 });
 export const DESIRO = desiroFamily(DESIRO_SPEC, unitRun(unitsOfFour), DESIRO_ML);
 export const KISS = desiroFamily(KISS_SPEC, unitRun((n) => flirtUnits(n, KISS_UNIT_RANK)), KISS_L);
 export const RJ_KISS = desiroFamily(KISS_SPEC, unitRun((n) => flirtUnits(n, KISS_UNIT_RANK)), KISS_RJ_L);

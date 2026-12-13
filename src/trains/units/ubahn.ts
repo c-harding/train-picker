@@ -622,5 +622,5 @@ function aLamps(c: NoseCtx): void {
   lampOn(g, p.clone().addScaledVector(n, 0.012), n, 0.06, lampMaterial('white', o.frontOfTrain));
 }
 
-export const UBAHN_C2: UnitType = { ...C2_UNIT, powerSupply: 'thirdRail', nose: C2_NOSE, spec: UBAHN_C2_SPEC, form: unitRun((n) => rankedUnits(n, UBAHN_UNIT_RANK)), cabBody: () => noseRound() + 0.15, build: makeC2Car, doors: (c) => ubahnLayout(c).doors };
-export const UBAHN_A: UnitType = { ...C2_UNIT, powerSupply: 'thirdRail', nose: A_NOSE, spec: UBAHN_A_SPEC, drawbars: () => metroDrawbars(UBA.under), shortCoupled: true, form: unitRun((n) => rankedUnits(n, { 2: 0, 1: 1 })), cabBody: () => noseRound() + UBA.cabDoor.front + UBA.cabDoor.w + 0.15, build: makeACar, doors: (c) => aLayout(c).doors };
+export const UBAHN_C2: UnitType = { ...C2_UNIT, driverWindow: () => consist.dim.nose + noseRound() - UB.cabDoor.back - UB.cabDoor.w / 2, powerSupply: 'thirdRail', nose: C2_NOSE, spec: UBAHN_C2_SPEC, form: unitRun((n) => rankedUnits(n, UBAHN_UNIT_RANK)), cabBody: () => noseRound() + 0.15, build: makeC2Car, doors: (c) => ubahnLayout(c).doors };
+export const UBAHN_A: UnitType = { ...C2_UNIT, driverWindow: () => consist.dim.nose + noseRound() + UBA.cabDoor.front + UBA.cabDoor.w / 2, powerSupply: 'thirdRail', nose: A_NOSE, spec: UBAHN_A_SPEC, drawbars: () => metroDrawbars(UBA.under), shortCoupled: true, form: unitRun((n) => rankedUnits(n, { 2: 0, 1: 1 })), cabBody: () => noseRound() + UBA.cabDoor.front + UBA.cabDoor.w + 0.15, build: makeACar, doors: (c) => aLayout(c).doors };

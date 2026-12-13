@@ -61,6 +61,7 @@ const ALLEGRA_NOSE: NoseType = {
   extras: allegraExtras,
 };
 export const ALLEGRA: UnitType = {
+  driverWindow: () => ALLEGRA_L.cabDoor!.centre,
   powerSupply: 'overhead', nose: ALLEGRA_NOSE, spec: ALLEGRA_SPEC, desiro: ALLEGRA_L, glass: [0x1a2128, 0.3],
   joint: () => [RAIL_TOP + 0.25, RAIL_TOP + 3.0], // from the skirt's bottom to just under the grey roof
   build: makeDesiroCar, form: allegraForm,

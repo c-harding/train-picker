@@ -254,12 +254,16 @@ export function driverView(dt: number): void {
     const corner = Math.atan(Math.tan(THREE.MathUtils.degToRad(driverFov) / 2) * Math.hypot(1, camera.aspect));
     setCameraNear(Math.min(0.25, 0.2 / Math.tan(corner)));
   }
-  // Leaning out (on the platform's side, leanSide): the head swings out on a circle facing
-  // sideways, so it rounds the cab's corner rather than passing through its wall, then turns
+  // Leaning out (on the platform's side, leanSide): the head swings out, facing sideways, round
+  // to the side window, so it rounds the cab's corner rather than passing through its wall, then turns
   // on the spot to look back. The downward tilt blends over the whole move.
-  const { x0, z0, r, eye } = back && front.localBox ? { ...driverPose(), x0: driverPose().x0 - consist.leadLength / 2 - front.localBox.min.x } : driverPose();
+  // (driven from the back: measured from the last car's back instead)
+  const pose = driverPose();
+  const shift = back && front.localBox ? -consist.leadLength / 2 - front.localBox.min.x : 0;
+  const [x0, xLean, { z0, zOut, eye }] = [pose.x0 + shift, pose.xLean + shift, pose];
   const swing = (Math.PI / 2) * Math.min(1, k / 0.5);
-  const pos = new THREE.Vector3(x0 - r + r * Math.cos(swing), eye, leanSide * (z0 + r * Math.sin(swing)));
+  // (from the seat out sideways first, then back along the side to the window: a quarter ellipse)
+  const pos = new THREE.Vector3(xLean + (x0 - xLean) * Math.cos(swing), eye, leanSide * (z0 + (zOut - z0) * Math.sin(swing)));
   const yaw = leanSide * (k <= 0.5 ? swing : THREE.MathUtils.lerp(Math.PI / 2, LEAN_BACK_YAW, (k - 0.5) / 0.5));
   const pitch = THREE.MathUtils.lerp(Math.atan2(-1.2, 30), Math.atan2(-1.0, 25), k);
   for (const code of lookHeld) lookBy(LOOK_KEYS[code][0] * 1.2 * dt, LOOK_KEYS[code][1] * 1.2 * dt);

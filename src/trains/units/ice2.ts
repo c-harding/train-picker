@@ -652,4 +652,7 @@ function ice2Drawbars(cars: Car[]): Drawbar[] {
   return consist.unitCars.flatMap((c, k) => (k < consist.unitCars.length - 1 && c.cabRear && consist.unitCars[k + 1].cabFront ? [{ mesh: mesh(new THREE.BoxGeometry(0.32, 0.28, 1), mat(0x2a2e31, { roughness: 0.8 })), k, inA: cars[k].coupler!.back, inB: cars[k + 1].coupler!.back, y: cars[k].coupler!.y }] : []));
 }
 
-export const ICE2: UnitType = { powerSupply: 'overhead', nose: ICE2_NOSE, spec: ICE2_SPEC, form: ice2Formation, cabBody: () => 0.3, ownBogies: true, plainAxles: true, drawbars: ice2Drawbars, endWheelbase: 2.5, build: makeIceCar, doors: (c) => iceLayout(c).doors, single: iceSingle, inset: iceBogieInset };
+export const ICE2: UnitType = {
+  // (the side window tapers forward to a point: near its tall back edge; about)
+  driverWindow: () => ICE.sideWin.back - 0.4,
+  powerSupply: 'overhead', nose: ICE2_NOSE, spec: ICE2_SPEC, form: ice2Formation, cabBody: () => 0.3, ownBogies: true, plainAxles: true, drawbars: ice2Drawbars, endWheelbase: 2.5, build: makeIceCar, doors: (c) => iceLayout(c).doors, single: iceSingle, inset: iceBogieInset };

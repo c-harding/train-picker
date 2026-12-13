@@ -669,6 +669,7 @@ const C180_NOSE: NoseType = {
 };
 
 export const CLASS_180: UnitType = {
+  driverWindow: () => C180.cab.door,
   powerSupply: null,
   nose: C180_NOSE,
   spec: C180_SPEC,

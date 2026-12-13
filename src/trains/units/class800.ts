@@ -1238,6 +1238,9 @@ const C800_NOSE: NoseType = {
 };
 
 export const CLASS_800: UnitType = {
+  // (the cab's side window's middle, whether or not there's a driver's door: its glass from its upright back edge
+  // forward to 2.92 m behind the tip, where its bottom meets the nose's curve, as built)
+  driverWindow: () => (C800.cab.driver - 1.5 * C800.cab.driverW + 2.92) / 2,
   powerSupply: 'overhead',
   nose: C800_NOSE,
   spec: C800_SPEC,

@@ -2,7 +2,7 @@ import { t } from './i18n';
 import { parseLabel } from './sign';
 import { bisect, mod } from './util';
 import { neverPicked, randInt } from './names';
-import { consist, driverLeanX } from './trains/consist';
+import { consist, driverEyeX } from './trains/consist';
 
 import { type Run, state, type Station, type Trip } from './state';
 import * as THREE from 'three';
@@ -224,9 +224,9 @@ function arrive(winner: Station): void {
  * too, so it can't see out (sight lines go both ways), a metre to spare.
  */
 export function tunnelStartS(): number {
-  // (s grows out of the tunnel: the eye, driverLeanX() ahead of the front vehicle's centre, a metre
+  // (s grows out of the tunnel: the eye, at most driverEyeX() ahead of the front vehicle's centre, a metre
   // deeper than the angle; the front vehicle's centre leadAhead ahead of the middle)
-  const lead = view.mode === 'driver' ? driverLeanX() + 1 : consist.front;
+  const lead = view.mode === 'driver' ? driverEyeX() + 1 : consist.front;
   return tunnelCurveX - tunnelHiddenAngle() * state.radius - lead - consist.leadAhead;
 }
 

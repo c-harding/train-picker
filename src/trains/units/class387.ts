@@ -892,6 +892,7 @@ function c387Seat(): { back: number; side: number } {
 }
 
 export const CLASS_387: UnitType = {
+  driverWindow: () => C387.cabDoor.mid,
   powerSupply: 'overhead',
   nose: C387_NOSE,
   spec: C387_SPEC,

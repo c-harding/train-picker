@@ -257,6 +257,7 @@ function flirtSkirt(c: NoseCtx): void {
 }
 
 export const FLIRT: UnitType = {
+  driverWindow: () => FLIRT_DRIVER_DOOR.centre,
   powerSupply: 'overhead', nose: FLIRT_NOSE, spec: FLIRT_SPEC, form: unitRun(flirtUnits), endWheelbase: 2.6, joint: () => [consist.dim.bodyBottom + 0.05, consist.dim.eaves - 0.03], build: makeFlirtCar, doors: flirtDoors,
   // Raised at the front of the second car, folded at the rear of the second-last
   pantos: (i, m) => [i === Math.min(1, m - 1) ? 'raised' : null, i === m - 1 - Math.min(1, m - 1) ? 'folded' : null],

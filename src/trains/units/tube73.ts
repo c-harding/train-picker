@@ -763,6 +763,7 @@ const TUBE_NOSE: NoseType = {
 
 /** The train: 3-car units, two to a train as run. */
 export const TUBE_1973: UnitType = {
+  driverWindow: () => consist.dim.nose + T.cab[0] + T.cabDoor / 2,
   ...metroBogies(T),
   // (each unit a driving motor car, a trailer and an uncoupling non-driving motor car, the two coupled
   // at the latter, as close as the cars within a unit)
