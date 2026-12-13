@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { letterFont, letterGeometry } from '../../wallLetters';
 import { stock } from '../../stock';
-import { bias, bisect, box, flatOn, mat, mesh, meshFrom } from '../../util';
+import { bias, box, flatOn, mat, mesh, meshFrom } from '../../util';
 import { RAIL_TOP } from '../../railway';
 import type { Car, CarEnds, UnitCar, UnitType } from '../types';
 import { consist, lastOfTrain } from '../consist';
@@ -12,6 +12,7 @@ import { addGangwaySurround, COACH_ROOF, GANGWAY } from '../kit/carriage';
 import { addDbLogo, addFittedLetters, branded } from '../kit/lettering';
 import { bogieInset, flirtUnits, UNIT_WHEEL_R, unitBody, unitRun, unitRunningGear, type UnitSpec } from '../kit/units';
 import { gridFill, sealed } from '../kit/fill';
+import { ukSection } from '../kit/ukSection';
 import { buildNose, type NoseCtx, type NoseFrame, type NoseType, plainSkirt, skirtStrip } from '../kit/nose';
 
 /**
@@ -78,46 +79,13 @@ export const C180 = {
 export const yAt = (h: number) => RAIL_TOP + h;
 export const HW = 2.73 / 2;
 
-/**
- * The section's pieces, heights above the rails: below the widest point an arc (radius lowR,
- * tangent to the leaning side at the windows' bottom, its bottom edge C180.tuck in), the leaning
- * side, the shoulder's fillet (tangent to the side and the roof's arc), the roof's arc.
- */
-export const SECTION = (() => {
-  const { lean: a, roofR: Rr, shoulderR: Rs, tuck, top: H } = C180;
-  const yWB = C180.win[0];
-  const s = Math.sin(a);
-  // The lower arc's radius R: (H1 − R·s)² = 2·R·tuck − tuck², H1 the windows' bottom over the body's bottom (the smaller root)
-  const H1 = yWB - C180.bottom;
-  const b = 2 * H1 * s + 2 * tuck;
-  const lowR = (b - Math.sqrt(b * b - 4 * s * s * (H1 * H1 + tuck * tuck))) / (2 * s * s);
-  const yWide = yWB - lowR * s;
-  const xWB = HW - lowR * (1 - Math.cos(a));
-  // The fillet's centre: Rs in from the side's line (outward normal n = (cos a, sin a)), Rr − Rs from the roof's centre
-  const yO = H - Rr;
-  const d = Math.cos(a) * xWB + s * yWB;
-  const phi = a + Math.acos((d - Rs - s * yO) / (Rr - Rs));
-  const cx = (Rr - Rs) * Math.cos(phi);
-  const cy = yO + (Rr - Rs) * Math.sin(phi);
-  return { lowR, yWide, yWB, xWB, yO, cx, cy, ySide: cy + Rs * s, yRoof: yO + Rr * Math.sin(phi) };
-})();
-
+/** The section (see ukSection): the Mark 3's. */
+const SECTION_180 = ukSection({ hw: HW, top: C180.top, roofR: C180.roofR, lean: C180.lean, shoulderR: C180.shoulderR, tuck: C180.tuck, bottom: C180.bottom, winBottom: C180.win[0] });
+export const SECTION = SECTION_180.S;
 /** The body's half-width at height y (above the rails' top). */
-export function hwAt(y: number): number {
-  const h = y - RAIL_TOP;
-  const S = SECTION;
-  if (h <= S.yWB) return HW - S.lowR + Math.sqrt(Math.max(0, S.lowR ** 2 - (h - S.yWide) ** 2));
-  if (h <= S.ySide) return S.xWB - (h - S.yWB) * Math.tan(C180.lean);
-  if (h <= S.yRoof) return S.cx + Math.sqrt(Math.max(0, C180.shoulderR ** 2 - (h - S.cy) ** 2));
-  return Math.sqrt(Math.max(0, C180.roofR ** 2 - (h - S.yO) ** 2));
-}
-
-/** The 180's body, cab and cab bogie: its eaves where the shoulder meets the roof's arc. */
+export const hwAt = SECTION_180.hwAt;
 /** The height on the upper body (above the windows' bottom) where it's z across. */
-export function heightAt(z: number): number {
-  const [lo, hi] = bisect(yAt(SECTION.yWB), yAt(C180.top), (y) => hwAt(y) > z);
-  return (lo + hi) / 2;
-}
+export const heightAt = SECTION_180.heightAt;
 /** The black band along the roof and down the nose above the windscreen: as wide as the windscreen (its half-width), and where it starts on the body's sides. */
 const roofBand = () => {
   const z = C180.front.screenW / 2;
@@ -134,26 +102,9 @@ const C180_SPEC: UnitSpec = {
   endBogie: 3.83,
 };
 
-/** Heights up the section, from the body's bottom to its top, finer round the curves; and each of `exact` (by default where the roof's black band starts, so it starts there and not at the next height up). */
-function sectionHeights(exact = [roofBand().from]): number[] {
-  const ys: number[] = [];
-  const add = (h0: number, h1: number, n: number) => {
-    for (let i = 0; i < n; i++) ys.push(yAt(h0 + ((h1 - h0) * i) / n));
-  };
-  const S = SECTION;
-  add(C180.bottom, S.yWB, 16);
-  add(S.yWB, S.ySide, 2);
-  add(S.ySide, S.yRoof, 8);
-  add(S.yRoof, C180.top, 16);
-  ys.push(yAt(C180.top));
-  for (const y of exact) if (!ys.some((q) => Math.abs(q - y) < 1e-6)) ys.splice(ys.findIndex((q) => q > y), 0, y);
-  return ys;
-}
-
-/** The section's outline from its right bottom over the roof to its left bottom: [z, y] (each of `exact` among its heights: see sectionHeights). */
-export function sectionOutline(exact?: number[]): [number, number][] {
-  const ys = sectionHeights(exact);
-  return [...ys.map((y): [number, number] => [hwAt(y), y]), ...ys.slice(0, -1).reverse().map((y): [number, number] => [-hwAt(y), y])];
+/** The section's outline from its right bottom over the roof to its left bottom: [z, y] (each of `exact` among its heights: by default where the roof's black band starts, so it starts there and not at the next height up). */
+export function sectionOutline(exact = [roofBand().from]): [number, number][] {
+  return SECTION_180.outline(exact);
 }
 
 /** The outline swept from x0 to x1, from its point i0 to i1 (smooth normals). */

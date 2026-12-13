@@ -157,8 +157,12 @@ export interface NoseCtx extends NoseFrame {
   normal: (t: number, u: number) => THREE.Vector3;
   tAtY: (u: number, y: number) => number;
   tAtYRaw: (u: number, y: number) => number;
-  /** A band of the surface from t0(u) to t1(u), u0 to u1, standing out by `out`. */
-  patch: (t0: (u: number) => number, t1: (u: number) => number, u0: number, u1: number, out: number, material: THREE.Material) => void;
+  /**
+   * A band of the surface from t0(u) to t1(u), u0 to u1, standing out by `out`; its columns spaced
+   * as `spacing` has them (where, from u0 to u1, the share s of the way across lies), else evenly
+   * round a circle's arc; `cols` of them (else 64).
+   */
+  patch: (t0: (u: number) => number, t1: (u: number) => number, u0: number, u1: number, out: number, material: THREE.Material, spacing?: (u0: number, u1: number, s: number) => number, cols?: number) => void;
   gridMesh: (rows: number, cols: number, at: (i: number, j: number) => THREE.Vector3, m: THREE.Material) => THREE.Mesh;
   /** Draws only the front of a mesh on the cut face. */
   frontOnly: (mm: THREE.Mesh) => void;
@@ -367,14 +371,14 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
   const tAtY = tAtYRaw;
   const cutY = cutSpec ? RAIL_TOP + cutSpec.y : NaN;
   if (cutSpec) cutX = surfRaw(tAtY(0, cutY), 0).x;
-  const patch = (t0: (u: number) => number, t1: (u: number) => number, u0: number, u1: number, out: number, material: THREE.Material) => {
+  const patch = (t0: (u: number) => number, t1: (u: number) => number, u0: number, u1: number, out: number, material: THREE.Material, spacing?: (u0: number, u1: number, s: number) => number, ncols = 64) => {
     // (rows up the outline at most 1/ROWS of all of it apart: finely enough that between them, over
     // the shoulders' tight curve, it sags inside the flanks' edge by well under a millimetre; each
     // column's ends exact however few)
     const ROWS = 96;
     // (across as finely as any roof's arch, so the nose's top edge covers the roof's end at the
     // shoulders; and however narrow, as many columns: its ends, found on each, follow its outline)
-    const nu = 64;
+    const nu = ncols;
     const th0 = Math.acos(THREE.MathUtils.clamp(u0, -1, 1));
     const th1 = Math.acos(THREE.MathUtils.clamp(u1, -1, 1));
     const pos: number[] = [];
@@ -382,7 +386,7 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
     const cutV: boolean[] = []; // vertices in the cut-off part, ahead of the cut face
     // (each column's u and ends found once)
     const cols = Array.from({ length: nu + 1 }, (_, j) => {
-      const u = Math.cos(th0 + ((th1 - th0) * j) / nu);
+      const u = spacing ? spacing(u0, u1, j / nu) : Math.cos(th0 + ((th1 - th0) * j) / nu);
       return { u, tb: t0(u), te: t1(u) };
     });
     const nt = Math.max(1, Math.ceil(ROWS * Math.max(...cols.map((c) => Math.abs(c.te - c.tb))) - 1e-9));
