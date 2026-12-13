@@ -33,9 +33,48 @@ export const trackShade = (along: number) =>
 
 /** The tunnel mouth's middle (set by makeTerrain), as a shader uniform. */
 const tunnelMouth = { value: new THREE.Vector3() };
+
+/**
+ * The train's lamps as they light the tunnel (set each frame: see trainLamps.ts): the headlights'
+ * beam ahead of its front, the tail lamps' red glow behind its back. Each from a point, along a
+ * direction, within a cone (the cosines of its edge and of where it's full), its colour (its
+ * strength in it), fading with distance past `range`.
+ */
+export const trainLamps = {
+  lampPos: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+  lampDir: { value: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0)] },
+  lampColor: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
+  lampCone: { value: [new THREE.Vector2(0.9, 0.97), new THREE.Vector2(0.2, 0.7)] },
+  lampRange: { value: [15, 3] },
+};
+const LAMP_UNIFORMS = `
+uniform vec3 lampPos[2];
+uniform vec3 lampDir[2];
+uniform vec3 lampColor[2];
+uniform vec2 lampCone[2];
+uniform float lampRange[2];
+varying vec3 vLampWorld;`;
+/** The lamps' light on a point, of the colour it has unshaded (lampAlbedo), seen face on or not (its facet's normal from the screen). */
+const LAMP_LIGHT = `
+{
+  vec3 lampN = normalize(cross(dFdx(vLampWorld), dFdy(vLampWorld)));
+  for (int i = 0; i < 2; i++) {
+    vec3 toPoint = vLampWorld - lampPos[i];
+    float d = length(toPoint);
+    vec3 l = toPoint / max(d, 1e-4);
+    float cone = smoothstep(lampCone[i].x, lampCone[i].y, dot(l, lampDir[i]));
+    float r = lampRange[i];
+    float fall = (1.0 - smoothstep(4.0 * r, 6.0 * r, d)) / (1.0 + d * d / (r * r));
+    outgoingLight += lampAlbedo * lampColor[i] * cone * fall * abs(dot(lampN, l));
+  }
+}
+`;
+
 /**
  * Fog for things inside the tunnel: as thick as at the mouth, no thicker with depth. Fog is daylit
- * air between the eye and what it sees; in the tunnel there's no daylight in the air to add.
+ * air between the eye and what it sees; in the tunnel there's no daylight in the air to add. And
+ * the train's lamps lighting them (see trainLamps): the colour they're painted darker with depth
+ * stands for the daylight reaching in, which the lamps add to, lighting their own colour.
  */
 export function tunnelFog<T extends THREE.Material>(m: T): T {
   const before = m.onBeforeCompile.bind(m);
@@ -43,8 +82,22 @@ export function tunnelFog<T extends THREE.Material>(m: T): T {
   m.onBeforeCompile = (shader, renderer) => {
     before(shader, renderer);
     shader.uniforms.tunnelMouth = tunnelMouth;
+    Object.assign(shader.uniforms, trainLamps);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vLampWorld;`)
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        vec4 lampWorld = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          lampWorld = instanceMatrix * lampWorld;
+        #endif
+        vLampWorld = (modelMatrix * lampWorld).xyz;`,
+      );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 tunnelMouth;')
+      .replace('#include <common>', `#include <common>\nuniform vec3 tunnelMouth;${LAMP_UNIFORMS}`)
+      .replace('#include <color_fragment>', 'vec3 lampAlbedo = diffuseColor.rgb;\n#include <color_fragment>')
+      .replace('#include <opaque_fragment>', `${LAMP_LIGHT}#include <opaque_fragment>`)
       .replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replaceAll('vFogDepth', 'min(vFogDepth, distance(cameraPosition, tunnelMouth))'));
   };
   m.customProgramCacheKey = () => `${key()}-tunnel-fog`;

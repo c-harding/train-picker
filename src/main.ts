@@ -12,6 +12,7 @@ import { applyPointsParam, restoreSwitchPicks, switchPicks, updatePoints } from 
 import { buildWorld } from './world';
 import { discardTrain, placeTrain, prepareTrain, setTrainReversed, swapTrain, train, trainReversed } from './trains/train';
 import { updatePantographs } from './trains/kit/pantograph';
+import { updateTrainLamps } from './trainLamps';
 import { consist } from './trains/consist';
 import { updateConfetti, updateSteam } from './effects';
 import { banner, removeInput, showBanner } from './hud';
@@ -171,6 +172,7 @@ function start(): void {
 
     placeTrain(train);
     updatePantographs(train.pantographs, dt);
+    updateTrainLamps();
     updateSteam(dt, train);
     updateConfetti(dt);
     updatePoints(dt);
