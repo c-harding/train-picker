@@ -209,6 +209,25 @@ export function makeStation(name: string, color: number, travelDir: 1 | -1): Sta
   }
   g.add(box(roofLen, 0.164, 0.287, mat(0x2b2f33), 0, top + rise + 0.082, z)); // ridge
   g.add(box(0.451, 1.128, 0.451, brick(0.451, 1.128), 1.23, top + rise - 0.103, z - 0.513)); // chimney
+  // Its cap: a concrete slab standing a little proud of the brick all round, the flue open through
+  // its middle, dark inside (a frame round the opening, the flue's sooty bottom a little way down)
+  {
+    const [cx, cz, cy] = [1.23, z - 0.513, top + rise - 0.103 + 1.128 / 2];
+    const [W, flue, h] = [0.511, 0.2, 0.07];
+    const concrete = mat(0x9c9890, { roughness: 0.9 });
+    const side = (W - flue) / 2;
+    // (snow on the rim in snow mode, as on the roof; none in the flue, which is warm)
+    const S = 0.05;
+    for (const e of [-1, 1]) {
+      for (const [w, d, x, zz] of [[W, side, cx, cz + e * (flue + side) / 2], [side, flue, cx + e * (flue + side) / 2, cz]]) {
+        g.add(box(w, h, d, concrete, x, cy + h / 2, zz));
+        const snow = box(w + 0.01, S, d, snowWhite, x, cy + h + S / 2, zz);
+        snow.userData.snowOnly = true;
+        g.add(snow);
+      }
+    }
+    g.add(box(flue, 0.01, flue, mat(0x141210, { roughness: 1 }), cx, cy + 0.005, cz));
+  }
 
   // Rectangular door in the person's colour, its top level with the window tops
   const doorH = WINDOW.sill + WINDOW.h;
