@@ -183,9 +183,20 @@ export function alongLaid(fs: Footprint[], r: number): (k: number, x: number) =>
   const track = circle(r);
   const laid = layFootprints(track, fs, 0);
   const ends = fs.map((f, k) => bodyEnds(track, chainBody(f), laid[k]));
+  if (r === Infinity) return (k, x) => ends[k].centre.x + ends[k].dx * x;
+  // (round the circle unwrapped, body by body from the front: a train longer than half the ring
+  // goes on round, its far end's angle past ±180° and its length still growing)
+  const angle = (p: Pt) => Math.atan2(p.x, r - p.z);
+  const turn: number[] = [];
+  for (const e of ends) {
+    const a = angle(e.centre);
+    const prev = turn.length ? turn[turn.length - 1] : a;
+    turn.push(a + 2 * Math.PI * Math.round((prev - a) / (2 * Math.PI)));
+  }
   return (k, x) => {
     const e = ends[k];
-    return alongCircle(r, { x: e.centre.x + e.dx * x, z: e.centre.z + e.dz * x });
+    const a = angle({ x: e.centre.x + e.dx * x, z: e.centre.z + e.dz * x });
+    return r * (a + 2 * Math.PI * Math.round((turn[k] - a) / (2 * Math.PI)));
   };
 }
 
