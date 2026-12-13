@@ -62,7 +62,7 @@ export function addSideLetters(g: THREE.Object3D, geo: THREE.BufferGeometry, m: 
  * dot's border round them. Too long for `maxW`, set smaller to fit (as a display would choose a
  * smaller font). A flat piece facing +z, the capitals centred on its origin; null with no text.
  */
-export function dotMatrix(text: string, o: { cap: number; maxW: number; color: number }): THREE.Mesh | null {
+export function dotMatrix(text: string, o: { cap: number; maxW: number; color: number; bg?: number; off?: number; unlit?: boolean }): THREE.Mesh | null {
   if (!text.trim()) return null;
   const glyphs = [...text].map(dotGlyph);
   const rows = DOT_CAP + DOT_DESCENT;
@@ -74,7 +74,9 @@ export function dotMatrix(text: string, o: { cap: number; maxW: number; color: n
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [(cols + 1) * PX, (rows + 1) * PX];
   const cg = canvas.getContext('2d')!;
-  cg.fillStyle = '#0d0e0f';
+  const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+  // (or as `bg` with its unlit dots `off`: a flip-dot plate, black on white, unlit)
+  cg.fillStyle = o.bg !== undefined ? hex(o.bg) : '#0d0e0f';
   cg.fillRect(0, 0, canvas.width, canvas.height);
   const on = `#${o.color.toString(16).padStart(6, '0')}`;
   let k0 = 0;
@@ -83,7 +85,7 @@ export function dotMatrix(text: string, o: { cap: number; maxW: number; color: n
       for (let k = -1; k < gl[0].length; k++) {
         // (and the gap after each letter but the first's before it: k = −1)
         if (k < 0 && k0 === 0) continue;
-        cg.fillStyle = k >= 0 && gl[r][k] ? on : '#26221c';
+        cg.fillStyle = k >= 0 && gl[r][k] ? on : o.off !== undefined ? hex(o.off) : '#26221c';
         cg.beginPath();
         cg.arc((k0 + k + 1) * PX, (r + 1) * PX, PX * 0.36, 0, 2 * Math.PI);
         cg.fill();
@@ -93,7 +95,7 @@ export function dotMatrix(text: string, o: { cap: number; maxW: number; color: n
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  const m = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.4, ...bias(8) });
+  const m = o.unlit ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, ...bias(8) }) : new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.4, ...bias(8) });
   // (the capitals' middle DOT_CAP / 2 + ½ down from its top, its middle (rows + 1) / 2)
   const piece = mesh(new THREE.PlaneGeometry((cols + 1) * pitch, (rows + 1) * pitch).translate(0, ((DOT_CAP + 1) / 2 - (rows + 1) / 2) * pitch, 0), m);
   piece.castShadow = false;

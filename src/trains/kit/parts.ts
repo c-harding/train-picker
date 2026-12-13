@@ -43,6 +43,30 @@ export function doorSpans(start: number, doors: number[], doorW: number, gap: nu
   return Array.from({ length: edges.length / 2 }, (_, i) => [edges[2 * i], edges[2 * i + 1]]);
 }
 
+/**
+ * A polygon with its corners rounded off to radius r (less where its sides are short): each corner
+ * cut back along its two edges as far as a circle of radius r touches them, joined by a curve
+ * through the corner (as roundedRect's).
+ */
+export function roundedPolygon(pts: THREE.Vector2[], r: number): THREE.Shape {
+  const n = pts.length;
+  const cuts = pts.map((p, i) => {
+    const a = pts[(i + n - 1) % n].clone().sub(p);
+    const b = pts[(i + 1) % n].clone().sub(p);
+    const angle = Math.acos(Math.max(-1, Math.min(1, a.dot(b) / (a.length() * b.length()))));
+    const d = Math.min(r / Math.tan(angle / 2), a.length() / 2, b.length() / 2);
+    return [p.clone().addScaledVector(a.normalize(), d), p.clone().addScaledVector(b.normalize(), d)];
+  });
+  const s = new THREE.Shape();
+  s.moveTo(cuts[0][1].x, cuts[0][1].y);
+  for (let k = 1; k <= n; k++) {
+    const i = k % n;
+    s.lineTo(cuts[i][0].x, cuts[i][0].y);
+    s.quadraticCurveTo(pts[i].x, pts[i].y, cuts[i][1].x, cuts[i][1].y);
+  }
+  return s;
+}
+
 /** A flat rounded rectangle centred on the origin, facing +z: each corner `segments` steps round. */
 export function roundedRectGeo(w: number, h: number, r: number, segments = 6): THREE.ShapeGeometry {
   return new THREE.ShapeGeometry(roundedRect(w, h, r) as THREE.Shape, segments);

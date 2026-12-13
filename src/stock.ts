@@ -5,7 +5,7 @@ import { type MessageKey, t } from './i18n';
 const STOCK_GROUPS = [
   ['steam', ['compact', 'full']],
   ['deLong', ['ice2', 'icel', 'taurus']],
-  ['deRegional', ['flirt', 'lint']],
+  ['deRegional', ['br628', 'flirt', 'lint']],
   ['sbahn', ['s423', 's481']],
   ['ubahn', ['ubahna', 'ubahn']],
   ['austria', ['railjet', 'rjkiss', 'kiss', 'desiro']],

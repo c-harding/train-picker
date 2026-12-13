@@ -5,7 +5,7 @@ import { RAIL_TOP } from '../../railway';
 import { stock } from '../../stock';
 import type { Car, CoachCar, CoachType } from '../types';
 import { consist } from '../consist';
-import { addSnowplough, archedRoof, fillWindows, lampMaterial, lampOn, roundedRectGeo } from '../kit/parts';
+import { addSnowplough, archedRoof, fillWindows, lampMaterial, lampOn, roundedPolygon, roundedRectGeo } from '../kit/parts';
 import { addEmblemAt, addSideLetters, branded } from '../kit/lettering';
 import { addWheels, wheelFaceZ } from '../kit/wheels';
 
@@ -34,26 +34,6 @@ const RHB = {
 const rhbCoachLength = (L: number) => (L * 18.5) / 15.3;
 /** The doors' centres: one near each end of a coach; the driving trailer's one behind its cab. */
 const rhbDoors = (c: CoachCar) => (c.drivingTrailer ? [-c.len / 2 + RHB.cabDoorIn] : [-(c.len / 2 - RHB.doorIn), c.len / 2 - RHB.doorIn]);
-
-/** A polygon with its corners rounded off (radius r, or less where the sides are short). */
-function roundedPolygon(pts: THREE.Vector2[], r: number): THREE.Shape {
-  const sh = new THREE.Shape();
-  const n = pts.length;
-  pts.forEach((p, i) => {
-    const prev = pts[(i + n - 1) % n];
-    const next = pts[(i + 1) % n];
-    const a = prev.clone().sub(p);
-    const b = next.clone().sub(p);
-    const rr = Math.min(r, a.length() / 2, b.length() / 2);
-    const p0 = p.clone().addScaledVector(a.normalize(), rr);
-    const p1 = p.clone().addScaledVector(b.normalize(), rr);
-    if (i === 0) sh.moveTo(p0.x, p0.y);
-    else sh.lineTo(p0.x, p0.y);
-    sh.quadraticCurveTo(p.x, p.y, p1.x, p1.y);
-  });
-  sh.closePath();
-  return sh;
-}
 
 const rhbY = (h: number) => RAIL_TOP + h;
 /** Places a flat part on one side of the body (s ±1), facing outwards. */

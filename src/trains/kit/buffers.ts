@@ -64,9 +64,9 @@ export function setBuffer(b: SideBuffer, x: number): void {
   b.head.position.x = x - b.dir * (b.plate ? depth : depth / 2);
   b.face = x;
 }
-/** Round buffers (1.128 either side) on an end facing dir: plungers from housing(z), heads' faces at full reach at rest. */
-export function addRoundBuffers(g: THREE.Object3D, dir: number, housing: (z: number) => number, rest: number, m: THREE.Material): SideBuffer[] {
-  return [-1.128, 1.128].map((z) => {
+/** Round buffers (1.128 either side, or `at`) on an end facing dir: plungers from housing(z), heads' faces at full reach at rest. */
+export function addRoundBuffers(g: THREE.Object3D, dir: number, housing: (z: number) => number, rest: number, m: THREE.Material, at = 1.128): SideBuffer[] {
+  return [-at, at].map((z) => {
     const plunger = cylX(0.103, 1, m, 0, COUPLING_Y, z);
     const head = bufferHead(dir, z, m);
     g.add(plunger, head);

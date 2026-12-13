@@ -163,6 +163,12 @@ export type PowerSupply = 'overhead' | 'thirdRail' | 'fourRail' | null;
 interface TractionBase {
   /** What the line must provide for it. */
   powerSupply: PowerSupply;
+  /**
+   * (not a steam loco's, which has its cab's side) Where the driver leans out at a station: the
+   * middle of the driver's door's window, or with none there of the cab's side window, this far
+   * behind the tip (default 1.4 m).
+   */
+  driverWindow?: () => number;
   /** Its own cars for n carriages L long (front first): as many of the n as it takes, leaving the rest to the coaches. */
   form: (n: number, L: number) => CarSpec[];
 }
