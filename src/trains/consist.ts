@@ -18,7 +18,11 @@ export function driverPose(): { x0: number; z0: number; r: number; eye: number }
     return { x0: steam.cabX + steam.cabL / 2 + 0.05, z0, r: zOut - z0, eye: steam.cabShoulder - 0.164 + 0.15 };
   }
   const tip = consist.leadLength / 2;
-  return { x0: tip - 1.4 + zOut, z0: 0, r: zOut, eye: RAIL_TOP + (consist.unit?.driverEye ?? 2.7) };
+  const eye = RAIL_TOP + (consist.unit?.driverEye ?? 2.7);
+  // (in a seat off the middle: leaning out to the side beside it, as far behind it as it's off the side)
+  const seat = consist.unit?.driverSeat;
+  if (seat) return { x0: tip - seat.back, z0: seat.side, r: zOut - seat.side, eye };
+  return { x0: tip - 1.4 + zOut, z0: 0, r: zOut, eye };
 }
 
 /** Where the driver leans out of the side window, along the front vehicle from its centre (forward positive). */

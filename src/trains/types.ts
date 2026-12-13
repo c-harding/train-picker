@@ -252,6 +252,11 @@ export interface UnitType extends TractionBase {
   singleSided?: boolean;
   /** The driver's eye height above the rails' top (default 2.7 m: a floor about 1.2 m up). */
   driverEye?: number;
+  /**
+   * Where the driver's eye is in plan (default on the middle, a little ahead of the tip): how far
+   * behind the tip, and how far off the middle (on the platform's side, as on a steam loco's footplate).
+   */
+  driverSeat?: { back: number; side: number };
   /** Gangway surrounds on its cars' ends, as the coaches have (see addGangwaySurround), joined smoothly in place of bellows. */
   gangway?: Gangway;
   /** A single axle under each gangway between cars (not the power car's): its frame colour. */

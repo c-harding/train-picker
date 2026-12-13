@@ -881,6 +881,16 @@ const C387_NOSE: NoseType = {
   skirt: c387Skirt,
 };
 
+/**
+ * The driver's eye, in the middle of a windscreen at the usual eye height (2.7 m), just ahead of
+ * it (so the glass, opaque, doesn't hide the view): how far behind the tip, how far off the middle.
+ */
+function c387Seat(): { back: number; side: number } {
+  const y = yAt(2.7);
+  const side = ((C387.frame.w / 2 + uC * hwAt(y)) / 2);
+  return { back: C387.ahead + faceBack(2.7) + setback387(side / hwAt(y), y) - 0.05, side };
+}
+
 export const CLASS_387: UnitType = {
   powerSupply: 'overhead',
   nose: C387_NOSE,
@@ -896,6 +906,7 @@ export const CLASS_387: UnitType = {
   single: c387Single,
   plainAxles: true,
   halfWidth: hwAt,
+  driverSeat: c387Seat(),
   gangway: gangway(),
   doors: (c) => c387Layout(c).doors.filter((d) => !d.driver).map((d) => d.x),
 };
