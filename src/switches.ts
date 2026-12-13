@@ -364,12 +364,12 @@ export function updatePoints(dt: number): void {
 }
 
 /**
- * The switch whose motor's top `ray` hits first, if any, and whether it can be thrown; with
+ * The switch whose motor `ray` hits first (on any of its faces), if any, and whether it can be thrown; with
  * `throwIt`, if it can, its points are thrown the other way.
  */
 export function pointsUnder(ray: THREE.Raycaster, throwIt: boolean): 'free' | 'locked' | null {
   const hit = ray.intersectObjects(layoutSwitches.map((sw) => sw.motor), false)[0];
-  if (!hit || !hit.face || hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y < 0.9) return null;
+  if (!hit) return null;
   const sw = layoutSwitches.find((s) => s.motor === hit.object)!;
   if (state.run || isSwitchLocked(sw.id)) return 'locked';
   if (throwIt) {
