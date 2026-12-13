@@ -1247,7 +1247,8 @@ export const CLASS_800: UnitType = {
   // (up to nine cars one unit; beyond, two, the longer in front)
   form: unitRun((n) => (n <= 9 ? [n] : [Math.ceil(n / 2), Math.floor(n / 2)])),
   // (one on each cab car at its joint end: the front one folded, the rear raised)
-  pantos: (i, m) => (m === 1 ? [null, null] : [i === m - 1 ? 'raised' : null, i === 0 ? 'folded' : null]),
+  // (a one-car unit's at both ends, as a longer unit's first car's and last car's: see c800SinglePanto)
+  pantos: (i, m) => [i === m - 1 ? 'raised' : null, i === 0 ? 'folded' : null],
   build: make800Car,
   ownBogies: true,
   unitGap: C800.unitGap,
