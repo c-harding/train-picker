@@ -154,11 +154,13 @@ export function drawSignCanvas(raw: string, mode: SignMode): HTMLCanvasElement {
   ctx.fill();
 
   if (mode === 'winner') {
-    ctx.strokeStyle = COLORS.highlight;
-    ctx.lineWidth = 12;
+    // (a ring 12 px wide: its outside the board's own edge, so their corners match; its inside a
+    // little rounded, not square)
+    ctx.fillStyle = COLORS.highlight;
     ctx.beginPath();
-    ctx.roundRect(6, 6, w - 12, H - 12, 6);
-    ctx.stroke();
+    ctx.roundRect(0, 0, w, H, 10);
+    ctx.roundRect(12, 12, w - 24, H - 24, 4);
+    ctx.fill('evenodd');
   }
 
   // Name, left-aligned like the real boards (a very short one centred)
