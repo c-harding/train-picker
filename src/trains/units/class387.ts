@@ -59,8 +59,13 @@ const C387 = {
   couplerY: 0.78,
   /** Where along a cab car, from the tip, the roof's grey starts (over the driver's door's front edge: green ahead of it). */
   greyFrom: 1.31,
-  /** The driver's door (middle from the tip, width, bottom, top), its window (width, bottom, top) and the bar across it; the small window ahead of it (from the tip, bottom, top). */
-  cabDoor: { mid: 1.78, w: 0.92, y: [1.11, 3.27], pane: { w: 0.55, y: [1.96, 3.1], bar: 2.5 } },
+  /**
+   * The driver's door (middle from the tip, width, bottom, top), its window's glass (width, bottom,
+   * top, how far towards the nose of the door's middle, its surround's border) and the bar across it (middle, depth); the
+   * small window ahead of it (from the tip, bottom, top). The glass under half the door's width, its
+   * surround about 60%, 5 px from the door's front seam and 7 px from its back on the diagram.
+   */
+  cabDoor: { mid: 1.78, w: 0.92, y: [1.11, 3.27], pane: { w: 0.43, y: [1.92, 2.97], ahead: 0.033, bar: 2.415, barH: 0.13, border: 0.065 } },
   cabWindow: { x: [0.86, 1.28], y: [2.5, 3.1] },
   /**
    * The passenger doors: middles in from the car's end (at a cab, from the tip), width, bottom,
@@ -372,9 +377,11 @@ function make387Car(c: UnitCar, index: number): Car {
       panel(x0, x1, d1 - s, d1, seam, side, 0.006);
       panel(x0, x1, d0, d0 + s, seam, side, 0.006);
       const P = C387.cabDoor.pane;
-      panel(d.x - P.w / 2 - B, d.x + P.w / 2 + B, yAt(P.y[0]) - B, yAt(P.y[1]) + B, frame, side, 0.009, 0.06 + B);
-      panel(d.x - P.w / 2, d.x + P.w / 2, yAt(P.y[0]), yAt(P.y[1]), glass, side, 0.012, 0.06);
-      panel(d.x - P.w / 2, d.x + P.w / 2, yAt(P.bar) - 0.02, yAt(P.bar) + 0.02, frame, side, 0.014);
+      // (a little towards the nose: the front cab's at +x, the rear's at −x)
+      const px = d.x + Math.sign(d.x) * P.ahead;
+      panel(px - P.w / 2 - P.border, px + P.w / 2 + P.border, yAt(P.y[0]) - P.border, yAt(P.y[1]) + P.border, frame, side, 0.009, 0.06 + P.border);
+      panel(px - P.w / 2, px + P.w / 2, yAt(P.y[0]), yAt(P.y[1]), glass, side, 0.012, 0.06);
+      panel(px - P.w / 2, px + P.w / 2, yAt(P.bar) - P.barH / 2, yAt(P.bar) + P.barH / 2, frame, side, 0.014);
     }
     // The small window ahead of the driver's door
     for (const [cab, e] of [[c.cabFront, 1], [c.cabRear, -1]] as const) {
