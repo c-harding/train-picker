@@ -96,7 +96,7 @@ function makeJoint(profile: [number, number][]): THREE.Mesh {
   const color = consist.unit?.jointColor;
   const m = new THREE.Mesh(geo, color === undefined ? jointMat : mat(color, { roughness: 0.9, side: THREE.DoubleSide }));
   m.frustumCulled = false;
-  m.castShadow = false;
+  m.castShadow = true; // (else the sun shines through between the cars)
   m.receiveShadow = true;
   m.userData.profile = profile;
   return m;

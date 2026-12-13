@@ -114,7 +114,7 @@ export function sweep(g: THREE.Group, x0: number, x1: number, pts: [number, numb
   const n = i1 - i0 + 1;
   for (const x of [x0, x1]) for (let j = i0; j <= i1; j++) pos.push(x, pts[j][1], pts[j][0]);
   for (let j = 0; j < n - 1; j++) idx.push(j, n + j, n + j + 1, j, n + j + 1, j + 1);
-  g.add(meshFrom(pos, idx, m));
+  g.add(meshFrom(pos, idx, m, true)); // (casting: single-sided, it can't shade itself in stripes)
 }
 
 /** A car's doors: [middle, width, passenger door (pink) or the cab's end door (blue)], and its window spans. */

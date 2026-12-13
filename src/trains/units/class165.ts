@@ -202,7 +202,9 @@ function make165Car(c: UnitCar, index: number): Car {
     const n = j1 - j0 + 1;
     for (const x of [sa, sb]) for (let j = j0; j <= j1; j++) pos.push(x, pts[j][1], pts[j][0]);
     for (let j = 0; j < n - 1; j++) idx.push(j, n + j, n + j + 1, j, n + j + 1, j + 1);
-    g.add(meshFrom(pos, idx, m));
+    // (casting its shadow: single-sided, it can't shade itself in stripes, and else only the closed
+    // ends at the gangways, standing to the roof's top, would cast the body's)
+    g.add(meshFrom(pos, idx, m, true));
   };
   sweep(0, i0, green);
   sweep(i0, i1, roof);
