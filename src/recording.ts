@@ -2,7 +2,7 @@ import { state } from './state';
 import { renderer, REVERSED } from './scene';
 import { frameCamera } from './camera';
 import { view } from './cameraState';
-import { driver, DRIVER_LEAN_TIME } from './firstPerson';
+import { driver, DRIVER_LEAN_TIME, setDriverLook } from './firstPerson';
 import { refreshStations } from './stations';
 import { placeTrain, train } from './trains/train';
 import { hideBanner, pickBtn } from './hud';
@@ -58,6 +58,9 @@ function startRecording(): void {
   // Back to the start: the train in the tunnel, no one picked, the overview
   setQueuedTrip(null);
   driver.leanBackThen = null;
+  // (the driver, if leaning out at a station, back in at once and looking straight ahead)
+  driver.lean = 0;
+  setDriverLook(null);
   state.winner = null;
   refreshStations();
   hideBanner();
