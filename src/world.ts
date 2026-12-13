@@ -118,7 +118,8 @@ function addBeds(g: THREE.Group, R: number, leadStart: number, tunnelReach: { in
 function addReachBands(g: THREE.Group): void {
   const band = (o: number, color: number, lift: number) => {
     const mesh = new THREE.Mesh(
-      loopBandGeometry((d) => o - trackReach(d, o).inner, (d) => o + trackReach(d, o).outer, Math.max(BED_TOP, GROUND_Y) + lift),
+      // (over the highest bed, the lead-in's, so the junction's and the lead-in's don't hide it; grass track has none)
+      loopBandGeometry((d) => o - trackReach(d, o).inner, (d) => o + trackReach(d, o).outer, (grassTrack() ? GROUND_Y : LEAD_BED_TOP) + lift),
       new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false }),
     );
     mesh.renderOrder = 3;
