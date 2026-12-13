@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TAU } from './util';
 import { camera, groundMat, hemi, scene, sun } from './scene';
 import { forestLeafTiles } from './forest';
+import { scenery } from './cameraState';
 
 // Weather (?weather=snow|rain, or the Environment radio buttons). Snow: white
 // ground, snow on the trees and roofs, an overcast sky and snow falling round the
@@ -43,7 +44,11 @@ export function showWeather(): void {
   rainfall.visible = weather === 'rain';
 }
 
-/** Falling snow: flakes in a box that moves with the camera, wrapping round its edges. */
+/**
+ * Falling snow: flakes in a box that moves with the camera, wrapping round its edges. (Rain and
+ * snow alike: none below the ground's surface, the hill's over the tunnel included, so none falls
+ * in the bore.)
+ */
 const FLAKES = 14000;
 const SNOW_BOX = { w: 60, h: 36 };
 const flakeBase = new Float32Array(FLAKES * 3);
@@ -106,7 +111,9 @@ export function updateRainfall(dt: number): void {
     const x = cam.x - w / 2 + wrap(dropBase[i * 3] + RAIN_VEL.x * snowTime - cam.x, w);
     const y = cam.y - h / 2 + wrap(dropBase[i * 3 + 1] + RAIN_VEL.y * snowTime - cam.y, h);
     const z = cam.z - w / 2 + wrap(dropBase[i * 3 + 2] + RAIN_VEL.z * snowTime - cam.z, w);
-    arr.set([x, y, z, x - rainDir.x, y - rainDir.y, z - rainDir.z], i * 6);
+    // (its bottom underground: none, a streak of no length)
+    if (y < scenery.groundHeight(x, z)) arr.set([x, y, z, x, y, z], i * 6);
+    else arr.set([x, y, z, x - rainDir.x, y - rainDir.y, z - rainDir.z], i * 6);
   }
   rainfall.geometry.getAttribute('position').needsUpdate = true;
 }
@@ -127,6 +134,8 @@ export function updateSnowfall(dt: number): void {
     arr[i * 3] = cam.x - w / 2 + wrap(flakeBase[i * 3] + drift + sway - cam.x, w);
     arr[i * 3 + 1] = cam.y - h / 2 + wrap(flakeBase[i * 3 + 1] - fall * (0.8 + 0.4 * ((ph * 7) % 1)) - cam.y, h);
     arr[i * 3 + 2] = cam.z - w / 2 + wrap(flakeBase[i * 3 + 2] + Math.cos(snowTime * 0.7 + ph) * 0.6 - cam.z, w);
+    // (underground: none, sent far below)
+    if (arr[i * 3 + 1] < scenery.groundHeight(arr[i * 3], arr[i * 3 + 2])) arr[i * 3 + 1] = -1e5;
   }
   pos.needsUpdate = true;
 }
