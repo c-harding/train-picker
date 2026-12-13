@@ -217,6 +217,8 @@ export interface UnitType extends TractionBase {
   endPlan?: () => EndOutline;
   build: (c: UnitCar, index: number) => Car;
   doors?: (c: DoorCar) => number[];
+  /** (where a car's two sides' doors differ) Those of its doors on its +z side (1, its right, facing ahead) or −z side (−1): `doors` lists both sides'. */
+  doorsOn?: (c: DoorCar, side: 1 | -1) => number[];
   /** A bogie's centre in from the car's end (default the type's endBogie). */
   inset?: (c: CarEnds, front: boolean) => number;
   /** Whether a car runs on single axles rather than bogies; without leaf springs over them. */

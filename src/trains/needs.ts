@@ -37,7 +37,14 @@ function doorStops(c: Consist): { doors: DoorAt[]; rearDoor: DoorAt } {
     ...c.unitCars.map((car, k) => ({ car: k, doors: unitDoors(car) })),
     ...c.coaches.map((car, i) => ({ car: first + i, doors: c.type.coaches!.doors(car) })),
   ];
-  const doors = cars.flatMap(({ car, doors }) => doors.map((x) => ({ car, x })));
+  // (a unit's car whose sides' doors differ: each door with its side)
+  const sided = (car: number, xs: number[]): DoorAt[] => {
+    const on = c.unit?.doorsOn;
+    const u = car < c.unitCars.length ? c.unitCars[car] : undefined;
+    if (!on || !u) return xs.map((x) => ({ car, x }));
+    return ([1, -1] as const).flatMap((side) => on(u, side).map((x) => ({ car, x, side }))).sort((a, b) => a.x - b.x);
+  };
+  const doors = cars.flatMap(({ car, doors }) => sided(car, doors));
   const withDoors = cars.filter((d) => d.doors.length);
   const rear = withDoors[withDoors.length - 1];
   // (a locomotive's train: its last coach's rear door, at its doors' usual place)

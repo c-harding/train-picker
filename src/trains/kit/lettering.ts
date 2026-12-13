@@ -47,9 +47,10 @@ export function rebrand(root: THREE.Object3D): void {
 }
 
 /** Lettering (geo) on both sides of a vehicle at (x, y), side * z out, each reading correctly from its side. */
-export function addSideLetters(g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number): void {
+export function addSideLetters(g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, mirror = false): void {
+  // (mirror: on the far side end for end, at −x)
   for (const side of [1, -1]) {
-    const mm = mesh(geo, m, x, y, side * z);
+    const mm = mesh(geo, m, mirror && side < 0 ? -x : x, y, side * z);
     mm.rotation.y = side > 0 ? 0 : Math.PI;
     g.add(mm);
   }
@@ -100,7 +101,7 @@ export function dotMatrix(text: string, o: { cap: number; maxW: number; color: n
 }
 
 /** The lettering centred in the span a..b on both sides, centred on height mid; shrunk to fit, left off below minCap. */
-export function addFittedLetters(g: THREE.Object3D, a: number, b: number, o: { cap: number; minCap: number; tracking: number; mid: number; z: number; m: THREE.Material }): void {
+export function addFittedLetters(g: THREE.Object3D, a: number, b: number, o: { cap: number; minCap: number; tracking: number; mid: number; z: number; m: THREE.Material }, mirror = false): void {
   branded(g, (bg) => {
     const geo = letterGeometry(letterFont(), stock.lettering, { capHeight: o.cap, depth: 0.004, tracking: o.tracking, maxWidth: Infinity });
     if (!geo) return;
@@ -108,7 +109,7 @@ export function addFittedLetters(g: THREE.Object3D, a: number, b: number, o: { c
     const fit = Math.min(1, (b - a) / (geo.boundingBox!.max.x - geo.boundingBox!.min.x));
     if (o.cap * fit < o.minCap) return geo.dispose();
     if (fit < 1) geo.scale(fit, fit, 1);
-    addSideLetters(bg, geo, o.m, (a + b) / 2, o.mid - (o.cap * fit) / 2, o.z);
+    addSideLetters(bg, geo, o.m, (a + b) / 2, o.mid - (o.cap * fit) / 2, o.z, mirror);
   });
 }
 

@@ -85,15 +85,18 @@ export function addPantograph(g: THREE.Group, x: number, knee: number, raisedAhe
   const plateH = 0.08;
   g.add(box(1.1, plateH, 1.2, plate, x, baseBottom + plateH / 2, 0));
   const top = baseBottom + plateH;
-  // The linkage's measurements, from how it stands raised: the strips' tops at the contact wire's
-  // underside, the frame (where the upper arms hold the head) a little below
+  // The linkage's measurements: raised, the strips' tops at the contact wire's underside, the frame
+  // (where the upper arms hold the head) a little below; folded, the frame low enough that the horns
+  // just clear the plate, the knee well out ahead and halfway up from the hinge to the frame, both
+  // arms sloping gently down from it, so the arms' lengths (the raised knee wherever they put it)
   const FRAME = 0.07;
   const headX = x + knee * 0.2;
   const raisedHead = CONTACT_WIRE_Y - 0.015 - STRIP.r;
   const hinge = new THREE.Vector2(x - knee * 0.4, top + 0.05);
-  const raisedKnee = new THREE.Vector2(x + knee * 1.3, (top + raisedHead) / 2 + 0.1);
-  const lower = hinge.distanceTo(raisedKnee);
-  const upper = raisedKnee.distanceTo(new THREE.Vector2(headX, raisedHead - FRAME));
+  const foldedFrame = top + STRIP.horn * (1 - Math.cos(STRIP.sweep)) + STRIP.r + 0.03 - FRAME;
+  const foldedKnee = new THREE.Vector2(x + knee * 1.5, (hinge.y + foldedFrame) / 2);
+  const lower = hinge.distanceTo(foldedKnee);
+  const upper = foldedKnee.distanceTo(new THREE.Vector2(headX, foldedFrame));
   /** Where the arms meet with the frame at height y: where circles of their lengths about the hinge and the frame cross (on the knee's side). */
   const kneeAt = (y: number) => {
     const d = new THREE.Vector2(headX, y).sub(hinge);
@@ -107,10 +110,6 @@ export function addPantograph(g: THREE.Group, x: number, knee: number, raisedAhe
     const [p, q] = [a.clone().addScaledVector(perp, off), a.clone().addScaledVector(perp, -off)];
     return knee * (p.x - q.x) >= 0 ? p : q;
   };
-  // Folded: the frame low enough that the horns just clear the plate, but no lower than the arms
-  // can fold (lying along each other)
-  const reachY = hinge.y + Math.sqrt(Math.max(0, (lower - upper + 0.01) ** 2 - (headX - hinge.x) ** 2));
-  const foldedFrame = Math.max(top + STRIP.horn * (1 - Math.cos(STRIP.sweep)) + STRIP.r + 0.03 - FRAME, reachY);
   const raisedFrame = raisedHead - FRAME;
 
   /** A rod of radius r, laid between two points as it's posed. */

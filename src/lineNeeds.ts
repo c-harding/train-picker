@@ -59,6 +59,8 @@ export interface LineNeeds {
 export interface DoorAt {
   car: number;
   x: number;
+  /** (a door on one side only) Which: the car's +z side (1, its right, facing ahead) or −z (−1). */
+  side?: 1 | -1;
 }
 
 /**
@@ -121,19 +123,19 @@ export function trainLength(r = Infinity): number {
   return byR.get(R)!;
 }
 
-const stopsMemo = new WeakMap<LineNeeds, Map<number, { doors: number[]; rearDoor: number; driver: number }>>();
+const stopsMemo = new WeakMap<LineNeeds, Map<number, { doors: number[]; doorSides: (1 | -1 | 0)[]; rearDoor: number; driver: number }>>();
 /**
  * Where the train's doors (and its driver, leaning out) are along a track curving with radius r
  * (Infinity: straight), its middle at 0: each level with its place on the train laid there.
  */
-export function stopsAlong(r: number): { doors: number[]; rearDoor: number; driver: number } {
+export function stopsAlong(r: number): { doors: number[]; doorSides: (1 | -1 | 0)[]; rearDoor: number; driver: number } {
   const n = needs();
   const byR = stopsMemo.get(n) ?? new Map();
   stopsMemo.set(n, byR);
   if (!byR.has(r)) {
     const along = alongLaid(n.clearance.footprints, r);
     const at = (d: DoorAt) => along(d.car, d.x);
-    byR.set(r, { doors: n.stations.doors.map(at), rearDoor: at(n.stations.rearDoor), driver: at(n.stations.driver) });
+    byR.set(r, { doors: n.stations.doors.map(at), doorSides: n.stations.doors.map((d) => d.side ?? 0), rearDoor: at(n.stations.rearDoor), driver: at(n.stations.driver) });
   }
   return byR.get(r)!;
 }

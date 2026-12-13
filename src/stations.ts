@@ -7,7 +7,7 @@ import { arcSlab, bias, box, mat, mesh } from './util';
 import { myName } from './names';
 import { platformHeight, stopsAlong, trainLength } from './lineNeeds';
 import { state, type Station } from './state';
-import { BED_TOP, LEAD_BED_TOP, HOME_PLATFORM_INNER, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, RAMP_LEN } from './layout';
+import { BED_TOP, LEAD_BED_TOP, HOME_PLATFORM_INNER, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, RAMP_LEN, runTrack } from './layout';
 import { loopPoint } from './loop';
 import { RAIL_TOP } from './railway';
 import { tramStops } from './tramStop';
@@ -284,10 +284,15 @@ const FIGURE_FROM_DRIVER = 8;
  * the track, curving with radius r there (Infinity: straight).
  */
 export function figureDoor(boardAt: number, r = Infinity): number {
-  const { doors, driver, rearDoor } = stopsAlong(r);
+  const { doors: all, doorSides, driver, rearDoor } = stopsAlong(r);
+  // (only the doors on the platform's side: the train's right on the loop's inner track, its left on the outer)
+  const platform = runTrack() === 2 ? -1 : 1;
+  const doors = all.filter((_, i) => doorSides[i] === 0 || doorSides[i] === platform);
   const limit = Math.min(boardAt, driver - FIGURE_FROM_DRIVER);
   const behind = doors.filter((d) => d <= limit + 1e-6);
-  return behind.length ? Math.max(...behind) : rearDoor;
+  if (behind.length) return Math.max(...behind);
+  // (else the rearmost there is, or with none on this side the rear door)
+  return doors.length && doorSides.some((s) => s) ? Math.min(...doors) : rearDoor;
 }
 /** How far the waiting figure stands in from the platform's back edge. */
 export const FIGURE_FROM_BACK = 0.718;

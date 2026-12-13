@@ -126,7 +126,8 @@ class StraightBelow extends THREE.Curve<THREE.Vector2> {
 }
 
 /** What a car tells buildNose about the end it builds. */
-interface NoseOpts { frontOfTrain: boolean; rearOfTrain: boolean; bogieIn?: number; flat?: boolean; single?: boolean; skirtTo?: number; stripe?: number[]; skirtBack?: number }
+/** (roofFrom: how far back from the tip the roof's black over the nose begins, for a nose that draws one; well: the roof's well let on into the flanks, from behind them to `back` from the tip, above y: the flanks there only below it.) */
+interface NoseOpts { frontOfTrain: boolean; rearOfTrain: boolean; bogieIn?: number; roofFrom?: number; well?: { back: number; y: number }; flat?: boolean; single?: boolean; skirtTo?: number; stripe?: number[]; skirtBack?: number }
 /** A nose's frame: x along the car (dir +1 at the front, −1 at the rear), y up from the ground, z across. */
 export interface NoseFrame {
   g: THREE.Group;
@@ -250,8 +251,14 @@ export function buildNose(g: THREE.Group, dir: number, xFace: number, o: NoseOpt
     for (const k of [-1, 1]) {
       for (let i = 1; i < pts.length; i++)
         for (let j = 0; j < M; j++) {
-          const xs = (p: THREE.Vector2, m: number) => p.x + ((xBack - p.x) * m) / M;
           const [a, b] = [pts[i - 1], pts[i]];
+          // (above a well let on into the flanks, only from its end forward: none where the outline's behind that)
+          const cutX = o.well ? xF - dir * o.well.back : xBack;
+          const back = o.well && a.y >= o.well.y - 1e-6 && b.y >= o.well.y - 1e-6 && dir * (cutX - xBack) > 0 ? cutX : xBack;
+          const xs = (p: THREE.Vector2, m: number) => {
+            const q = dir * (p.x - back) < 0 ? back : p.x;
+            return q + ((back - q) * m) / M;
+          };
           // (outwards from the section there: across at the sides, up where they come over the shoulders)
           const [x, y, h] = [xs(a, j + 0.5), (a.y + b.y) / 2, 1e-3];
           const out = new THREE.Vector3(0, (-k * (zAt(x, y + h, k) - zAt(x, y - h, k))) / (2 * h), k);

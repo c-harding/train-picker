@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { box, mat } from '../../util';
+import { box, mat, mesh } from '../../util';
 import { CENTRE_RAIL, POSITIVE_RAIL, RAIL_TOP, THIRD_RAIL } from '../../railway';
 import type { Car, CarEnds, CarSpec, CoachCar, CoachType, DoorCar, Lead, Panto, UnitCar, UnitType } from '../types';
 import { consist } from '../consist';
@@ -95,12 +95,15 @@ export function unitCars(units: number[], L: number): CarSpec[] {
     if (!u.pairedUnits || (units.length % 2 === 1 && ui === units.length - 1)) return [true, true];
     return ui % 2 === 0 ? [true, false] : [false, true];
   };
+  /** The length an end needs: a cab's nose and its flanks' rounding in plan, else half its joint's gap. */
+  const noseRoom = (cab: boolean) => (cab ? consist.dim.nose + (consist.dim.planRound ?? 0) : consist.dim.jointGap / 2);
   return units.flatMap((m, ui) =>
     Array.from({ length: m }, (_, i) => {
       const [pantoFront, pantoRear] = pantos?.(i, m) ?? [null, null];
       const [cabFront, cabRear] = [i === 0 && cabsOf(ui)[0], i === m - 1 && cabsOf(ui)[1]];
       return {
-        len: L + (cabFront ? consist.cabExtra : 0) + (cabRear ? consist.cabExtra : 0),
+        // (never so short its noses, their rounding in plan back along the flanks too, would reach past each other, or past its joint's gap)
+        len: Math.max(L + (cabFront ? consist.cabExtra : 0) + (cabRear ? consist.cabExtra : 0), noseRoom(cabFront) + noseRoom(cabRear)),
         cabFront,
         cabRear,
         flatFront: !!u.shuntingEnds && m === 2 && i === 0 && pairFlat(ui) === 'front',
@@ -273,6 +276,10 @@ export function unitRunningGear(g: THREE.Group, c: UnitCar, dark: THREE.Material
       if (!consist.unit?.plainAxles) {
         g.add(box(1.2, 0.12, 0.14, dark, x, hub + 0.24, side * frameZ));
         if (bb - hub - 0.3 > 0.02) g.add(box(0.12, bb - hub - 0.3 + 0.02, 0.14, dark, x, (hub + 0.3 + bb) / 2, side * frameZ));
+      } else if (bb - hub - 0.15 > 0.02) {
+        // (else a coil spring up from the axle box to the body, a little into it)
+        const h = bb - hub - 0.15 + 0.03;
+        g.add(mesh(new THREE.CylinderGeometry(0.1, 0.1, h, 12), dark, x, hub + 0.15 + h / 2, side * frameZ));
       }
       if (consist.powerSupply === 'thirdRail' || consist.powerSupply === 'fourRail') shoe(b, side);
     }
