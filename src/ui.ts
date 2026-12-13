@@ -169,7 +169,8 @@ if (DEBUG_PANEL) {
   // none between runs (and no new reading if no frame has moved it on meanwhile)
   let last: { s: number; run: typeof state.run; t: number } | null = null;
   const tick = setInterval(() => {
-    if (!train.cars.length) return (readout.textContent = 'loading…'); // (the layout needs the train)
+    // (the layout needs the train; in a span as the lines that follow it are, so the first replaces it)
+    if (!train.cars.length) return readout.replaceChildren(Object.assign(document.createElement('span'), { textContent: 'loading…' }));
     const run = state.run;
     if (!state.drive && run && last?.run === run && run.t === last.t) return;
     const v = state.drive ? state.drive.v : run && last?.run === run && run.t > last.t ? Math.abs(state.s - last.s) / (run.t - last.t) : 0;
