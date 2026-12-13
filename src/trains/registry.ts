@@ -44,7 +44,7 @@ export const TRAINS: Record<LocoKind, TrainEntry> = {
   },
   s423: { length: 15.46, carriages: 4, brakes: 'regional', performance: { pull: 1.0, power: 19.7 }, topSpeed: 140, platform: 0.95, load: () => import('./units/s423').then((m) => ({ traction: m.S423 })) },
   flirt: { length: 16.5, carriages: 3, brakes: 'regional', performance: { pull: 1.2, power: 17.4 }, topSpeed: 160, platform: 0.76, load: () => import('./units/flirt').then((m) => ({ traction: m.FLIRT })) },
-  // The 628.4 (two cars, one 485 kW engine over about 70 t: four fifths of it at the rails; its pull unverified; 120 km/h)
+  // The 628 (two cars, one 485 kW engine over about 70 t: four fifths of it at the rails; its pull unverified; 120 km/h)
   br628: { length: 23.2, carriages: 2, brakes: 'regional', performance: { pull: 0.5, power: (0.8 * 485e3) / 70.4e3 }, topSpeed: 120, platform: 0.76, load: () => import('./units/br628').then((m) => ({ traction: m.BR_628 })) },
   lint: { length: 23.79, carriages: 2, brakes: 'regional', performance: { pull: 0.6, power: 6.9 }, topSpeed: 120, platform: 0.76, load: () => import('./units/lint').then((m) => ({ traction: m.LINT })) },
   desiro: { length: 24.4, carriages: 3, brakes: 'regional', performance: { pull: 1.1, power: 16.8 }, topSpeed: 160, platform: 0.55, load: () => import('./units/desiro').then((m) => ({ traction: m.DESIRO })) },

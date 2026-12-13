@@ -14,7 +14,7 @@ import { rankedUnits, unitRun, unitRunningGear, type UnitSpec } from '../kit/uni
 const yAt = (h: number) => RAIL_TOP + h;
 
 /**
- * The DB class 628.4 in traffic red: diesel units of one or two cars, each 23.2 m over its
+ * The DB class 628 in traffic red: diesel units of one or two cars, each 23.2 m over its
  * buffers (or to the middle of the gangway), its body 22.44 m, on two bogies of its own; 2.85 m
  * wide. Heights above the rails; lengths along a car from the body's front (at a cab) or its end
  * (at a gangway). From the type's side and plan diagram, its published figures, and photos
@@ -291,7 +291,7 @@ function c628Layout(c: CarEnds): { doors: Door[]; windows: Win[]; run: [number, 
 const BACKLIT = 0.25;
 const backlit = (b: number) => mat(0xeceee8, { roughness: 0.5, emissive: 0xeceee8, emissiveIntensity: BACKLIT, ...bias(b) });
 
-/** A 628.4 car: red, its band pale, grey below and on the roof and the cab's front; light grey flush doors. */
+/** A 628 car: red, its band pale, grey below and on the roof and the cab's front; light grey flush doors. */
 function make628Car(c: UnitCar, index: number): Car {
   const g = new THREE.Group();
   const red = mat(C628.red, { roughness: 0.45 });
