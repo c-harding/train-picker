@@ -6,6 +6,7 @@ import { BASE_FOV, type CameraView, centreOnSafeArea, easeInOut, inSafeArea, sce
 import { moveByKeys } from './orbit';
 import { platformView, stationView } from './closeUps';
 import { driverView, leaveDriverView, leaveWalk, walkView } from './firstPerson';
+import { weather } from './weather';
 
 // ---------------------------------------------------------------------------
 // The camera: the overview, flights between views, the fog that follows it, and each frame's
@@ -26,6 +27,7 @@ export function frameCamera(fly = false): void {
   const hi = overviewDistance();
   controls.maxDistance = Math.max(246, hi * 1.5);
   const pos = VIEW_DIR.clone().multiplyScalar(hi);
+  overviewHeight = pos.y;
   const target = new THREE.Vector3(0, 0, 0);
   if (fly) return flyCamera(pos, target);
   controls.target.copy(target);
@@ -134,9 +136,22 @@ export function updateCamera(dt: number, step: number): void {
   view.skipRequested = false;
 }
 
+/** The overview's height (the camera's above the ground, as frameCamera places it). */
+let overviewHeight = 150;
+/** The eye's height in the first-person views (a steam loco's cab the highest): the weather's fog in full there and below. */
+const FIRST_PERSON_HEIGHT = 4.5;
+/** In rain and snow, how near the fog starts and where it's thick, seen from a first-person view. */
+const WEATHER_FOG: Record<typeof weather, { near: number; far: number } | null> = {
+  clear: null,
+  rain: { near: 30, far: 220 },
+  snow: { near: 15, far: 120 },
+};
+
 /**
  * Fog measured from the camera, so it starts beyond the far side of the ring however far
- * back the camera is (on a narrow portrait screen the overview backs off a long way).
+ * back the camera is (on a narrow portrait screen the overview backs off a long way). In rain
+ * and snow, nearer: in full at a first-person view's height, as usual at the overview's, in
+ * between by the camera's height above the ground.
  */
 export function updateFog(): void {
   const fog = scene.fog as THREE.Fog;
@@ -144,6 +159,13 @@ export function updateFog(): void {
   const { fogBase } = scenery;
   fog.near = Math.max(fogBase.near, back + state.radius * 1.2);
   fog.far = Math.max(fogBase.far, fog.near + (fogBase.far - fogBase.near));
+  const thick = WEATHER_FOG[weather];
+  if (thick) {
+    const p = camera.position;
+    const k = THREE.MathUtils.clamp((p.y - scenery.groundHeight(p.x, p.z) - FIRST_PERSON_HEIGHT) / (overviewHeight - FIRST_PERSON_HEIGHT), 0, 1);
+    fog.near = THREE.MathUtils.lerp(thick.near, fog.near, k);
+    fog.far = THREE.MathUtils.lerp(thick.far, fog.far, k);
+  }
   // Draw at least as far as the fog reaches, so nothing is cut off before it's fogged out
   const far = Math.max(820, fog.far * 1.3);
   if (Math.abs(camera.far - far) > 1) {
