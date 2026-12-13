@@ -64,8 +64,10 @@ export function addSideLetters(g: THREE.Object3D, geo: THREE.BufferGeometry, m: 
  * it. A flat piece facing +z, the capitals centred on its origin; null with no text.
  * - bg, off: its ground and its unlit dots (a flip-dot or backlit plate: black on white)
  * - glow: how bright it shines of itself (an LED display's lit dots, a backlit plate's all of it)
+ * - bold: the lit dots' width, as a share of the dots' spacing (dark dots on a pale ground: drawn near
+ *   touching, so from a distance the letters read as solid strokes rather than fading to grey)
  */
-export function dotMatrix(text: string, o: { cap: number; maxW: number; color: number; fill?: number; bg?: number; off?: number; glow?: number }): THREE.Mesh | null {
+export function dotMatrix(text: string, o: { cap: number; maxW: number; color: number; fill?: number; bg?: number; off?: number; glow?: number; bold?: number }): THREE.Mesh | null {
   if (!text.trim()) return null;
   const glyphs = [...text].map(dotGlyph);
   const rows = DOT_CAP + DOT_DESCENT;
@@ -83,17 +85,17 @@ export function dotMatrix(text: string, o: { cap: number; maxW: number; color: n
   const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
   cg.fillStyle = o.bg !== undefined ? hex(o.bg) : '#0d0e0f';
   cg.fillRect(0, 0, canvas.width, canvas.height);
-  const dot = (k: number, r: number, style: string) => {
+  const dot = (k: number, r: number, style: string, w = 0.72) => {
     cg.fillStyle = style;
     cg.beginPath();
-    cg.arc((k + 1) * PX, (r + 1) * PX, PX * 0.36, 0, 2 * Math.PI);
+    cg.arc((k + 1) * PX, (r + 1) * PX, (PX * w) / 2, 0, 2 * Math.PI);
     cg.fill();
   };
   // Every dot unlit, then the letters' lit over them
   for (let r = 0; r < rows; r++) for (let k = 0; k < all; k++) dot(k, r, o.off !== undefined ? hex(o.off) : '#26221c');
   let k0 = first;
   for (const gl of glyphs) {
-    for (let r = 0; r < rows; r++) for (let k = 0; k < gl[0].length; k++) if (gl[r][k]) dot(k0 + k, r, hex(o.color));
+    for (let r = 0; r < rows; r++) for (let k = 0; k < gl[0].length; k++) if (gl[r][k]) dot(k0 + k, r, hex(o.color), o.bold);
     k0 += gl[0].length + 1;
   }
   const tex = new THREE.CanvasTexture(canvas);

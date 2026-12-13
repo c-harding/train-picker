@@ -39,7 +39,7 @@ const C628 = {
    */
   front: {
     flatHw: 1.25, cornerR: 0.36, greyFrom: 1.69, white: [1.04, 1.31],
-    screen: { z: 1.07, y: [2.17, 3.15], frame: 0.05, r: 0.12 }, display: { y: 3.06, h: 0.18, w: 1.8, cap: 0.09 },
+    screen: { z: 1.07, y: [2.17, 3.15], frame: 0.05, r: 0.12 }, display: { y: 3.06, h: 0.18, w: 1.8, cap: 0.12 },
     head: { y: 1.43, z: 0.92, r: 0.09, ring: 0.13 }, upper: { y: 1.99, r: 0.07, ring: 0.1 },
     // (as wide as its text needs, up to most of the red between the lamps' rings)
     logo: { y: 1.5, h: 0.2, w: 1.2 },
@@ -517,7 +517,7 @@ function make628Car(c: UnitCar, index: number): Car {
         onSide(rect(xm - P.w / 2 - b, xm + P.w / 2 + b, P.y - P.h / 2 - b, P.y + P.h / 2 + b, P.h / 2 + b), rubber, side, 0.004);
         onSide(rect(xm - P.w / 2, xm + P.w / 2, P.y - P.h / 2, P.y + P.h / 2, P.h / 2), backlit(4), side, 0.006);
         // (its dots out to where the pill's rounded ends close in on them)
-        const sign = dotMatrix(stock.lettering, { cap: 0.08, maxW: P.w - 0.06, fill: P.w - 0.06, color: 0x111111, bg: 0xeceee8, off: 0xe2e4de, glow: BACKLIT });
+        const sign = dotMatrix(stock.lettering, { cap: 0.08, maxW: P.w - 0.06, fill: P.w - 0.06, color: 0x111111, bg: 0xeceee8, off: 0xe2e4de, glow: BACKLIT, bold: 0.92 });
         if (sign) {
           // (turned with the side where it narrows towards the gangway, so it doesn't sink into it)
           const slope = (HW * (scaleAt(xm + 0.01) - scaleAt(xm - 0.01))) / 0.02;
@@ -715,7 +715,7 @@ function build628Front(g: THREE.Group, c: UnitCar, e: number, frontOfTrain: bool
     onFront(band, backlit(6), 0.008);
   }
   // (its dots across the band, out to where its rounded top corners close in on them)
-  const sign = dotMatrix(stock.lettering, { cap: D.cap, maxW: D.w, fill: 2 * (S.z - 0.06), color: 0x111111, bg: 0xeceee8, off: 0xe2e4de, glow: BACKLIT });
+  const sign = dotMatrix(stock.lettering, { cap: D.cap, maxW: D.w, fill: 2 * (S.z - 0.06), color: 0x111111, bg: 0xeceee8, off: 0xe2e4de, glow: BACKLIT, bold: 0.92 });
   if (sign) {
     const n = normal(0, D.y);
     const up = P(0, D.y + 0.01).sub(P(0, D.y - 0.01)).normalize();
