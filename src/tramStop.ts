@@ -102,7 +102,8 @@ export function addTramStop(parent: THREE.Object3D, f: StopFrame): void {
   /** A slab of road from u0 to u1 (as `at` maps them: by default along the track), between lo(u) and hi(u) across, from the ground up to the rails' tops. */
   const slab = (u0: number, u1: number, lo: (u: number) => number, hi: (u: number) => number, at: At = P) => {
     const P = at;
-    const n = Math.max(1, Math.ceil((u1 - u0) / 0.5));
+    // (either way along: the first crossing's runs back)
+    const n = Math.max(1, Math.ceil(Math.abs(u1 - u0) / 0.5));
     const us = Array.from({ length: n + 1 }, (_, i) => u0 + ((u1 - u0) * i) / n);
     const across = (u: number, o: number) => P(u, o + 1, 0).sub(P(u, o, 0));
     for (let i = 1; i < us.length; i++) {
@@ -113,7 +114,7 @@ export function addTramStop(parent: THREE.Object3D, f: StopFrame): void {
       quad(P(a, hi(a), 0), P(b, hi(b), 0), P(b, hi(b), RAIL_TOP), P(a, hi(a), RAIL_TOP), across(a, hi(a)));
     }
     // (its ends)
-    for (const [u, s] of [[u0, -1], [u1, 1]] as const) quad(P(u, lo(u), 0), P(u, hi(u), 0), P(u, hi(u), RAIL_TOP), P(u, lo(u), RAIL_TOP), P(u + s, lo(u), 0).sub(P(u, lo(u), 0)));
+    for (const [u, s] of [[u0, Math.sign(u0 - u1)], [u1, Math.sign(u1 - u0)]] as const) quad(P(u, lo(u), 0), P(u, hi(u), 0), P(u, hi(u), RAIL_TOP), P(u, lo(u), RAIL_TOP), P(u + s, lo(u), 0).sub(P(u, lo(u), 0)));
   };
   // Between the platforms (their fronts), alongside them and their ramps
   for (const [lo, hi] of bands((u) => f.low.front(u), (u) => f.high.front(u))) slab(-E, E, lo, hi);
@@ -121,9 +122,10 @@ export function addTramStop(parent: THREE.Object3D, f: StopFrame): void {
   // (each d from 0 to C out from the inner edge: see crossingAt; the end at −E running the other way)
   for (const [k, at] of crossings.entries())
     for (const [lo, hi] of bands(() => f.low.back, () => f.high.back)) k === 0 ? slab(C, 0, lo, hi, at) : slab(0, C, lo, hi, at);
-  // From each crossing down to the ground on the station building's side, as steep as the platforms' ramps
-  {
-    const side = f.building === 'low' ? -1 : 1;
+  // From each crossing down to the ground on the station building's side, as steep as the platforms'
+  // ramps; with one track on the other side too (where there's no platform, the crossing's way on)
+  const building = f.building === 'low' ? -1 : 1;
+  for (const side of f.tracks.length === 1 ? [building, -building] : [building]) {
     const o0 = side < 0 ? f.low.back : f.high.back;
     const rise = RAIL_TOP - GROUND_Y;
     const run = (rise * RAMP_LEN) / (platformHeight() - RAIL_TOP);
@@ -138,7 +140,8 @@ export function addTramStop(parent: THREE.Object3D, f: StopFrame): void {
         const lift = new THREE.Vector3(0, 1, 0).multiplyScalar(run).add(towards.clone().normalize().multiplyScalar(rise));
         quad(P(a, o0, RAIL_TOP), P(b, o0, RAIL_TOP), P(b, o1, GROUND_Y), P(a, o1, GROUND_Y), lift);
       }
-      for (const [u, s] of [[u0, -1], [u1, 1]] as const) {
+      // (its sides upright, facing out along: away from the other side, whichever way the crossing runs)
+      for (const [u, s] of [[u0, Math.sign(u0 - u1)], [u1, Math.sign(u1 - u0)]] as const) {
         const [a, b, c] = [P(u, o0, GROUND_Y), P(u, o1, GROUND_Y), P(u, o0, RAIL_TOP)];
         const out = P(u + s, o0, 0).sub(P(u, o0, 0));
         const flip = b.clone().sub(a).cross(c.clone().sub(a)).dot(out) < 0;
