@@ -1,7 +1,7 @@
 import { t } from './i18n';
-import { boreRadii, midToPos, tunnelHiddenAngle, TUNNEL_BEND } from './layout';
+import { boreRadii, leadAt, leadMarks, midToPos, TRACK_SPACING, TRACKS, tunnelCurveX, tunnelHiddenAngle, TUNNEL_BEND } from './layout';
 import { trainEnds } from './trains/place';
-import { route } from './network';
+import { layAt, route } from './network';
 import { loopLength } from './loop';
 import { moduleListeners, setReservedRight } from './scene';
 import { view } from './cameraState';
@@ -10,8 +10,8 @@ import { freezeSwitches, releaseSwitches, setSwitch, setSwitchLock, type SwitchI
 import { hideBanner, pickBtn, showBanner } from './hud';
 import { refreshStations } from './stations';
 import { runSpeed, setDrivePick, setOff, setQueuedTrip, setRespawn, tripDuration, tunnelStartS } from './trip';
-import { type Drive, state, type Trip } from './state';
-import { consist } from './trains/consist';
+import { type Drive, state, type TrainPos, type Trip } from './state';
+import { consist, driverEyeX } from './trains/consist';
 import { brakeRate } from './trains/brakes';
 import { canReverse, placeTrain, setTrainReversed, train, trainReversed } from './trains/train';
 import { pantographsSettled } from './trains/kit/pantograph';
@@ -262,7 +262,7 @@ function reverse(): void {
   if (d && d.v > 0) return showNote(t('drive.stopFirst'));
   // (so deep in the tunnel that the other cab would see its end wall, or the train be out of
   // sight: back to the start, fading from this cab)
-  if (tunnelDue(-dirOf() as 1 | -1, 0)) return respawn(() => {});
+  if (tunnelDue(-dirOf() as 1 | -1, 0)) return respawn(() => {}, tunnelExit(-dirOf() as 1 | -1));
   setTrainReversed(!trainReversed());
   // (facing the other way, its usual path's distances no longer apply: picks are planned along the route)
   state.offRoute = true;
@@ -288,7 +288,7 @@ export function updateDriving(dt: number): void {
   if (wasBelowTop && d.v >= vMax && d.notch > 0) d.notch = Math.min(d.notch, leverForSpeed(vMax));
   state.s += d.dir * d.v * dt;
   trailPoints();
-  if (!fading && tunnelDue()) respawn(() => {});
+  if (!fading && tunnelDue()) respawn(() => {}, tunnelExit());
   showGauges();
 }
 
@@ -365,7 +365,7 @@ function tunnelSight(len: number): number {
  * sight from outside (its back round past tunnelHiddenAngle) and when the end wall would come into
  * sight from the cab.
  */
-function tunnelAhead(dir = dirOf()): { entrance: number; hidden: number; wall: number } | null {
+function tunnelAhead(dir = dirOf()): { entrance: number; hidden: number; wall: number; track: 1 | 2 } | null {
   if (!route) return null;
   const lead = leadingEnd(dir);
   for (const g of route.span(lead - 1, lead + 1)) {
@@ -374,7 +374,7 @@ function tunnelAhead(dir = dirOf()): { entrance: number; hidden: number; wall: n
     if (!g.id.endsWith('.tunnel') || !(g.rev ? dir > 0 : dir < 0)) continue;
     const len = g.s1 - g.s0;
     const hidden = tunnelHiddenAngle() * (len / TUNNEL_BEND) + consist.length;
-    return { entrance: g.rev ? g.s0 : g.s1, hidden, wall: len - tunnelSight(len) };
+    return { entrance: g.rev ? g.s0 : g.s1, hidden, wall: len - tunnelSight(len), track: g.id.startsWith('t2.') ? 2 : 1 };
   }
   return null;
 }
@@ -383,10 +383,35 @@ function tunnelAhead(dir = dirOf()): { entrance: number; hidden: number; wall: n
  * sight from outside, or in the driver's view fully faded before the end wall shows (however hard
  * it's driven meanwhile: from speed v, at its strongest pull).
  */
-function tunnelLimit(t: NonNullable<ReturnType<typeof tunnelAhead>>, v: number): number {
+function tunnelLimit(t: { hidden: number; wall: number }, v: number): number {
   if (view.mode !== 'driver') return t.hidden;
   const fade = FADE_MS / 1000;
   return Math.min(t.hidden, t.wall - v * fade - (QUICKER * model().pull * fade * fade) / 2 - 1);
+}
+/**
+ * Driven into the tunnel going `dir`, how it comes out again: on the other track (with two), the
+ * same end leading out as led in, as if back from beyond (the cars face +s, so going -s it went in
+ * last car first).
+ */
+function tunnelExit(dir = dirOf()): { track: 1 | 2; back: boolean } {
+  const into = tunnelAhead(dir)?.track ?? 1;
+  return { track: (TRACKS + 1 - into) as 1 | 2, back: canReverse() && dir < 0 };
+}
+/**
+ * Where the train stands in a track's tunnel to come out of it, facing out (`back`, its last car
+ * leading): as tunnelStartS, the leading cab's eye (or its end, watched from outside) just out of
+ * sight, round that track's bend; the route laid through it so s grows out of the tunnel, or into it
+ * with the last car leading (which then drives out going backwards along s).
+ */
+function tunnelExitPos(track: 1 | 2, back: boolean): TrainPos {
+  const r = state.radius + (track === 2 ? TRACK_SPACING : 0);
+  const deep = tunnelCurveX - tunnelHiddenAngle() * r - (view.mode === 'driver' ? 1 : 0);
+  // (from the middle to the leading cab's eye, or the leading end; from the back, the same
+  // short of the last car's end as the front cab's is of the first's)
+  const ahead = consist.leadAhead + (view.mode === 'driver' ? driverEyeX() : consist.front);
+  const { rear, front } = trainEnds();
+  const reach = back ? state.s - rear - (front - state.s - ahead) : ahead;
+  return { on: 'lead', track, b: leadAt(deep - reach, leadMarks(r)), rev: back };
 }
 /** Whether the leading end has gone that far in, going `dir` at speed v. */
 function tunnelDue(dir = dirOf(), v = state.drive?.v ?? 0): boolean {
@@ -405,17 +430,27 @@ document.body.append(fade);
 moduleListeners.signal.addEventListener('abort', () => fade.remove());
 const FADE_MS = 500;
 
-/** Puts the train back in the tunnel on the starting track, facing forwards, standing, its lever where it was (in the driver's view behind a fade to black), then carries on with `then`. */
-function respawn(then: () => void): void {
+/**
+ * Puts the train back in the tunnel, standing, its lever where it was (in the driver's view behind
+ * a fade to black), then carries on with `then`: on the starting track facing forwards, or, driven
+ * in, coming out as `exit` has it (see tunnelExit).
+ */
+function respawn(then: () => void, exit?: { track: 1 | 2; back: boolean }): void {
   const back = () => {
+    // (worked out where the train is now, before it's moved: its ends' reach from its middle)
+    const at = exit && state.drive ? tunnelExitPos(exit.track, exit.back) : null;
     route?.reset();
     // (driving on, it may leave the usual path again)
     state.offRoute = !!state.drive;
-    setTrainReversed(false, true);
+    setTrainReversed(!!at?.rev, true);
     // (in the tunnel on the starting track, standing; the lever left where it was)
     state.s = tunnelStartS();
     state.pos = midToPos(state.s);
-    if (state.drive) Object.assign(state.drive, { v: 0, dir: 1 });
+    if (at) {
+      state.pos = at;
+      state.s = layAt(at, state.s) ?? state.s;
+    }
+    if (state.drive) Object.assign(state.drive, { v: 0, dir: dirOf() });
     state.run = null; // (a trip into the tunnel ends here: the next starts from the start)
     setDriverLook(null); // (looking straight ahead again)
     placeTrain(train);
