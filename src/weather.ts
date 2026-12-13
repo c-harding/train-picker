@@ -160,6 +160,19 @@ const snowfall = new THREE.Points(
     depthWrite: false,
   }),
 );
+// (three sizes points by distance alone, so zooming in or out left the flakes the same size on screen
+// while everything else grew or shrank: their size scaled by the field of view too, as at 45° before)
+{
+  const m = snowfall.material as THREE.PointsMaterial;
+  const before = m.onBeforeCompile.bind(m);
+  const AT_45 = 1 / Math.tan(THREE.MathUtils.degToRad(45 / 2));
+  m.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
+    const from = 'if ( isPerspective ) gl_PointSize *= ( scale / - mvPosition.z );';
+    if (!shader.vertexShader.includes(from)) throw new Error('snowfall: points_vert has changed');
+    shader.vertexShader = shader.vertexShader.replace(from, `if ( isPerspective ) gl_PointSize *= ( scale / - mvPosition.z ) * projectionMatrix[ 1 ][ 1 ] / ${AT_45.toFixed(6)};`);
+  };
+}
 snowfall.frustumCulled = false;
 snowfall.renderOrder = 10;
 scene.add(snowfall);
