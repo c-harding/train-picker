@@ -742,7 +742,16 @@ function build628Front(g: THREE.Group, c: UnitCar, e: number, frontOfTrain: bool
   const tipX = e * (half - HOOK_REACH);
   const hookLen = Math.abs(tipX - face);
   g.add(box(hookLen, 0.12, 0.16, mat(0x2a2d31, { metalness: 0.4, roughness: 0.6 }), (tipX + face) / 2, hookY, 0));
-  addHangingCoupling(g, tipX, e);
+  if (frontOfTrain || rearOfTrain) addHangingCoupling(g, tipX, e);
+  else {
+    // Coupled to the next unit, buffer to buffer: the screw coupling out level from the hook to where
+    // the buffers meet, the other unit's from its hook to the same place; the turnbuckle across the
+    // join (the unit ahead's)
+    const iron = mat(0x2a2d31, { metalness: 0.4, roughness: 0.6 });
+    const meet = e * half;
+    for (const dz of [-0.072, 0.072]) g.add(box(Math.abs(meet - tipX), 0.051, 0.041, iron, (meet + tipX) / 2, hookY, dz));
+    if (e < 0) g.add(mesh(new THREE.CylinderGeometry(0.057, 0.057, 0.164, 12).rotateZ(Math.PI / 2), iron, meet, hookY, 0));
+  }
   g.add(box(0.12, 0.36, 0.9, mat(0x1d1f21, { roughness: 0.8 }), face + e * 0.03, hookY, 0));
   // The snowplough, under the skirt's slope
   addSnowplough(g, e * (front - 0.45), e, yAt(0.72), 1.9, mat(0x2a2e31, { roughness: 0.8 }));
