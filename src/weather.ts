@@ -3,33 +3,109 @@ import { TAU } from './util';
 import { camera, groundMat, hemi, scene, sun } from './scene';
 import { forestLeafTiles } from './forest';
 import { scenery } from './cameraState';
+import { setFogGlow } from './tunnelLight';
 
-// Weather (?weather=snow|rain, or the Environment radio buttons). Snow: white
+// Weather (?weather=snow|rain|dusk, or the Environment radio buttons). Snow: white
 // ground, snow on the trees and roofs, an overcast sky and snow falling round the
-// camera. Rain: a dull grey sky, dark wet grass and rain streaks.
-export type Weather = 'clear' | 'snow' | 'rain';
-export const parseWeather = (v: string | null): Weather => (v === 'snow' || v === 'rain' ? v : 'clear');
+// camera. Rain: a dull grey sky, dark wet grass and rain streaks. Dusk: clear, the sun
+// just over the horizon, an orange sky going deep blue overhead, the light dim and warm,
+// so lamps (the train's too) show.
+export type Weather = 'clear' | 'snow' | 'rain' | 'dusk';
+export const parseWeather = (v: string | null): Weather => (v === 'snow' || v === 'rain' || v === 'dusk' ? v : 'clear');
 export let weather = parseWeather(new URLSearchParams(location.search).get('weather'));
 export function setWeather(v: typeof weather): void {
   weather = v;
 }
-const LOOK: Record<Weather, { sky: number; ground: number; hemiGround: number; hemi: number; sun: number }> = {
-  clear: { sky: 0xbfe3ff, ground: 0x7cc56b, hemiGround: 0x5a7d3a, hemi: 1.4, sun: 2.4 },
-  snow: { sky: 0xd5dce3, ground: 0xe9eef3, hemiGround: 0xc9d2da, hemi: 1.5, sun: 1.5 },
-  rain: { sky: 0x9fa9b3, ground: 0x5a8f4e, hemiGround: 0x46603a, hemi: 1.25, sun: 0.9 },
+/** Each weather's sky (and fog: at dusk, the horizon's colour), ground, sky light (its colour from overhead and from the ground, its strength) and sun (colour, strength). */
+const LOOK: Record<Weather, { sky: number; ground: number; hemiSky: number; hemiGround: number; hemi: number; sunColor: number; sun: number }> = {
+  clear: { sky: 0xbfe3ff, ground: 0x7cc56b, hemiSky: 0xffffff, hemiGround: 0x5a7d3a, hemi: 1.4, sunColor: 0xfff4e0, sun: 2.4 },
+  snow: { sky: 0xd5dce3, ground: 0xe9eef3, hemiSky: 0xffffff, hemiGround: 0xc9d2da, hemi: 1.5, sunColor: 0xfff4e0, sun: 1.5 },
+  rain: { sky: 0x9fa9b3, ground: 0x5a8f4e, hemiSky: 0xffffff, hemiGround: 0x46603a, hemi: 1.25, sunColor: 0xfff4e0, sun: 0.9 },
+  dusk: { sky: 0x8a7186, ground: 0x7cc56b, hemiSky: 0x8a86b0, hemiGround: 0x3a3a2c, hemi: 0.45, sunColor: 0xff8040, sun: 0.7 },
 };
+/** The sun by day (as the scene sets it), and at dusk: as far off the same way round, a few degrees up. */
+const DAY_SUN = sun.position.clone();
+const DUSK_SUN = (() => {
+  const flat = new THREE.Vector3(DAY_SUN.x, 0, DAY_SUN.z).normalize();
+  const up = THREE.MathUtils.degToRad(5);
+  return flat.multiplyScalar(Math.cos(up)).setY(Math.sin(up)).multiplyScalar(DAY_SUN.length());
+})();
+/**
+ * The dusk horizon (the fog's too: see setFogGlow): dusky mauve (LOOK's sky) away from the sun,
+ * drawn towards orange round towards it, and yellow just round the sun itself.
+ */
+const DUSK_GLOW = new THREE.Color(0xf0a060);
+const DUSK_GLOW_STRENGTH = 1;
+const SUN_GLOW = new THREE.Color(0xffd27a);
+const SUN_GLOW_STRENGTH = 0.7;
+/**
+ * The dusk sky, all round the view (equirectangular: across, the way round from +x; down, from
+ * straight up to straight down): orange at the horizon, brightest and yellowest towards the sun,
+ * going through pink to deep blue overhead; below the horizon, its colour (the ground hides it).
+ */
+const duskSky = (() => {
+  const [W, H] = [512, 256];
+  const c = Object.assign(document.createElement('canvas'), { width: W, height: H });
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(W, H);
+  const sunAz = Math.atan2(DUSK_SUN.z, DUSK_SUN.x);
+  // (mixed as sRGB, as the fog mixes its colours: see setFogGlow; the canvas read as sRGB too)
+  const srgb = (c: THREE.Color | number) => {
+    const o = { r: 0, g: 0, b: 0 };
+    (typeof c === 'number' ? new THREE.Color(c) : c).getRGB(o, THREE.SRGBColorSpace);
+    return [o.r, o.g, o.b];
+  };
+  const mix = (p: number[], q: number[], t: number) => p.map((v, i) => v + (q[i] - v) * t);
+  // (above the horizon's colour: pink, then violet, then deep blue overhead)
+  const stops: [number, number[]][] = [
+    [0, []],
+    [0.15, srgb(0xb07c8c)],
+    [0.4, srgb(0x6a66a0)],
+    [1, srgb(0x2c3566)],
+  ];
+  const [away, glow, sunGlow] = [srgb(LOOK.dusk.sky), srgb(DUSK_GLOW), srgb(SUN_GLOW)];
+  for (let y = 0; y < H; y++) {
+    // (how high: 1 straight up, 0 at the horizon, below it as at it)
+    const up = Math.max(0, Math.cos((y / (H - 1)) * Math.PI));
+    let k = 1;
+    while (k < stops.length - 1 && up > stops[k][0]) k++;
+    for (let x = 0; x < W; x++) {
+      // (round the way three samples it: atan(dir.z, dir.x))
+      const az = (x / W) * 2 * Math.PI - Math.PI;
+      const toSun = Math.max(0, Math.cos(az - sunAz));
+      stops[0][1] = mix(away, glow, DUSK_GLOW_STRENGTH * toSun * toSun);
+      const [[u0, c0], [u1, c1]] = [stops[k - 1], stops[k]];
+      let col = mix(c0, c1, THREE.MathUtils.clamp((up - u0) / (u1 - u0), 0, 1));
+      // (the glow just round the sun, low down)
+      col = mix(col, sunGlow, SUN_GLOW_STRENGTH * toSun ** 16 * Math.max(0, 1 - up / 0.25));
+      const i = (y * W + x) * 4;
+      [img.data[i], img.data[i + 1], img.data[i + 2], img.data[i + 3]] = [col[0] * 255, col[1] * 255, col[2] * 255, 255];
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+})();
+const plainSky = scene.background as THREE.Color;
 const FROST = new THREE.Color(0xdfe7ec);
 
 /** Shows the current weather: colours, lights, snow-only objects, what's falling. */
 export function showWeather(): void {
   const snowOn = weather === 'snow';
   const look = LOOK[weather];
-  (scene.background as THREE.Color).setHex(look.sky);
+  const dusk = weather === 'dusk';
+  scene.background = dusk ? duskSky : plainSky.setHex(look.sky);
   scene.fog!.color.setHex(look.sky);
   groundMat.color.setHex(look.ground);
+  hemi.color.setHex(look.hemiSky);
   hemi.groundColor.setHex(look.hemiGround);
   hemi.intensity = look.hemi;
+  sun.color.setHex(look.sunColor);
   sun.intensity = look.sun;
+  sun.position.copy(dusk ? DUSK_SUN : DAY_SUN);
+  setFogGlow(dusk ? { color: DUSK_GLOW, strength: DUSK_GLOW_STRENGTH, sunColor: SUN_GLOW, sunStrength: SUN_GLOW_STRENGTH, sun: DUSK_SUN } : null);
   scene.traverse((o) => {
     if (o.userData.snowOnly) o.visible = snowOn;
   });

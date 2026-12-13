@@ -143,6 +143,7 @@ const FIRST_PERSON_HEIGHT = 4.5;
 /** In rain and snow, how near the fog starts and where it's thick, seen from a first-person view. */
 const WEATHER_FOG: Record<typeof weather, { near: number; far: number } | null> = {
   clear: null,
+  dusk: null,
   rain: { near: 30, far: 220 },
   snow: { near: 15, far: 120 },
 };

@@ -24,7 +24,31 @@ const uniforms = {
   tunFrame: { value: new THREE.Vector4() },
   tunMisc: { value: new THREE.Vector4() },
   tunBore: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+  // (not the tunnel's: the fog's glow towards a low sun, as the horizon has it behind; see setFogGlow)
+  fogGlow: { value: new THREE.Vector4() },
+  fogSunGlow: { value: new THREE.Vector4() },
+  fogSunFlat: { value: new THREE.Vector2(1, 0) },
 };
+
+/**
+ * The fog towards a low sun: as the horizon behind it is, its colour drawn towards `color` by
+ * `strength` times the square of the cosine of the angle round from the sun, then towards `sunColor`
+ * by `sunStrength` times its 16th power, just round the sun (none: the fog's own colour all round).
+ */
+export function setFogGlow(g: { color: THREE.Color; strength: number; sunColor: THREE.Color; sunStrength: number; sun: THREE.Vector3 } | null): void {
+  if (!g) {
+    uniforms.fogGlow.value.w = 0;
+    uniforms.fogSunGlow.value.w = 0;
+    return;
+  }
+  // (in sRGB, as three gives the fog's colour: it's mixed in after the colour's turned to sRGB)
+  const c = { r: 0, g: 0, b: 0 };
+  g.color.getRGB(c, THREE.SRGBColorSpace);
+  uniforms.fogGlow.value.set(c.r, c.g, c.b, g.strength);
+  g.sunColor.getRGB(c, THREE.SRGBColorSpace);
+  uniforms.fogSunGlow.value.set(c.r, c.g, c.b, g.sunStrength);
+  uniforms.fogSunFlat.value.set(g.sun.x, g.sun.z).normalize();
+}
 
 /** The tunnel's shape, for its daylight (none: no tunnel). */
 export function setTunnel(
@@ -49,6 +73,9 @@ export function setTunnel(
 }
 
 const PARS = /* glsl */ `
+uniform vec4 fogGlow;
+uniform vec4 fogSunGlow;
+uniform vec2 fogSunFlat;
 uniform vec4 tunFrame;
 uniform vec4 tunMisc;
 uniform vec4 tunBore[2];
@@ -204,7 +231,15 @@ patch('fog_pars_fragment', 'varying float vFogDepth;', 'varying float vFogDepth;
 chunks.fog_fragment = chunks.fog_fragment
   .replace('#ifdef USE_FOG', '#ifdef USE_FOG\n\tfloat tunFogDepth = vFogDepth * tunOutside( cameraPosition, vFogWorld );')
   .replaceAll('vFogDepth', 'tunFogDepth')
-  .replace('float tunFogDepth = tunFogDepth', 'float tunFogDepth = vFogDepth');
+  .replace('float tunFogDepth = tunFogDepth', 'float tunFogDepth = vFogDepth')
+  .replace(
+    'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
+    `vec2 fogFlat = vFogWorld.xz - cameraPosition.xz;
+\tfloat fogToSun = length( fogFlat ) > 1e-4 ? max( 0.0, dot( normalize( fogFlat ), fogSunFlat ) ) : 0.0;
+\tvec3 fogCol = mix( fogColor, fogGlow.rgb, fogGlow.w * fogToSun * fogToSun );
+\tfogCol = mix( fogCol, fogSunGlow.rgb, fogSunGlow.w * pow( fogToSun, 16.0 ) );
+\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogCol, fogFactor );`,
+  );
 
 // Every material's shader gets the tunnel's uniforms (a material that sets its own onBeforeCompile
 // calls this one first: see polishedTops). Without them its tunnel count is 0: no tunnel.

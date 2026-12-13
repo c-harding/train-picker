@@ -46,7 +46,7 @@ const RATES: Record<BrakeKind, (kmh: number) => { service: number; emergency: nu
  * wet, and snow (typical figures, unverified). Dry and wet it stays clear of every train's brakes;
  * in snow it holds them back.
  */
-const GRIP: Record<Weather, number> = { clear: 0.25, rain: 0.15, snow: 0.09 };
+const GRIP: Record<Weather, number> = { clear: 0.25, dusk: 0.25, rain: 0.15, snow: 0.09 };
 const G = 9.81;
 
 /** Deceleration (m/s², real) braking at `level` (0–1 of full service, or 'emergency'), at speed v (m/s), in the current weather. */
