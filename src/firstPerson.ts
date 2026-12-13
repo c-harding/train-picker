@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { consist, driverPose } from './trains/consist';
 import { state } from './state';
-import { TRACK_SPACING } from './layout';
 import { camera, CAMERA_NEAR, controls, moduleListeners, renderer, REVERSED, scene, setCameraNear } from './scene';
 import { loopNearest, loopOut } from './loop';
+import { posAt } from './network';
 import { stations } from './stations';
 import { train, trainReversed } from './trains/train';
 import { BASE_FOV, easeInOut, useFov, view, walking } from './cameraState';
@@ -235,15 +235,16 @@ export function driverView(dt: number): void {
   const frame = back ? front.obj.matrixWorld.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI)) : front.obj.matrixWorld;
   // (the platform's side: towards the loop's middle on the train's track, away from it on the
   // outer one; from whichever cab is driven, so changing direction at a station leans out of the
-  // other cab on the same side as the platform)
-  {
+  // other cab on the same side as the platform. Which track it's on is the route's, not how far it
+  // is from the loop: the lead-in strays from the loop's circle behind the points. On a junction's
+  // piece, between the tracks, it stays as it was)
+  const onTrack = posAt(state.s);
+  if (onTrack.on !== 'piece') {
     const at = new THREE.Vector3().setFromMatrixPosition(frame);
     const side = new THREE.Vector3(0, 0, 1).transformDirection(frame);
-    const near = loopNearest(at.x, at.z);
-    const [ox, oz] = loopOut(near.d);
+    const [ox, oz] = loopOut(loopNearest(at.x, at.z).d);
     const inward = -(ox * side.x + oz * side.z);
-    const onOuter = near.o > TRACK_SPACING / 2;
-    leanSide = Math.sign(inward) * (onOuter ? -1 : 1) || 1;
+    leanSide = Math.sign(inward) * (onTrack.track === 2 ? -1 : 1) || 1;
   }
   // Near plane close in, so a steam cab's boiler and the train's side beside a leaning head aren't sliced
   setCameraNear(0.25);
