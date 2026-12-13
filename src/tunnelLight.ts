@@ -177,7 +177,8 @@ float tunOutside(vec3 E, vec3 P) {
   if (pin == ein) return pin ? 0.0 : 1.0;
   float dx = E.x - P.x;
   if (abs(dx) < 1e-4) return 1.0;
-  return clamp(pin ? (E.x - tunFrame.x) / dx : (tunFrame.x - P.x) / -dx, 0.0, 1.0);
+  // (from the mouth's plane to whichever end is outside, over the whole line's length along x)
+  return clamp(pin ? (E.x - tunFrame.x) / dx : (P.x - tunFrame.x) / -dx, 0.0, 1.0);
 }
 // Whether the sun (the way L, world space) shines on P through the part of the mouth it sees
 float tunSun(vec3 P, vec3 L, TunLight T) {
