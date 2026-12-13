@@ -9,7 +9,7 @@ import { dualLampMaterial, lampMaterial, lampOn, roundedRectGeo } from '../kit/p
 import { addGangwaySurround } from '../kit/carriage';
 import { addDbLogo, addFittedLetters, branded } from '../kit/lettering';
 import { bogieInset, rankedUnits, UNIT_WHEEL_R, unitBody, unitRun, unitRunningGear, type UnitSpec } from '../kit/units';
-import { buildNose, type NoseCtx, type NoseFrame, type NoseType, skirtFlankX } from '../kit/nose';
+import { buildNose, endSwivel, type NoseCtx, type NoseFrame, type NoseType, skirtFlankX } from '../kit/nose';
 import { addUnitPantograph } from '../kit/pantograph';
 import { C180, yAt } from './class180';
 import { C165, gangway165, SECTION_165 } from './class165';
@@ -661,17 +661,19 @@ function c387Front(c: NoseCtx): void {
   // (drawn across, extruded along: turned so its front face lies on the tip, its back buried in the nose)
   const place = (geo: THREE.BufferGeometry, x: number) => geo.rotateY((dir * Math.PI) / 2).translate(x, 0, 0);
   const frameGeo = new THREE.ExtrudeGeometry(shape, { depth: F.depth, bevelEnabled: false, curveSegments: 8 });
-  g.add(mesh(place(frameGeo, xF - dir * F.depth), mat(C387.frameGrey, { roughness: 0.6 })));
+  // (the frame, its lip and door turning to meet a coupled unit's flush on a curve)
+  const face = endSwivel(g, xF);
+  face.add(mesh(place(frameGeo, xF - dir * F.depth), mat(C387.frameGrey, { roughness: 0.6 })));
   const lip = outline(new THREE.Shape(), O.w / 2 + F.lip, yAt(O.y[0]) - F.lip, yAt(O.y[1]) + F.lip, O.r + F.lip) as THREE.Shape;
   lip.holes.push(outline(new THREE.Path(), O.w / 2, yAt(O.y[0]), yAt(O.y[1]), O.r));
   const lipM = mesh(place(new THREE.ShapeGeometry(lip, 8), xF + dir * 0.001), mat(C165.silver, { roughness: 0.35, metalness: 0.5 }));
   lipM.castShadow = false;
-  g.add(lipM);
+  face.add(lipM);
   const door = outline(new THREE.Shape(), O.w / 2, yAt(O.y[0]), yAt(O.y[1]), O.r) as THREE.Shape;
   // (neither casting nor taking shadows: set in the frame's opening, it would be shaded in stripes)
   const doorM = mesh(place(new THREE.ShapeGeometry(door, 8), xF - dir * F.doorBack), mat(C165.yellow, { roughness: 0.45 }));
   doorM.castShadow = doorM.receiveShadow = false;
-  g.add(doorM);
+  face.add(doorM);
 
   // The marker light in its dark housing at the dome's top
   const M = C387.marker;
@@ -859,7 +861,8 @@ function c387Coupler(c: NoseCtx): void {
   const { g, xF, dir, couplerY, dark } = c;
   const [x0, x1] = [xF - dir * C387.recess.back, xF - dir * 0.15];
   g.add(box(Math.abs(x1 - x0), 0.2, 0.24, dark, (x0 + x1) / 2, couplerY, 0));
-  g.add(box(0.13, 0.26, 0.36, dark, xF - dir * 0.085, couplerY, 0));
+  // (its head turning with the gangway frame's face: see c387Front)
+  endSwivel(g, xF).add(box(0.13, 0.26, 0.36, dark, xF - dir * 0.085, couplerY, 0));
 }
 
 const C387_NOSE: NoseType = {
@@ -909,5 +912,7 @@ export const CLASS_387: UnitType = {
   halfWidth: hwAt,
   driverSeat: c387Seat(),
   gangway: gangway(),
+  // (coupler face to coupler face between units: a cab car's length runs to its face, the gangway frame's too)
+  unitGap: 0,
   doors: (c) => c387Layout(c).doors.filter((d) => !d.driver).map((d) => d.x),
 };

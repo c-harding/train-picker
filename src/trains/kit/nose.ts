@@ -145,6 +145,21 @@ export interface NoseFrame {
 }
 /** A coupled nose cut off on an upright plane at x, below height y; raw is the surface before the cut. */
 interface NoseCut { x: number; y: number; face: THREE.MeshStandardMaterial; edgeU: (h: number) => number; raw: (t: number, u: number) => THREE.Vector3 }
+/**
+ * What meets the coupled car's end squarely at a car's end x (a gangway frame's face, a coupler's
+ * head): a group, drawn in g's frame, turned each frame about the end's middle by half the angle
+ * between the two cars, so on a curve its face lies flush with theirs (see placeEndSwivels).
+ */
+export function endSwivel(g: THREE.Object3D, x: number): THREE.Group {
+  const pivot = new THREE.Group();
+  pivot.position.x = x;
+  pivot.userData.endSwivel = true;
+  g.add(pivot);
+  const inner = new THREE.Group();
+  inner.position.x = -x;
+  pivot.add(inner);
+  return inner;
+}
 /** What a nose's parts are built on: its outlines and its surface, t up the profile (0–1) and u across (−1–1). */
 export interface NoseCtx extends NoseFrame {
   body: THREE.Material;

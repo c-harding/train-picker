@@ -404,6 +404,30 @@ const wheelWorld = new THREE.Vector3();
 const bufferPoint = new THREE.Vector3();
 const [hungA, hungB] = [new THREE.Vector3(), new THREE.Vector3()];
 
+const swivelAt = new THREE.Vector3();
+/**
+ * Each car's end swivels (see endSwivel) turned by half the angle between it and the car it meets
+ * (whichever neighbour is nearer the swivel), so the two faces lie flush; at the train's ends square.
+ */
+function placeEndSwivels(p: TrainParts): void {
+  for (const [k, c] of p.cars.entries()) {
+    const swivels: THREE.Object3D[] = (c.obj.userData.endSwivels ??= (() => {
+      const found: THREE.Object3D[] = [];
+      c.obj.traverse((o) => o.userData.endSwivel && found.push(o));
+      return found;
+    })());
+    for (const s of swivels) {
+      s.getWorldPosition(swivelAt);
+      const near = [p.cars[k - 1], p.cars[k + 1]].filter((n) => n).sort((a, b) => a!.obj.position.distanceTo(swivelAt) - b!.obj.position.distanceTo(swivelAt))[0];
+      // (only one coupled to it: its end within a car's half-length plus a metre of this end)
+      const coupled = near && near.obj.position.distanceTo(swivelAt) < c.obj.position.distanceTo(swivelAt) + 1;
+      const d = coupled ? THREE.MathUtils.euclideanModulo(near.obj.rotation.y - c.obj.rotation.y + Math.PI, 2 * Math.PI) - Math.PI : 0;
+      // (mirrored across the car, ?reverse, the turn's sense flips)
+      s.rotation.y = (d / 2) * Math.sign(c.obj.scale.z);
+    }
+  }
+}
+
 export function placeTrain(p: TrainParts): void {
   if (!p.cars.length) return; // (not built yet)
   // (the wheels turn with the distance run: from the front vehicle's centre, leadAhead ahead of the middle)
@@ -471,6 +495,7 @@ export function placeTrain(p: TrainParts): void {
     c.obj.rotation.y = Math.atan2(-(a.z - b.z), a.x - b.x);
     c.obj.updateMatrixWorld();
   }
+  placeEndSwivels(p);
   placeCouplings(p);
   placeGangways(p);
   placeJoints(p);
