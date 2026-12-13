@@ -60,44 +60,48 @@ export function addSideLetters(g: THREE.Object3D, geo: THREE.BufferGeometry, m: 
  * A dot-matrix (LED) destination display's text: `text` in its bitmap font (see dotFont), the
  * capitals `cap` high, on a grid of dots, those of the letters lit in `color`, the rest dark, half a
  * dot's border round them. Too long for `maxW`, set smaller to fit (as a display would choose a
- * smaller font). A flat piece facing +z, the capitals centred on its origin; null with no text.
+ * smaller font). The grid as wide as the display (`fill`, at least the text's), the text centred on
+ * it. A flat piece facing +z, the capitals centred on its origin; null with no text.
+ * - bg, off: its ground and its unlit dots (a flip-dot or backlit plate: black on white)
+ * - glow: how bright it shines of itself (an LED display's lit dots, a backlit plate's all of it)
  */
-export function dotMatrix(text: string, o: { cap: number; maxW: number; color: number; bg?: number; off?: number; unlit?: boolean }): THREE.Mesh | null {
+export function dotMatrix(text: string, o: { cap: number; maxW: number; color: number; fill?: number; bg?: number; off?: number; glow?: number }): THREE.Mesh | null {
   if (!text.trim()) return null;
   const glyphs = [...text].map(dotGlyph);
   const rows = DOT_CAP + DOT_DESCENT;
   // (a dot's gap between letters)
   const cols = glyphs.reduce((n, gl) => n + gl[0].length, 0) + glyphs.length - 1;
   const pitch = Math.min(o.cap / DOT_CAP, o.maxW / (cols + 1));
+  // (the grid's columns, the text's first: as many either side, the odd one after)
+  const all = Math.max(cols, Math.floor((o.fill ?? 0) / pitch) - 1);
+  const first = Math.floor((all - cols) / 2);
   // (the dots drawn PX to a dot)
   const PX = 16;
   const canvas = document.createElement('canvas');
-  [canvas.width, canvas.height] = [(cols + 1) * PX, (rows + 1) * PX];
+  [canvas.width, canvas.height] = [(all + 1) * PX, (rows + 1) * PX];
   const cg = canvas.getContext('2d')!;
   const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
-  // (or as `bg` with its unlit dots `off`: a flip-dot plate, black on white, unlit)
   cg.fillStyle = o.bg !== undefined ? hex(o.bg) : '#0d0e0f';
   cg.fillRect(0, 0, canvas.width, canvas.height);
-  const on = `#${o.color.toString(16).padStart(6, '0')}`;
-  let k0 = 0;
+  const dot = (k: number, r: number, style: string) => {
+    cg.fillStyle = style;
+    cg.beginPath();
+    cg.arc((k + 1) * PX, (r + 1) * PX, PX * 0.36, 0, 2 * Math.PI);
+    cg.fill();
+  };
+  // Every dot unlit, then the letters' lit over them
+  for (let r = 0; r < rows; r++) for (let k = 0; k < all; k++) dot(k, r, o.off !== undefined ? hex(o.off) : '#26221c');
+  let k0 = first;
   for (const gl of glyphs) {
-    for (let r = 0; r < rows; r++)
-      for (let k = -1; k < gl[0].length; k++) {
-        // (and the gap after each letter but the first's before it: k = −1)
-        if (k < 0 && k0 === 0) continue;
-        cg.fillStyle = k >= 0 && gl[r][k] ? on : o.off !== undefined ? hex(o.off) : '#26221c';
-        cg.beginPath();
-        cg.arc((k0 + k + 1) * PX, (r + 1) * PX, PX * 0.36, 0, 2 * Math.PI);
-        cg.fill();
-      }
+    for (let r = 0; r < rows; r++) for (let k = 0; k < gl[0].length; k++) if (gl[r][k]) dot(k0 + k, r, hex(o.color));
     k0 += gl[0].length + 1;
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  const m = o.unlit ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, ...bias(8) }) : new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.4, ...bias(8) });
+  const m = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: o.glow ?? 0.5, roughness: 0.4, ...bias(8) });
   // (the capitals' middle DOT_CAP / 2 + ½ down from its top, its middle (rows + 1) / 2)
-  const piece = mesh(new THREE.PlaneGeometry((cols + 1) * pitch, (rows + 1) * pitch).translate(0, ((DOT_CAP + 1) / 2 - (rows + 1) / 2) * pitch, 0), m);
+  const piece = mesh(new THREE.PlaneGeometry((all + 1) * pitch, (rows + 1) * pitch).translate(0, ((DOT_CAP + 1) / 2 - (rows + 1) / 2) * pitch, 0), m);
   piece.castShadow = false;
   return piece;
 }

@@ -61,7 +61,7 @@ export function sideDestination(g: THREE.Group, look: DestinationLook, black: nu
   const m = mat(black, { roughness: 0.5 });
   for (const side of [-1, 1]) plate(roundedRect(d.w, d.y1 - d.y0, 0.02) as THREE.Shape, m, side);
   branded(g, (b) => {
-    const words = dotMatrix(stock.lettering, { cap: look.cap, maxW: d.w - d.margin, color: look.color });
+    const words = dotMatrix(stock.lettering, { cap: look.cap, maxW: d.w - d.margin, fill: d.w - d.margin, color: look.color });
     if (!words) return;
     for (const side of [1, -1]) {
       const w = words.clone();
@@ -75,7 +75,7 @@ export function sideDestination(g: THREE.Group, look: DestinationLook, black: nu
 /** A front destination display's lettering, lit, at p (its middle), facing n, at most maxW wide. */
 export function frontDestination(g: THREE.Group, look: DestinationLook, maxW: number, p: THREE.Vector3, n: THREE.Vector3): void {
   branded(g, (b) => {
-    const words = dotMatrix(stock.lettering, { cap: look.cap, maxW, color: look.color });
+    const words = dotMatrix(stock.lettering, { cap: look.cap, maxW, fill: maxW, color: look.color });
     if (!words) return;
     words.position.copy(p);
     uprightOn(words, n);

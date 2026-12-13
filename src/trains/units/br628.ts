@@ -41,7 +41,8 @@ const C628 = {
     flatHw: 1.25, cornerR: 0.36, greyFrom: 1.69, white: [1.04, 1.31],
     screen: { z: 1.07, y: [2.17, 3.15], frame: 0.05, r: 0.12 }, display: { y: 3.06, h: 0.18, w: 1.8, cap: 0.09 },
     head: { y: 1.43, z: 0.92, r: 0.09, ring: 0.13 }, upper: { y: 1.99, r: 0.07, ring: 0.1 },
-    logo: { y: 1.5, h: 0.2, w: 0.3 },
+    // (as wide as its text needs, up to most of the red between the lamps' rings)
+    logo: { y: 1.5, h: 0.2, w: 1.2 },
   },
   /**
    * The front's side profile down its middle: how far behind the body's front it is at each height
@@ -286,6 +287,10 @@ function c628Layout(c: CarEnds): { doors: Door[]; windows: Win[]; run: [number, 
   return { doors, windows, run };
 }
 
+/** How brightly the destination displays' white is lit from behind (and the plate round the dots with it). */
+const BACKLIT = 0.25;
+const backlit = (b: number) => mat(0xeceee8, { roughness: 0.5, emissive: 0xeceee8, emissiveIntensity: BACKLIT, ...bias(b) });
+
 /** A 628.4 car: red, its band pale, grey below and on the roof and the cab's front; light grey flush doors. */
 function make628Car(c: UnitCar, index: number): Car {
   const g = new THREE.Group();
@@ -510,8 +515,9 @@ function make628Car(c: UnitCar, index: number): Car {
         // (a pill: its black border, white all across inside it, the text on the white)
         const b = 0.02;
         onSide(rect(xm - P.w / 2 - b, xm + P.w / 2 + b, P.y - P.h / 2 - b, P.y + P.h / 2 + b, P.h / 2 + b), rubber, side, 0.004);
-        onSide(rect(xm - P.w / 2, xm + P.w / 2, P.y - P.h / 2, P.y + P.h / 2, P.h / 2), mat(0xeceee8, { roughness: 0.5, ...bias(4) }), side, 0.006);
-        const sign = dotMatrix(stock.lettering, { cap: 0.08, maxW: P.w - 0.06, color: 0x111111, bg: 0xeceee8, off: 0xe2e4de, unlit: true });
+        onSide(rect(xm - P.w / 2, xm + P.w / 2, P.y - P.h / 2, P.y + P.h / 2, P.h / 2), backlit(4), side, 0.006);
+        // (its dots out to where the pill's rounded ends close in on them)
+        const sign = dotMatrix(stock.lettering, { cap: 0.08, maxW: P.w - 0.06, fill: P.w - 0.06, color: 0x111111, bg: 0xeceee8, off: 0xe2e4de, glow: BACKLIT });
         if (sign) {
           // (turned with the side where it narrows towards the gangway, so it doesn't sink into it)
           const slope = (HW * (scaleAt(xm + 0.01) - scaleAt(xm - 0.01))) / 0.02;
@@ -706,9 +712,10 @@ function build628Front(g: THREE.Group, c: UnitCar, e: number, frontOfTrain: bool
     band.lineTo(-z + r, h1);
     band.quadraticCurveTo(-z, h1, -z, h1 - r);
     band.closePath();
-    onFront(band, mat(0xeceee8, { roughness: 0.5, ...bias(6) }), 0.008);
+    onFront(band, backlit(6), 0.008);
   }
-  const sign = dotMatrix(stock.lettering, { cap: D.cap, maxW: D.w, color: 0x111111, bg: 0xeceee8, off: 0xe2e4de, unlit: true });
+  // (its dots across the band, out to where its rounded top corners close in on them)
+  const sign = dotMatrix(stock.lettering, { cap: D.cap, maxW: D.w, fill: 2 * (S.z - 0.06), color: 0x111111, bg: 0xeceee8, off: 0xe2e4de, glow: BACKLIT });
   if (sign) {
     const n = normal(0, D.y);
     const up = P(0, D.y + 0.01).sub(P(0, D.y - 0.01)).normalize();
