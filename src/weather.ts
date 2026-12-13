@@ -3,7 +3,7 @@ import { TAU } from './util';
 import { camera, groundMat, hemi, scene, sun } from './scene';
 import { forestLeafTiles } from './forest';
 import { scenery } from './cameraState';
-import { setFogGlow } from './tunnelLight';
+import { setFogGlow, setSunSpread } from './tunnelLight';
 
 // Weather (?weather=snow|rain|dusk, or the Environment radio buttons). Snow: white
 // ground, snow on the trees and roofs, an overcast sky and snow falling round the
@@ -108,6 +108,8 @@ export function showWeather(): void {
   sun.color.setHex(look.sunColor);
   sun.intensity = look.sun;
   sun.position.copy(dusk ? DUSK_SUN : DAY_SUN);
+  // (the sun's disc in a clear sky or at dusk; through cloud its light comes from much of the sky)
+  setSunSpread(weather === 'snow' || weather === 'rain' ? 0.35 : 0.01);
   setFogGlow(dusk ? { color: DUSK_GLOW, strength: DUSK_GLOW_STRENGTH, sunColor: SUN_GLOW, sunStrength: SUN_GLOW_STRENGTH, sun: DUSK_SUN } : null);
   scene.traverse((o) => {
     if (o.userData.snowOnly) o.visible = snowOn;

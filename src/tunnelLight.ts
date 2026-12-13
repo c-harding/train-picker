@@ -28,7 +28,18 @@ const uniforms = {
   fogGlow: { value: new THREE.Vector4() },
   fogSunGlow: { value: new THREE.Vector4() },
   fogSunFlat: { value: new THREE.Vector2(1, 0) },
+  // (how widely the sun's light spreads, as an angle's tangent: its soft edge through the mouth, see tunSun)
+  tunSunSpread: { value: 0.01 },
 };
+
+/**
+ * How widely the sunlight spreads (radians): the sun's own disc in a clear sky, far wider through
+ * cloud. The patch it throws through the tunnel's mouth is as soft-edged as that, the softer the
+ * further it falls from the mouth.
+ */
+export function setSunSpread(radians: number): void {
+  uniforms.tunSunSpread.value = Math.tan(radians);
+}
 
 /**
  * The fog towards a low sun: as the horizon behind it is, its colour drawn towards `color` by
@@ -78,6 +89,7 @@ uniform vec4 fogSunGlow;
 uniform vec2 fogSunFlat;
 uniform vec4 tunFrame;
 uniform vec4 tunMisc;
+uniform float tunSunSpread;
 uniform vec4 tunBore[2];
 // (the arch's height at u across from its middle)
 float tunArch(vec4 b, float u) {
@@ -180,14 +192,17 @@ float tunOutside(vec3 E, vec3 P) {
   // (from the mouth's plane to whichever end is outside, over the whole line's length along x)
   return clamp(pin ? (E.x - tunFrame.x) / dx : (P.x - tunFrame.x) / -dx, 0.0, 1.0);
 }
-// Whether the sun (the way L, world space) shines on P through the part of the mouth it sees
+// How much of the sun (the way L, world space) shines on P through the part of the mouth it sees:
+// where its ray leaves the mouth's plane, how far inside the opening's edge, against a soft edge as
+// wide as the light's spread over the way there
 float tunSun(vec3 P, vec3 L, TunLight T) {
   if (T.o1 <= T.o0 || L.x <= 1e-4) return 0.0;
   vec3 H = P + L * ((tunFrame.x - P.x) / L.x);
   float o = tunMisc.x - H.z;
   float y = H.y - tunMisc.y;
-  if (o < T.o0 || o > T.o1 || y < 0.0) return 0.0;
-  return step(y, tunArch(T.bore, o - T.bore.x));
+  float inside = min(min(o - T.o0, T.o1 - o), tunArch(T.bore, clamp(o, T.o0, T.o1) - T.bore.x) - y);
+  float w = max(1e-3, distance(P, H) * tunSunSpread);
+  return smoothstep(-w, w, inside);
 }
 `;
 
