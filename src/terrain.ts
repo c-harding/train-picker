@@ -287,7 +287,9 @@ export function makeTerrain(
     boreGeo.computeVertexNormals();
     // Lit as anything is, by the daylight that comes in at the mouth (see tunnelLight) and the train's lamps
     const bore = new THREE.Mesh(boreGeo, new THREE.MeshStandardMaterial({ color: 0x8d8a83, roughness: 0.95, side: THREE.DoubleSide }));
-    bore.receiveShadow = true;
+    // (no shadow map: the sun inside is worked out exactly, through the mouth (see tunSun); the map's
+    // coarser copy of the portal's shadow left a dark wedge on the walls just inside it)
+    bore.receiveShadow = false;
     group.add(bore);
 
     // Black end wall (unlit: the tunnel going on into the dark, as far as can be seen), square to the track at the end of the bend
