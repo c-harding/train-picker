@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TUNNEL_BEND, WALL_DEPTH } from './railway';
 import { GROUND_Y } from './layout';
 import { bisect } from './util';
+import { setTunnel } from './tunnelLight';
 
 // Ground: flat around the ring, rising in an S-curve into a hill off to the
 // left. The lead-in runs through a cutting in the slope and into a tunnel.
@@ -16,93 +17,6 @@ const CUT_ROUND = 2; // how far (in height) the cutting's top edge is rounded of
 
 /** Height of the arch's straight sides (by default): high enough that the arch clears the roof near the train's sides, and an overhead wire. */
 const ARCH_SPRING_DEFAULT = 4.408;
-
-/**
- * Brightness inside the tunnel, by distance in from the portal's front face. Shadows only
- * block the sun, not the sky light, so the dark is painted on, starting as dim as the archway.
- */
-const tunnelShade = (depthFromPortal: number) => 0.06 + 0.5 * Math.max(0, 1 - depthFromPortal / SHADE_DEPTH);
-/** How far in from the portal the tunnel reaches its darkest. */
-const SHADE_DEPTH = 10.25;
-/**
- * Brightness of the track round the bore's curve, by distance along it: lit as outside where it
- * starts (the track through the portal wall is lit), fading to the lining's dark by SHADE_DEPTH.
- */
-export const trackShade = (along: number) =>
-  tunnelShade(WALL_DEPTH + along) + (1 - tunnelShade(WALL_DEPTH)) * Math.max(0, 1 - along / (SHADE_DEPTH - WALL_DEPTH));
-
-/** The tunnel mouth's middle (set by makeTerrain), as a shader uniform. */
-const tunnelMouth = { value: new THREE.Vector3() };
-
-/**
- * The train's lamps as they light the tunnel (set each frame: see trainLamps.ts): the headlights'
- * beam ahead of its front, the tail lamps' red glow behind its back. Each from a point, along a
- * direction, within a cone (the cosines of its edge and of where it's full), its colour (its
- * strength in it), fading with distance past `range`.
- */
-export const trainLamps = {
-  lampPos: { value: [new THREE.Vector3(), new THREE.Vector3()] },
-  lampDir: { value: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0)] },
-  lampColor: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
-  lampCone: { value: [new THREE.Vector2(0.9, 0.97), new THREE.Vector2(0.2, 0.7)] },
-  lampRange: { value: [15, 3] },
-};
-const LAMP_UNIFORMS = `
-uniform vec3 lampPos[2];
-uniform vec3 lampDir[2];
-uniform vec3 lampColor[2];
-uniform vec2 lampCone[2];
-uniform float lampRange[2];
-varying vec3 vLampWorld;`;
-/** The lamps' light on a point, of the colour it has unshaded (lampAlbedo), seen face on or not (its facet's normal from the screen). */
-const LAMP_LIGHT = `
-{
-  vec3 lampN = normalize(cross(dFdx(vLampWorld), dFdy(vLampWorld)));
-  for (int i = 0; i < 2; i++) {
-    vec3 toPoint = vLampWorld - lampPos[i];
-    float d = length(toPoint);
-    vec3 l = toPoint / max(d, 1e-4);
-    float cone = smoothstep(lampCone[i].x, lampCone[i].y, dot(l, lampDir[i]));
-    float r = lampRange[i];
-    float fall = (1.0 - smoothstep(4.0 * r, 6.0 * r, d)) / (1.0 + d * d / (r * r));
-    outgoingLight += lampAlbedo * lampColor[i] * cone * fall * abs(dot(lampN, l));
-  }
-}
-`;
-
-/**
- * Fog for things inside the tunnel: as thick as at the mouth, no thicker with depth. Fog is daylit
- * air between the eye and what it sees; in the tunnel there's no daylight in the air to add. And
- * the train's lamps lighting them (see trainLamps): the colour they're painted darker with depth
- * stands for the daylight reaching in, which the lamps add to, lighting their own colour.
- */
-export function tunnelFog<T extends THREE.Material>(m: T): T {
-  const before = m.onBeforeCompile.bind(m);
-  const key = m.customProgramCacheKey.bind(m);
-  m.onBeforeCompile = (shader, renderer) => {
-    before(shader, renderer);
-    shader.uniforms.tunnelMouth = tunnelMouth;
-    Object.assign(shader.uniforms, trainLamps);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vLampWorld;`)
-      .replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
-        vec4 lampWorld = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-          lampWorld = instanceMatrix * lampWorld;
-        #endif
-        vLampWorld = (modelMatrix * lampWorld).xyz;`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform vec3 tunnelMouth;${LAMP_UNIFORMS}`)
-      .replace('#include <color_fragment>', 'vec3 lampAlbedo = diffuseColor.rgb;\n#include <color_fragment>')
-      .replace('#include <opaque_fragment>', `${LAMP_LIGHT}#include <opaque_fragment>`)
-      .replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replaceAll('vFogDepth', 'min(vFogDepth, distance(cameraPosition, tunnelMouth))'));
-  };
-  m.customProgramCacheKey = () => `${key()}-tunnel-fog`;
-  return m;
-}
 
 export interface Terrain {
   /** Ground height at (x, z). */
@@ -190,7 +104,6 @@ export function makeTerrain(
   // Portal where the hillside reaches PORTAL_GROUND
   const [lo, hi] = bisect(slopeStart - HILL_RUN, slopeStart, (x) => hill(x) > PORTAL_GROUND, 40);
   const portalX = (lo + hi) / 2;
-  tunnelMouth.value.set(portalX, GROUND_Y + ARCH_SPRING / 2, trackZ);
 
   // The cutting runs through the portal wall and ends just behind it, where the ground
   // steps up to the hillside out of sight.
@@ -338,7 +251,7 @@ export function makeTerrain(
     return pts;
   };
   for (const b of bores) {
-    // Just inside the archway, so the unlit lining covers the wall's reveal faces
+    // Just inside the archway, so the lining covers the wall's reveal faces
     const boreW = b.w - 0.021;
 
     // Sections run from the portal's front face: straight through the wall, then round the curve.
@@ -346,11 +259,9 @@ export function makeTerrain(
     const total = WALL_DEPTH + arcLen;
     const sections = Math.max(8, Math.ceil(total / 0.615));
     const positions: number[] = [];
-    const colors: number[] = [];
     const boreIndex: number[] = [];
     for (let j = 0; j <= sections; j++) {
       const d = (j / sections) * total; // distance in from the portal face
-      const light = tunnelShade(d);
       const phi = -Math.PI / 2 - (Math.max(0, d - WALL_DEPTH) / arcLen) * TUNNEL_BEND;
       const ux = Math.cos(phi);
       const uz = Math.sin(phi);
@@ -358,7 +269,6 @@ export function makeTerrain(
       const profile = profileAt(b, boreW);
       for (const [out, y] of profile) {
         positions.push(cx + ox + (curveR + out) * ux, y, cz + (curveR + out) * uz);
-        colors.push(light, light, light);
       }
     }
     const P = ARC_STEPS + 4;
@@ -373,17 +283,14 @@ export function makeTerrain(
     }
     const boreGeo = new THREE.BufferGeometry();
     boreGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    boreGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     boreGeo.setIndex(boreIndex);
     boreGeo.computeVertexNormals();
-    // Unlit: the shading is entirely the depth fade, so no sunlight or shadow edges inside.
-    const bore = new THREE.Mesh(
-      boreGeo,
-      tunnelFog(new THREE.MeshBasicMaterial({ color: 0x6b6760, vertexColors: true, side: THREE.DoubleSide })),
-    );
+    // Lit as anything is, by the daylight that comes in at the mouth (see tunnelLight) and the train's lamps
+    const bore = new THREE.Mesh(boreGeo, new THREE.MeshStandardMaterial({ color: 0x8d8a83, roughness: 0.95, side: THREE.DoubleSide }));
+    bore.receiveShadow = true;
     group.add(bore);
 
-    // Black end wall, square to the track at the end of the bend
+    // Black end wall (unlit: the tunnel going on into the dark, as far as can be seen), square to the track at the end of the bend
     const endPhi = -Math.PI / 2 - TUNNEL_BEND;
     const across = new THREE.Vector3(Math.cos(endPhi), 0, Math.sin(endPhi));
     const ahead = new THREE.Vector3(Math.sin(endPhi), 0, -Math.cos(endPhi));
@@ -393,10 +300,20 @@ export function makeTerrain(
         .makeBasis(across, new THREE.Vector3(0, 1, 0), ahead)
         .setPosition(cx + curveR * Math.cos(endPhi), 0, cz + curveR * Math.sin(endPhi)),
     );
-    group.add(new THREE.Mesh(endGeo, tunnelFog(new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }))));
+    group.add(new THREE.Mesh(endGeo, new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide })));
   }
 
   // (built from its own level, then stood at the ground's: see GROUND_Y; its heights given as they end up)
   group.position.y = GROUND_Y;
+  setTunnel({
+    portalX,
+    curveStartX,
+    centreZ: cz,
+    curveR,
+    trackZ,
+    groundY: GROUND_Y,
+    bendEnd: -Math.PI / 2 - TUNNEL_BEND,
+    bores: bores.map((b) => ({ at: b.at, w: b.w - 0.021, spring: ARCH_SPRING, rise: riseAt(b, b.w - 0.021) })),
+  });
   return { height: (x, z) => GROUND_Y + height(x, z), portalX, curveStartX, roof: (across) => GROUND_Y + roof(across), rise: (x) => GROUND_Y + hill(x), group };
 }

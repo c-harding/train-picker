@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { tunnelFog } from './terrain';
 import { arcSlabGeometry, box, mat, mesh, mod } from './util';
 import { CENTRE_RAIL, POSITIVE_RAIL, FLANGEWAY, RAIL_TOP, RAIL_W, THIRD_RAIL } from './railway';
 import { halfGauge } from './lineNeeds';
@@ -10,7 +9,7 @@ import { stations } from './stations';
 import { loopLength, loopOut, loopPoint, loopRadius, loopShape, loopSlabGeometry, loopTrackLength } from './loop';
 import { type CentreLine, distanceTo } from './trackLines';
 import { type SleeperAt } from './sleepers';
-import { polishedTops, plainRailMat, darkenInTunnel } from './railMaterials';
+import { polishedTops, plainRailMat } from './railMaterials';
 
 // ---------------------------------------------------------------------------
 // Conductor rails: a third rail beside the track, or a centre rail between the running rails.
@@ -61,8 +60,7 @@ export function buildThirdRail(R: number, x0: number, ringSide: 1 | -1, leadSide
     ] as const;
     for (const [geo0, m0] of geos) {
       const geo = geo0.translate(cx, 0, 0);
-      if (dark) g.add(mesh(darkenInTunnel(geo, x0, R), tunnelFog(new THREE.MeshBasicMaterial({ color: (m0 as THREE.MeshStandardMaterial).color, vertexColors: true }))));
-      else g.add(mesh(geo, m0));
+      g.add(mesh(geo, m0));
     }
     if (dark) return;
     const n = Math.max(1, Math.floor((Math.abs(a1 - a0) * r) / 4));
@@ -413,7 +411,7 @@ export function buildCentreRail(lines: CentreLine[], x0: number, tunnels: number
   // Round the tunnel's curves, nothing else there: dark, as the tunnel is
   for (const r of tunnels) {
     const arc = arcSlabGeometry(r - C.w / 2, r + C.w / 2, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2, C.h, C.top - C.h).translate(x0, 0, 0);
-    g.add(mesh(darkenInTunnel(arc, x0, r), tunnelFog(new THREE.MeshBasicMaterial({ color: steel.color, vertexColors: true }))));
+    g.add(mesh(arc, steel));
   }
   if (pots.length) {
     const im = new THREE.InstancedMesh(INSULATOR, potMat, pots.length);

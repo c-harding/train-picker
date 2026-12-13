@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import { trackShade } from './terrain';
 import { mat } from './util';
 import { RAIL_TOP } from './railway';
 
 // ---------------------------------------------------------------------------
-// The rails' materials: steel, worn tops, guard rails, tram grooves, and the tunnel's darkening.
+// The rails' materials: steel, worn tops, guard rails, tram grooves.
 // ---------------------------------------------------------------------------
 
 /** (grass track) The grooves' insides: the rails' steel, a little darker (its floor and walls lit apart, so it reads as a slot). */
@@ -42,7 +41,9 @@ export const guardRailMat = () => mat(0x5d656c, { metalness: 0.8, roughness: 0.4
  * the plain grey; where they meet a running rail its bright top is the higher face.
  */
 export function polishedTops<T extends THREE.Material>(m: T): T {
-  m.onBeforeCompile = (shader) => {
+  const before = m.onBeforeCompile.bind(m);
+  m.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
     const decl = '#include <common>\nvarying float vRailTop;';
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', decl)
@@ -61,25 +62,3 @@ export function polishedTops<T extends THREE.Material>(m: T): T {
   return m;
 }
 
-/**
- * How lit a point inside the tunnel is: full light at the start of the curve,
- * fading to near-black a few units in (matching the stone lining). Shadows only
- * block the sun, not the sky light, so the darkness has to be painted on.
- */
-export function tunnelLight(x: number, z: number, x0: number, R: number): number {
-  // (−π/2 at the start of the curve, round to −π/2 − TUNNEL_BEND at its end: past −π, atan2 wraps)
-  const a = Math.atan2(z, x - x0);
-  const phi = a > Math.PI / 2 ? a - 2 * Math.PI : a;
-  return trackShade(Math.max(0, (-Math.PI / 2 - phi) * R));
-}
-
-/** Add a vertex colour attribute that darkens the geometry with depth into the tunnel. */
-export function darkenInTunnel(geo: THREE.BufferGeometry, x0: number, R: number): THREE.BufferGeometry {
-  const pos = geo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) {
-    colors.fill(tunnelLight(pos.getX(i), pos.getZ(i), x0, R), i * 3, i * 3 + 3);
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return geo;
-}

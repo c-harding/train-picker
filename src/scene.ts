@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mat, shared } from './util';
+// (first, before any material's shader is made: see there)
+import './tunnelLight';
 
 // (a stencil buffer: grass track's grooves are cut into the view with it, see railMaterials.ts)
 export const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });

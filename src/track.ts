@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { tunnelFog } from './terrain';
 import { arcSlabGeometry, box, mat, mesh } from './util';
 import { FLANGEWAY, RAIL_H, RAIL_TOP, RAIL_W, RAIL_Y } from './railway';
 import { halfGauge, needs } from './lineNeeds';
@@ -8,7 +7,7 @@ import { bladeLength, scissorsBladeLength, grassTrack, LEAD_BED_TOP, ROAD_Y, sci
 import { DEBUG } from './debug';
 import { loopLength, loopPoint, loopSlabGeometry, STRAIGHT_STATIONS } from './loop';
 import { GROOVE_FLOOR, GROOVE_Y, GUARD_H, GUARD_OFF, GUARD_W, type JunctionRail, layJunction } from './junction';
-import { railMatOnce, guardRailMat, grooveMeshes, GUARD_DEPTH, JOIN_OVERLAP, darkenInTunnel, tunnelLight, polishedTops, plainRailMat } from './railMaterials';
+import { railMatOnce, guardRailMat, grooveMeshes, GUARD_DEPTH, JOIN_OVERLAP, polishedTops, plainRailMat } from './railMaterials';
 import { ringZ, loopLine, junctionShift } from './trackLines';
 import { BAR_FROM_TOE, MOTOR_D, MOTOR_REACH, buildSwitch, type SwitchId, mainRest, installSwitches } from './switches';
 import { redStrip } from './redRails';
@@ -306,21 +305,20 @@ export function buildTunnelTrack(R: number, x0: number, bed: [number, number] | 
   if (bed) {
     // World angles −π/2 − TUNNEL_BEND..−π/2 about (x0, 0); RingGeometry's θ maps to world −θ once laid flat.
     // (grass track: a road surface instead, just under the rails' tops)
-    const ballastGeo = new THREE.RingGeometry(bed[0], bed[1], Math.ceil((TUNNEL_BEND * bed[1]) / 0.513), 4, Math.PI / 2, TUNNEL_BEND) // (fine enough for the fade)
+    const ballastGeo = new THREE.RingGeometry(bed[0], bed[1], Math.ceil((TUNNEL_BEND * bed[1]) / 0.513), 4, Math.PI / 2, TUNNEL_BEND)
       .rotateX(-Math.PI / 2)
       .translate(x0, grass ? ROAD_Y : LEAD_BED_TOP, 0);
     const ballast = new THREE.Mesh(
-      darkenInTunnel(ballastGeo, x0, R),
-      tunnelFog(mat(grass ? 0xd8d2c4 : 0x9a8f80, { roughness: 1, vertexColors: true })),
+      ballastGeo,
+      mat(grass ? 0xd8d2c4 : 0x9a8f80, { roughness: 1 }),
     );
     ballast.visible = grass || !DEBUG.has('no-ballast');
     g.add(ballast);
   }
 
   const count = Math.floor((TUNNEL_BEND * R) / SLEEPER_PITCH);
-  const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(SLEEPER_W, SLEEPER.h, needs().track.sleeperLen), tunnelFog(mat(0x6b4a2f)), count);
+  const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(SLEEPER_W, SLEEPER.h, needs().track.sleeperLen), mat(0x6b4a2f), count);
   const dummy = new THREE.Object3D();
-  const shade = new THREE.Color();
   for (let k = 0; k < count; k++) {
     const phi = -Math.PI / 2 - ((k + 0.5) * SLEEPER_PITCH) / R;
     const x = x0 + R * Math.cos(phi);
@@ -329,32 +327,24 @@ export function buildTunnelTrack(R: number, x0: number, bed: [number, number] | 
     dummy.rotation.set(0, tangentYaw(phi), 0);
     dummy.updateMatrix();
     sleepers.setMatrixAt(k, dummy.matrix);
-    const l = tunnelLight(x, z, x0, R);
-    sleepers.setColorAt(k, shade.setRGB(l, l, l));
   }
   if (!grass) g.add(sleepers);
 
-  // The same steel as outside (unlit grey would show the dark rail sides light), faded with depth
-  const railMat = tunnelFog(polishedTops(plainRailMat()));
-  railMat.vertexColors = true;
+  const railMat = polishedTops(plainRailMat());
   for (const [r, inward] of [[R - halfGauge(), 1], [R + halfGauge(), -1]] as const) {
     const rail = railArc(r, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2).translate(x0, 0, 0);
-    g.add(mesh(darkenInTunnel(rail, x0, R), railMat));
+    g.add(mesh(rail, railMat));
     // (grass track: its guard rail too, on its flange side)
     if (grass) {
       const [y0, y1] = [RAIL_TOP - GUARD_DEPTH, RAIL_Y - RAIL_H / 2 + GUARD_H];
       const rg = r + inward * GUARD_OFF;
       const guard = arcSlabGeometry(rg - GUARD_W / 2, rg + GUARD_W / 2, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2, y1 - y0, y0).translate(x0, 0, 0);
-      const guardMat = tunnelFog(guardRailMat());
-      guardMat.vertexColors = true;
-      g.add(mesh(darkenInTunnel(guard, x0, R), guardMat));
+      g.add(mesh(guard, guardRailMat()));
       // (its groove: on the road surface in here, see buildTunnelTrack's bed)
       const rf = r + inward * (RAIL_W / 2 + FLANGEWAY / 2);
       const top = ROAD_Y + 0.0005;
       g.add(...grooveMeshes(arcSlabGeometry(rf - FLANGEWAY / 2, rf + FLANGEWAY / 2, -Math.PI / 2 - TUNNEL_BEND, -Math.PI / 2, top - GROOVE_FLOOR, GROOVE_FLOOR).translate(x0, 0, 0)));
     }
   }
-  // The fade alone darkens them: the hill's shadow would fall across in a hard edge
-  g.traverse((o) => (o.receiveShadow = false));
   return g;
 }
