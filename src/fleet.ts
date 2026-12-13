@@ -42,8 +42,11 @@ export function startFleet(): void {
   // Controls: a panel in place of the picker's (hidden, not removed: the picker's code
   // still looks its elements up, also after a hot reload)
   document.querySelector<HTMLElement>('.hud')!.style.display = 'none';
-  // The choices are kept in the history entry's state (not the URL), so a reload shows the same
-  const kept = (history.state as { fleet?: string[] } | null)?.fleet ?? [];
+  // The choices are kept in the query (train=, carriages=, length=, as the main page's; "all" for all) and the
+  // history entry's state, so a reload or a shared link shows the same; the query's first
+  const query = new URLSearchParams(location.search);
+  const fromHistory = (history.state as { fleet?: string[] } | null)?.fleet ?? [];
+  const kept = [query.get('train') ?? fromHistory[0], query.get('carriages') ?? fromHistory[1], query.get('length') ?? fromHistory[2]];
   const panel = document.createElement('div');
   panel.className = 'hud fleet-panel';
   const kindName = (k: LocoKind) => t(`stock.${k}` as MessageKey);
@@ -194,7 +197,15 @@ export function startFleet(): void {
     redraw();
     flag('built');
   };
-  const remember = () => history.replaceState({ ...(history.state ?? {}), fleet: sels.map((sel) => sel.value) }, '');
+  const remember = () => {
+    const url = new URL(location.href);
+    const [loco, carriages, length] = sels.map((sel) => sel.value);
+    url.searchParams.set('train', loco);
+    url.searchParams.set('carriages', carriages);
+    if (length === 'default') url.searchParams.delete('length');
+    else url.searchParams.set('length', length);
+    history.replaceState({ ...(history.state ?? {}), fleet: sels.map((sel) => sel.value) }, '', url);
+  };
   for (const sel of sels) {
     sel.addEventListener('change', () => {
       remember();
@@ -212,5 +223,6 @@ export function startFleet(): void {
   renderer.setAnimationLoop(() => {
     if (frameWanted(cam)) renderer.render(fleetScene, cam);
   });
+  remember();
   build();
 }

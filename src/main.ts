@@ -5,8 +5,8 @@ import './style.css';
 import { camera, controls, frameWanted, moduleListeners, renderer, scene, STILL } from './scene';
 import { updateRainfall, updateSnowfall } from './weather';
 import { skipAnimation, updateCamera, updateFog } from './camera';
-import { view } from './cameraState';
-import { driver, driverLook, setDriverLook } from './firstPerson';
+import { scenery, view } from './cameraState';
+import { driver, driverLook, setDriverLook, setWalkFov } from './firstPerson';
 import { animateStations, refreshStations, stations } from './stations';
 import { applyPointsParam, restoreSwitchPicks, switchPicks, updatePoints } from './switches';
 import { buildWorld } from './world';
@@ -150,7 +150,51 @@ function start(): void {
   // (dev: the points as the query has them, ?points=010; not on a hot reload, which keeps them as they were)
   const pointsQuery = import.meta.env.DEV && !hot ? new URLSearchParams(location.search).get('points') : null;
   if (pointsQuery) applyPointsParam(pointsQuery);
-  if (!hot && !STILL) startOpeningRun();
+  // (dev: the train, the station it's stopped at and the camera as the query has them, as the debug
+  // panel gives them: see fromQuery; not on a hot reload)
+  const q = import.meta.env.DEV && !hot ? fromQuery(new URLSearchParams(location.search)) : null;
+  if (q?.pos) {
+    state.offRoute = q.pos.off;
+    const laid = layAt(q.pos.pos, 0);
+    if (laid !== null) {
+      state.pos = q.pos.pos;
+      state.s = laid;
+    }
+    if (q.pos.back) setTrainReversed(true, true);
+    alignSwitches();
+  }
+  if (q?.stop !== undefined && stations[q.stop]) {
+    state.winner = stations[q.stop];
+    refreshStations();
+    const name = parseLabel(state.winner.name).title;
+    showBanner(() => t('banner.nextStop', { name }), false);
+    driver.lean = 1;
+  }
+  if (q?.camera) {
+    const c = q.camera;
+    const rad = THREE.MathUtils.degToRad;
+    if (view.mode === 'driver' && c.length === 3) setDriverLook({ yaw: rad(c[0]), pitch: rad(c[1]), fov: c[2] });
+    else if (view.mode === 'platform' && c.length === 6 && state.winner) {
+      // (standing on the platform: where, facing which way, how wide)
+      const [x, y, z, yaw, pitch, fov] = c;
+      view.inStation = true;
+      camera.position.set(x, y, z);
+      camera.lookAt(x + Math.cos(rad(pitch)) * Math.cos(rad(yaw)), y + Math.sin(rad(pitch)), z + Math.cos(rad(pitch)) * Math.sin(rad(yaw)));
+      setWalkFov(fov);
+      view.userMoved = true;
+    } else if (c.length === 7) {
+      const [x, y, z, dx, dy, dz, fov] = c;
+      camera.position.set(x, y, z);
+      // (its focus where it looks down to the ground the orbit keeps its focus on, else that would move it)
+      let k = 10;
+      if (dy < 0) for (let i = 0; i < 30; i++) k = Math.max(0, (scenery.focusHeight(x + k * dx) - y) / dy);
+      controls.target.set(x + k * dx, y + k * dy, z + k * dz);
+      view.userMoved = true;
+      view.fov = fov;
+      controls.update();
+    }
+  }
+  if (!hot && !STILL && !q?.pos && !q?.camera) startOpeningRun();
   placeTrain(train);
 
   // Dev only: lets scripted screenshots aim the camera
@@ -187,4 +231,40 @@ function start(): void {
     }
   });
   if (FLEET) startFleet();
+}
+
+/**
+ * (dev) The debug panel's view as the query gives it (any zero-width spaces dropped):
+ * - pos= the train's middle on the track: ring,track,at,n (at, of n + 1 along the ring),
+ *   lead,track,b (along the lead-in) or piece,id,u (that far along the piece, 0 to 1); then
+ *   rev if facing against the track's way, off if off the usual path, back if driven from the back
+ * - stop= the station (its number among them) the train is stopped at, its figure picked
+ * - camera= as the view has it: in the aerial view (or the platform view not at a station)
+ *   x,y,z,dx,dy,dz,fov: where, the way it looks, its field of view; in the driver's view
+ *   yaw,pitch,fov: degrees turned and tilted from straight ahead; standing on the platform
+ *   x,y,z,yaw,pitch,fov: where, degrees round from +x towards +z and up
+ */
+function fromQuery(params: URLSearchParams): { pos?: { pos: TrainPos; off: boolean; back: boolean }; stop?: number; camera?: number[] } {
+  const out: ReturnType<typeof fromQuery> = {};
+  // (without the zero-width spaces the debug panel puts after its commas)
+  const p = { get: (k: string) => params.get(k)?.replaceAll('\u200b', '') ?? null };
+  const posQ = p.get('pos')?.split(',');
+  if (posQ) {
+    const flags = new Set<string>();
+    while (['rev', 'off', 'back'].includes(posQ.at(-1) ?? '')) flags.add(posQ.pop()!);
+    const [on, a, b, c] = posQ;
+    const rev = flags.has('rev');
+    const track = +a === 2 ? 2 : 1;
+    const pos: TrainPos | null =
+      on === 'ring' && Number.isFinite(+b) && Number.isInteger(+c) ? { on, track, at: +b, n: +c, rev }
+      : on === 'lead' && Number.isFinite(+b) ? { on, track, b: +b, rev }
+      : on === 'piece' && a && Number.isFinite(+b) ? { on, id: a, u: +b, rev }
+      : null;
+    if (pos) out.pos = { pos, off: flags.has('off') || on === 'piece', back: flags.has('back') };
+  }
+  const stop = p.get('stop');
+  if (stop !== null && Number.isInteger(+stop)) out.stop = +stop;
+  const cam = p.get('camera')?.split(',').map(Number);
+  if (cam?.every(Number.isFinite)) out.camera = cam;
+  return out;
 }

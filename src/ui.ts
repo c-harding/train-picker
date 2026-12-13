@@ -12,7 +12,8 @@ import { loopShape, STRAIGHT_STATIONS } from './loop';
 import * as THREE from 'three';
 import { camera, controls, moduleListeners, pointerNdc, renderer, REVERSED } from './scene';
 import { setCameraView, skipAnimation } from './camera';
-import { parseCameraView, safeInsets, view } from './cameraState';
+import { parseCameraView, safeInsets, view, walking } from './cameraState';
+import { driverLook } from './firstPerson';
 import { parseWeather, setWeather, showWeather, weather } from './weather';
 import { drawSign, homeStation, refreshStations, showHomeStation, stations } from './stations';
 import { buildWorld } from './world';
@@ -196,7 +197,6 @@ if (DEBUG_PANEL) {
       sel!.addRange(kept);
     };
     const xz = (p?: THREE.Vector3) => (p ? `${p.x.toFixed(1)}, ${p.z.toFixed(1)}` : '?');
-    const xyz = (p: THREE.Vector3) => `${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`;
     const showLines = (block: HTMLElement, lines: (string | string[])[]) => {
       while (block.children.length > lines.length) block.lastElementChild!.remove();
       while (block.children.length < lines.length) block.append(document.createElement('span'));
@@ -206,14 +206,13 @@ if (DEBUG_PANEL) {
     showLines(settings, [
       settingsQuery(),
       // (the safe area's size in CSS pixels, clear of notches and rounded corners, and the pixel ratio:
-      // to frame a view the same way again)
+      // to frame the view the same way again)
       ((s) => `screen ${innerWidth - s.l - s.r} × ${innerHeight - s.t - s.b} at ${devicePixelRatio}× (safe area)`)(safeInsets()),
       // Where the train is (along its route, on which piece of track; its front car's middle) and the camera
       `at s ${state.s.toFixed(1)} on ${route?.span(state.s, state.s)[0]?.id ?? '?'}${state.offRoute ? ' (off the usual path)' : ''}${trainReversed() ? ', reversed' : ''}${state.drive ? ', driving' : ''}`,
       `middle ${posText(state.pos)}`,
       `front car (${xz(train.cars[0]?.obj.position)})`,
       `points: ${pointsSummary() || 'none'}`,
-      `camera (${xyz(camera.position)}) looking (${camera.getWorldDirection(new THREE.Vector3()).toArray().map((n) => n.toFixed(2)).join(', ')})`,
     ]);
   }, 100);
   if (old) old.replaceWith(section);
@@ -240,8 +239,29 @@ function settingsQuery(): string[] {
   if (view.mode !== parseCameraView(null)) q.push(`view=${view.mode}`);
   if (weather !== parseWeather(null)) q.push(`weather=${weather}`);
   if (import.meta.env.DEV) q.push(`points=${pointsParam()}`);
-  q.push(`lang=${getLang()}`, `debug=${[...DEBUG].join('+')}`);
-  return q.map((p, i) => `${i ? '&' : '?'}${p}`);
+  q.push(`lang=${getLang()}`, DEBUG.size ? `debug=${[...DEBUG].join('+')}` : 'debug');
+  // (dev: the train's place on the track, the station it's stopped at, the camera: see main's fromQuery;
+  // last, as they change the most)
+  if (import.meta.env.DEV) {
+    const r = (n: number, d: number) => +n.toFixed(d);
+    const deg = (a: number) => r(THREE.MathUtils.radToDeg(a), 2);
+    const p = state.pos;
+    const flags = [p.rev && 'rev', state.offRoute && p.on !== 'piece' && 'off', trainReversed() && 'back'].filter(Boolean);
+    const where = p.on === 'ring' ? ['ring', p.track, r(p.at, 3), p.n] : p.on === 'lead' ? ['lead', p.track, r(p.b, 3)] : ['piece', p.id, r(p.u, 4)];
+    q.push(`pos=${[...where, ...flags].join(',')}`);
+    if (state.winner) q.push(`stop=${stations.indexOf(state.winner)}`);
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    const at = camera.position.toArray().map((n) => r(n, 3));
+    let cam: number[];
+    if (view.mode === 'driver') {
+      const l = driverLook();
+      cam = [deg(l.yaw), deg(l.pitch), r(l.fov, 2)];
+    } else if (walking()) cam = [...at, deg(Math.atan2(dir.z, dir.x)), deg(Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1))), r(camera.fov, 2)];
+    else cam = [...at, ...dir.toArray().map((n) => r(n, 4)), r(camera.fov, 2)];
+    q.push(`camera=${cam.join(',')}`);
+  }
+  // (a zero-width space after each comma, so a long list breaks there; the query's reader strips them)
+  return q.map((p, i) => `${i ? '&' : '?'}${p.replaceAll(',', ',\u200b')}`);
 }
 
 document.getElementById('apply')!.addEventListener('click', () => {

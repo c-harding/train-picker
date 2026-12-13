@@ -176,6 +176,10 @@ function nearFigure(p: THREE.Vector3): boolean {
 }
 /** Its field of view, narrowed or widened by scrolling or +/− (back to the usual on leaving). */
 let walkFov = BASE_FOV;
+/** (dev: ?camera=) Sets the platform view's field of view. */
+export function setWalkFov(fov: number): void {
+  walkFov = clampFov(fov);
+}
 /** Places the camera for standing on the platform, starting from how it faces on arriving. */
 export function walkView(dt: number): void {
   // (near plane close in, as in the driver's view: the train stands just beside the platform)

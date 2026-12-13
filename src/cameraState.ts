@@ -35,6 +35,8 @@ export const view = {
   userMoved: false,
   /** Escape pressed while a flight is under way: it lands this frame. */
   skipRequested: false,
+  /** (dev: ?camera=) The overview's field of view as the query gave it, until the view is put back. */
+  fov: null as number | null,
 };
 
 /** Standing on the platform, walking about (see walkView): the platform view, arrived. */

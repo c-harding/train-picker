@@ -128,7 +128,7 @@ export function updateCamera(dt: number, step: number): void {
   } else {
     leaveWalk();
     controls.enabled = true;
-    useFov(BASE_FOV);
+    useFov(view.fov ?? BASE_FOV);
     updateFlight(dt);
     moveByKeys(step);
     controls.update();
@@ -184,6 +184,7 @@ addEventListener('resize', () => {
 export function resetCamera(): void {
   view.flight = null;
   view.userMoved = false;
+  view.fov = null;
   if (walking() && state.winner) {
     // Standing on the platform: back where the platform view stood, facing as it did
     const v = platformView(state.winner);
