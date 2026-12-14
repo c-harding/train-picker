@@ -1,3 +1,4 @@
+import { RHB_WOOD } from '../../stationStyles';
 import * as THREE from 'three';
 import { bias, bisect, flatOn, mat, mesh } from '../../util';
 import { addEmblemAt, EMBLEM_H } from '../kit/lettering';
@@ -67,6 +68,7 @@ export const ALLEGRA: UnitType = {
   build: makeDesiroCar, form: allegraForm,
   pantos: (i, m) => [i === 0 ? 'raised' : null, i === m - 1 ? 'folded' : null],
   pantoWidth: 1.45, // (the Swiss standard)
+  stationStyle: RHB_WOOD, // (the Rhaetian Railway's timber stations)
   doors: (c) => { const [pa, pb] = unitSaloon(c); return [(pa + pb) / 2]; },
 };
 

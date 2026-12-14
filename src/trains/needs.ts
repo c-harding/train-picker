@@ -1,3 +1,4 @@
+import { BRICK } from '../stationStyles';
 import type { DoorAt, LineNeeds } from '../lineNeeds';
 import type { EndOutline, Footprint } from '../bodies';
 import { type Consist, driverLeanX } from './consist';
@@ -22,6 +23,7 @@ export function lineNeeds(c: Consist): LineNeeds {
       singleSided: !!c.unit?.singleSided,
       stopBarrier: !!c.unit?.stopBarrier,
       height: c.type.platform,
+      style: c.unit?.stationStyle ?? BRICK,
       ...doorStops(c),
       driver: { car: 0, x: driverLeanX() },
     },

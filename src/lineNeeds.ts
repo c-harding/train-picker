@@ -1,3 +1,4 @@
+import type { StationStyle } from './stationStyles';
 import { RAIL_TOP } from './railway';
 import { alongLaid, type Footprint, laidLength, tightestRing } from './bodies';
 
@@ -40,6 +41,8 @@ export interface LineNeeds {
     stopBarrier: boolean;
     /** The platforms' height above the rails. */
     height: number;
+    /** How its station buildings are built (see stationStyles). */
+    style: StationStyle;
     /** Its passenger doors, front to back, */
     doors: DoorAt[];
     /** the rear door of its rearmost car with doors, */

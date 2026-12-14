@@ -1,3 +1,4 @@
+import type { StationStyle } from '../stationStyles';
 import type { EndOutline } from '../bodies';
 import * as THREE from 'three';
 import type { BrakeKind } from './brakes';
@@ -246,6 +247,8 @@ export interface UnitType extends TractionBase {
   halfWidth?: (y: number) => number;
   /** Its stations are tram stops (see tramStop.ts): a road surface between the platforms, their ramps down to the rails' tops, crossings beyond. */
   tramStops?: boolean;
+  /** How its stations' buildings are built (default BRICK: see stationStyles). */
+  stationStyle?: StationStyle;
   /** (with tramStops) A railing down the middle between its stops' tracks, from one crossing to the other (see STOP_BARRIER). */
   stopBarrier?: boolean;
   /** How far in from the body's sides (halfWidth) the bellows' widest folds stand (default 0.1: their ends meeting the body inside its edge). */

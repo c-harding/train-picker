@@ -2,16 +2,18 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { drawSignCanvas, type SignMode } from './sign';
 import { letterGeometry, loadLetterFont } from './wallLetters';
-import { brick, brickWorld, tiles } from './materials';
 import { arcSlab, bias, box, mat, mesh } from './util';
 import { myName } from './names';
-import { platformHeight, stopsAlong, trainLength } from './lineNeeds';
+import { needs, platformHeight, stopsAlong, trainLength } from './lineNeeds';
+import { BUILDING, WINDOW } from './stationStyles';
+
+export { BUILDING, WINDOW };
 import { state, type Station } from './state';
 import { BED_TOP, LEAD_BED_TOP, HOME_PLATFORM_INNER, HOME_PLATFORM_OUTER, PLATFORM_INNER, PLATFORM_OUTER, RAMP_LEN, runTrack } from './layout';
 import { loopPoint } from './loop';
 import { RAIL_TOP } from './railway';
 import { tramStops } from './tramStop';
-import { REVERSED, snowWhite } from './scene';
+import { REVERSED } from './scene';
 
 export const HOME_COLOR = 0x8e44ad;
 export const STATION_COLORS =[0xe74c3c, 0x3498db, 0x27ae60, 0x9b59b6, 0xf39c12, 0x16a085, 0xd35400, 0x2c3e50];
@@ -67,8 +69,6 @@ export function drawSign(st: Station, mode: SignMode, force = false): void {
   drawWallLabel(st);
 }
 
-/** Rectangular window: bottom edge height above the platform, glass size. */
-export const WINDOW = { sill: 0.82, halfW: 0.533, h: 1.066 };
 /** The station's name on the building's front: its letters' bottom above the platform, just above the windows (their frames' tops). */
 const WALL_LABEL_BOTTOM = WINDOW.sill + WINDOW.h + 0.103 + 0.287;
 const BOARD_H = 0.5;
@@ -120,29 +120,6 @@ function drawWallLabel(st: Station): void {
 }
 
 
-/** A rectangular sash window on the front face (z = front): white frame, glazing bars and sill. */
-function rectWindow(x: number, y: number, front: number, glass: THREE.Material): THREE.Group {
-  const g = new THREE.Group();
-  const white = mat(0xf4f1ea);
-  const { halfW, h } = WINDOW;
-  // Four panes set back in a white frame: the frame and glazing bars stand proud of the glass
-  const W2 = halfW * 2;
-  const rim = 0.1025; // the frame's width round the outside
-  const bar = 0.051; // glazing bars
-  const depth = 0.082;
-  const barY = h * 0.6;
-  g.add(box(W2, h, 0.03, glass, 0, h / 2, 0.015)); // the glass, back in the frame
-  g.add(box(W2 + 2 * rim, rim, depth, white, 0, h + rim / 2, depth / 2)); // top
-  g.add(box(W2 + 2 * rim, rim, depth, white, 0, -rim / 2, depth / 2)); // bottom
-  for (const e of [-1, 1]) g.add(box(rim, h, depth, white, e * (halfW + rim / 2), h / 2, depth / 2)); // sides
-  g.add(box(bar, h, depth, white, 0, h / 2, depth / 2)); // vertical bar
-  for (const e of [-1, 1]) g.add(box(halfW - bar / 2, bar, depth, white, (e * (halfW + bar / 2)) / 2, barY, depth / 2)); // horizontal bar, either side
-  g.add(box(halfW * 2 + 0.369, 0.082, 0.185, white, 0, -0.144, 0.092)); // sill
-  g.position.set(x, y, front);
-  return g;
-}
-
-export const BUILDING = { w: 5.74, h: 4.45, d: 5.74, base: 0, z: -2.87 }; // square, its front on the platform's back edge
 /** Height of the name board's centre, clear of the roof ridge and chimney. */
 const SIGN_Y = BUILDING.h + BUILDING.d / 2 + 1.845;
 
@@ -157,84 +134,11 @@ export function makeStation(name: string, color: number, travelDir: 1 | -1): Sta
 
   // Local frame: +X along the track, +Z towards the track, origin on the platform's back edge.
   // The platform itself is built separately (see addRingPlatform) so it can follow the curve.
-  const { w, h, d, base, z } = BUILDING;
-  const top = base + h;
+  const { w, d, z } = BUILDING;
   const front = z + d / 2;
 
-  // Brick walls. Box faces: +x, -x, +y, -y, +z, -z
-  const sideBrick = brick(d, h);
-  const longBrick = brick(w, h);
-  const walls = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [
-    sideBrick,
-    sideBrick,
-    longBrick,
-    longBrick,
-    longBrick,
-    longBrick,
-  ]);
-  walls.position.set(0, base + h / 2, z);
-  walls.castShadow = walls.receiveShadow = true;
-  g.add(walls);
-
-  // Brick gables: a 45° triangular prism along the building, under the roof
-  const rise = d / 2;
-  const gableShape = new THREE.Shape();
-  gableShape.moveTo(-d / 2, 0);
-  gableShape.lineTo(d / 2, 0);
-  gableShape.lineTo(0, rise);
-  gableShape.closePath();
-  const gable = new THREE.ExtrudeGeometry(gableShape, { depth: w, bevelEnabled: false })
-    .rotateY(Math.PI / 2)
-    .translate(-w / 2, top, z);
-  g.add(mesh(gable, brickWorld()));
-
-  // Slate-tiled roof: two slabs meeting at the ridge, overhanging the walls
-  const overhang = 0.103;
-  const roofLen = w + 0.205;
-  const slope = (d / 2 + overhang) * Math.SQRT2 + 0.062;
-  const roofMat = tiles(roofLen, slope);
-  for (const side of [1, -1]) {
-    const slab = box(roofLen, 0.123, slope, roofMat);
-    slab.rotation.x = side * (Math.PI / 4);
-    // Centre of the slope, nudged outwards by half the slab thickness
-    const run = slope / 2 / Math.SQRT2;
-    slab.position.set(0, top + rise - run + 0.062 * Math.SQRT1_2, z + side * (run + 0.062 * Math.SQRT1_2));
-    g.add(slab);
-    // Snow lying on it (snow mode only), just above the tiles
-    const snowLayer = box(roofLen + 0.04, 0.1, slope + 0.02, snowWhite);
-    snowLayer.rotation.x = slab.rotation.x;
-    snowLayer.position.copy(slab.position).add(new THREE.Vector3(0, Math.SQRT1_2, side * Math.SQRT1_2).multiplyScalar(0.11));
-    snowLayer.userData.snowOnly = true;
-    g.add(snowLayer);
-  }
-  g.add(box(roofLen, 0.164, 0.287, mat(0x2b2f33), 0, top + rise + 0.082, z)); // ridge
-  g.add(box(0.451, 1.128, 0.451, brick(0.451, 1.128), 1.23, top + rise - 0.103, z - 0.513)); // chimney
-  // Its cap: a concrete slab standing a little proud of the brick all round, the flue open through
-  // its middle, dark inside (a frame round the opening, the flue's sooty bottom a little way down)
-  {
-    const [cx, cz, cy] = [1.23, z - 0.513, top + rise - 0.103 + 1.128 / 2];
-    const [W, flue, h] = [0.511, 0.2, 0.07];
-    const concrete = mat(0x9c9890, { roughness: 0.9 });
-    const side = (W - flue) / 2;
-    // (snow on the rim in snow mode, as on the roof; none in the flue, which is warm)
-    const S = 0.05;
-    for (const e of [-1, 1]) {
-      for (const [w, d, x, zz] of [[W, side, cx, cz + e * (flue + side) / 2], [side, flue, cx + e * (flue + side) / 2, cz]]) {
-        g.add(box(w, h, d, concrete, x, cy + h / 2, zz));
-        const snow = box(w + 0.01, S, d, snowWhite, x, cy + h + S / 2, zz);
-        snow.userData.snowOnly = true;
-        g.add(snow);
-      }
-    }
-    g.add(box(flue, 0.01, flue, mat(0x141210, { roughness: 1 }), cx, cy + 0.005, cz));
-  }
-
-  // Rectangular door in the person's colour, its top level with the window tops
-  const doorH = WINDOW.sill + WINDOW.h;
-  const white = mat(0xf4f1ea);
-  g.add(box(1.107, doorH + 0.103, 0.062, white, 0, platformHeight() + (doorH + 0.103) / 2, front + 0.031)); // frame
-  g.add(box(0.902, doorH, 0.082, accentMat, 0, platformHeight() + doorH / 2, front + 0.041)); // door
-  for (const x of [-1.64, 1.64]) g.add(rectWindow(x, platformHeight() + WINDOW.sill, front, glassMat));
+  // The building itself, in the line's style (see stationStyles)
+  g.add(needs().stations.style.build({ platformY: platformHeight(), accent: accentMat, glass: glassMat }));
 
   // The person waiting on the platform
   const figure = new THREE.Group();
